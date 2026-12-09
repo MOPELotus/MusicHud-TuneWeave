@@ -345,8 +345,18 @@ public final class TuneWeaveApiClient {
                     ? envelope.getAsJsonObject("error") : new JsonObject();
             String code = string(error, "code", "http_" + status);
             String message = string(error, "message", "TuneWeave request failed (HTTP " + status + ')');
-            boolean retryable = (status == 429 || status == 408 || status >= 500)
-                    || (error.has("retryable") && error.get("retryable").getAsBoolean());
+            // An explicit service decision overrides HTTP compatibility defaults.
+            // Null, like an omitted optional field, supplies no decision.
+            JsonElement retry = error.get("retryable");
+            boolean retryable;
+            if (retry == null || retry.isJsonNull()) {
+                retryable = status == 429 || status == 408 || status >= 500;
+            } else {
+                if (!retry.isJsonPrimitive() || !retry.getAsJsonPrimitive().isBoolean()) {
+                    throw new MalformedDataException("Invalid error retryable flag");
+                }
+                retryable = retry.getAsBoolean();
+            }
             TuneWeavePlatform affected = null;
             if (error.has("platform") && !error.get("platform").isJsonNull()) {
                 JsonElement value = error.get("platform");
