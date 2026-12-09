@@ -19,8 +19,16 @@ class ModernUiHostTest {
             }
         }
     }
-    @Test void newerUnverifiedLumenStillFailsClosed() {
-        for (String version : new String[]{"3.13.0.14", "3.13.0.999", "3.13.0.12-build.1", "3.13.0.12+unverified", "3.13.0.13-build.1", "3.13.0.13+unverified"})
+    @Test void minimumAndNewerLumenVersionsAreAcceptedForBothFontEditions() {
+        for (String name : new String[]{"ModernUI Lumen", "ModernUI Lumen (MiSans)"})
+            for (String version : new String[]{"3.13.0.12", "3.13.0.12+build.1", "3.13.0.13",
+                    "3.13.0.999", "3.13.0.13-alpha.1", "3.14.0", "4.0.0.0", "9999999999999999999.0.0"})
+                assertTrue(ModernUiHost.accepts(name, version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
+    }
+    @Test void olderPrereleaseAndMalformedVersionsCannotPassMinimumGate() {
+        for (String version : new String[]{null, "", "3.13.0.11", "3.13.0.11+build.99", "3.13.0.12-alpha",
+                "3.13.0.12-build.1", "3.13.0.12-0", "3.13.0.12-01", "3.13.0.013", "3.13",
+                "3.13.0.12.1", "3.13.0.13+", "3.13.0.13-", "3.13.0.13-alpha..1", " 3.13.0.13", "9".repeat(129)})
             assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts(
                     "ModernUI Lumen", version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
     }
