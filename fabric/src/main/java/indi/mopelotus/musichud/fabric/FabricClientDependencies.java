@@ -40,8 +40,8 @@ public final class FabricClientDependencies implements net.fabricmc.loader.api.e
             throw new IllegalStateException(problem + "\n"
                     + "需要 / Required: ModernUI " + required + "\n"
                     + "当前安装 / Installed: " + (installed == null ? "未安装 / missing" : installed.getFriendlyString()) + "\n"
-                    + "请使用适配当前 Minecraft 版本的新版 ModernUI。\n"
-                    + "Please use an updated ModernUI build for your Minecraft version.\n"
+                    + "请使用适配当前 Minecraft 版本的 ModernUI Lumen 3.13.0.12 或更新版本。\n"
+                    + "Please use ModernUI Lumen 3.13.0.12 or newer for your Minecraft version.\n"
                     + "下载 / Downloads: " + indi.mopelotus.musichud.client.compat.ModernUiHost.DOWNLOAD + "");
         }
     }
