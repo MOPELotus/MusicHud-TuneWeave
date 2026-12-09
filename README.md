@@ -38,7 +38,7 @@
 
 ## 选择下载文件
 
-推荐使用与游戏版本、加载器匹配的 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)。既有客户端分支要求 **3.13.0.12 或更高版本**；26.4 分支要求 **3.13.0.13 或更高版本**，目前与 Lumen 的 26.4 Actions 构建联合测试。这里的版本号是最低要求，后续版本也允许加载。历史发行包仍按各自 Release 的依赖说明安装。
+推荐使用与游戏版本、加载器匹配的 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)。既有客户端分支要求 **3.13.0.12 或更高版本**；26.4 分支要求 **3.13.0.13 或更高版本**，已与 Lumen 的 26.4 构建完成联合验证。这里的版本号是最低要求，后续版本也允许加载。历史发行包仍按各自 Release 的依赖说明安装。
 
 | Minecraft | MusicHud 文件后缀 | Java | ModernUI Lumen 最低版本 |
 | --- | --- | --- | --- |
@@ -49,13 +49,27 @@
 | 26.1–26.1.2 | `+26.1-26.1.2.jar` | 25 | Lumen `26.1.2-3.13.0.12`，支持该整个范围 |
 | 26.2 | `+26.2.jar` | 25 | Lumen `26.2-3.13.0.12` |
 | 26.3 | `+26.3.jar` | 25 | Lumen `26.3-3.13.0.12` |
-| 26.4 | `+26.4.jar` | 25 | Lumen `26.4-3.13.0.13`，联合测试中 |
+| 26.4 | `+26.4.jar` | 25 | Lumen `26.4-3.13.0.13` |
 
 例如，Minecraft 1.21.7 Fabric 使用 `musichud-tuneweave-fabric-<发行版本>+1.21.6-1.21.8.jar`。
 
 ## 客户端依赖
 
-**Fabric：** Fabric Loader（26.4 为 **0.20.1+**；26.3 为 **0.19.5+**；26.1–26.2 为 **0.18.4+**；1.21.x 按 Lumen 声明为 **0.15.0+**，Fabric API 等依赖可能要求更高版本）、[Fabric API](https://modrinth.com/mod/fabric-api)、对应版本的 ModernUI，以及 MusicHud TuneWeave。26.2 的 Fabric API 最低为 `0.160.0+26.2`，26.3 最低为 `0.160.5+26.3`，26.4 最低为 `0.169.2+26.4`；其他版本选择与游戏版本匹配的 Fabric API。
+**Fabric：** Fabric Loader **0.20.1 或更新版本**、[Fabric API](https://modrinth.com/mod/fabric-api)、对应游戏版本的 ModernUI，以及 MusicHud TuneWeave。Fabric API 选择与实际游戏版本匹配的文件；与最新 Lumen 配套时，最低要求如下：
+
+| Minecraft | Fabric API 最低版本 |
+| --- | --- |
+| 1.21.1 | `0.102.0` |
+| 1.21.6–1.21.8 | `0.128.2` |
+| 1.21.9 | `0.134.1` |
+| 1.21.10 | `0.138.4` |
+| 1.21.11 | `0.141.6` |
+| 26.1–26.1.2 | `0.145.1` |
+| 26.2 | `0.161.0` |
+| 26.3 | `0.165.2` |
+| 26.4 | `0.169.2` |
+
+多版本共用的 MusicHud 文件仍须搭配实际游戏版本对应的 Fabric API 和 Lumen。例如 1.21.10 使用共用客户端文件时，应满足其 Lumen 文件要求的 `0.138.4`。
 
 **NeoForge：** NeoForge、对应版本的 ModernUI，以及 MusicHud TuneWeave。加载器最低版本与 Lumen 对齐：1.21.6–1.21.8 为 `21.6.20-beta`，1.21.9 为 `21.9.16-beta`，1.21.10 为 `21.10.64`，1.21.11 为 `21.11.48`，26.1–26.1.2 为 `26.1.0.1-beta`，26.2 为 `26.2.0.0-beta`，26.3 为 `26.3.0.101`，26.4 为 `26.4.0.0-beta`；1.21.1 使用对应的 NeoForge 21.1。
 

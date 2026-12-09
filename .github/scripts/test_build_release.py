@@ -304,7 +304,7 @@ class ReleaseContracts(unittest.TestCase):
                 self.assertEqual(14, len(manifest['entries']))
                 self.assertEqual(ref.startswith('refs/tags/'), manifest['publish'])
                 self.assertEqual('c' * 40, manifest['controller'])
-                self.assertEqual(4, sum('modernui_host' in row for row in manifest['entries']))
+                self.assertEqual(3, sum('modernui_host' in row for row in manifest['entries']))
                 for row in manifest['entries']:
                     self.assertEqual(event_sha if row['branch'] == source else shas[row['branch']], row['sha'])
 
@@ -481,6 +481,8 @@ class ModernUIContracts(unittest.TestCase):
         rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
         for endpoint, property_name in (('1.21.9', 'modernuiForkDirectory'), ('26.4', 'modernui_artifact_dir')):
             row = copy.deepcopy(next(r for r in rows if r['id'] == endpoint))
+            if endpoint == '26.4':
+                row['properties']['modernui_fork_version'] = release.LUMEN_26_4_HOST['revision']
             row.update(sha='a' * 40, version='1.3.1', range=row['branch'], modernui_host=release.modernui_host(row))
             (self.source / 'gradle.properties').write_text('mod_version=1.3.1')
             jars = self.root / 'host jars'
@@ -585,6 +587,7 @@ class Lumen26_4Contracts(unittest.TestCase):
     def test_lumen_build_uses_pinned_source_and_jdk25(self):
         row = next(r for r in release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
                    if r['id'] == '26.4')
+        row['properties']['modernui_fork_version'] = release.LUMEN_26_4_HOST['revision']
         row['modernui_host'] = release.modernui_host(row)
         self.assertEqual(release.LUMEN_26_4_HOST, row['modernui_host'])
         (self.java / 'release').write_text('JAVA_VERSION="25.0.1"')
@@ -872,7 +875,13 @@ class LumenPlanContracts(unittest.TestCase):
     def test_current_lumen_dependencies_follow_frozen_endpoints(self):
         self.check_lumen_plan('3.13.0.12')
 
-    def check_lumen_plan(self, lumen_version):
+    def test_released_lumen14_uses_public_assets_on_every_endpoint(self):
+        self.check_lumen_plan('3.13.0.14')
+
+    def test_future_lumen_release_is_not_replaced_by_historical_source_pin(self):
+        self.check_lumen_plan('3.14.0', lumen_26_4='3.14.0')
+
+    def check_lumen_plan(self, lumen_version, lumen_26_4='3.13.0.14'):
         rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
         shas = {branch: f'{i:040x}' for i, branch in enumerate(sorted(release.BRANCHES | {'companion'}), 1)}
         hosts = {'1.21.1': '1.21.1', '1.21.6-1.21.8': '1.21.8',
@@ -884,7 +893,7 @@ class LumenPlanContracts(unittest.TestCase):
             branch = next(b for b, sha in shas.items() if path.endswith(sha))
             props = f'mod_version=1.3.1\nversion=0.2.0\nminecraft_version_range={branch if branch != "plugin" else ""}\n'
             if branch in hosts:
-                selected_version = '3.13.0.13' if branch == '26.4' else lumen_version
+                selected_version = lumen_26_4 if branch == '26.4' else lumen_version
                 props += f'modernui_fork_version={hosts[branch]}-{selected_version}\n'
             return {'content': base64.b64encode(props.encode()).decode()}
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
@@ -898,12 +907,8 @@ class LumenPlanContracts(unittest.TestCase):
             for row in dump.call_args.args[1]['entries']:
                 if row['branch'] == 'plugin':
                     continue
-                if row['branch'] == '26.4':
-                    self.assertEqual(release.LUMEN_26_4_HOST, row['modernui_host'])
-                    expected_version = '3.13.0.13'
-                else:
-                    self.assertNotIn('modernui_host', row)
-                    expected_version = lumen_version
+                self.assertNotIn('modernui_host', row)
+                expected_version = lumen_26_4 if row['branch'] == '26.4' else lumen_version
                 endpoint = row['id'] if row['branch'] == '1.21.9-1.21.10' else hosts[row['branch']]
                 self.assertEqual(endpoint + '-' + expected_version, row['properties']['modernui_fork_version'])
                 self.assertFalse({'modernui_mc_version', 'modernui_fabric_version', 'modernui_neoforge_version'} & row['properties'].keys())

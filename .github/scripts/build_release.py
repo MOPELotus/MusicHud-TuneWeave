@@ -21,7 +21,7 @@ LEGACY_BRANCHES = {'26.2', '26.1', '1.21.1', '1.21.6-1.21.8', '1.21.9-1.21.10', 
 PREVIOUS_BRANCHES = LEGACY_BRANCHES | {'26.3'}
 BRANCHES = PREVIOUS_BRANCHES | {DEFAULT_BRANCH}
 LUMEN_REPOSITORY = 'https://github.com/MOPELotus/ModernUI-MC-Lumen.git'
-# Reviewed joint-development dependency; build from source until its Release is published.
+# Historical .13 joint-development source; current released revisions use public assets.
 LUMEN_26_4_HOST = {'sha': '2dbca9b2e2d830ec229cf02ac57a6ab98f9174d5',
                    'revision': '26.4-3.13.0.13'}
 MODULES = {'fabric', 'neoforge', 'paper', 'velocity', 'bungeecord'}
