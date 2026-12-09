@@ -43,4 +43,20 @@ class FabricClientDependenciesTest {
             assertThrows(net.fabricmc.loader.api.VersionParsingException.class, () -> FabricClientDependencies.parseModernUiRequirement(malformed));
         }
     }
+
+    @Test void fabricRuntimeFloorsMatchLumenWithoutAnUpperBound() throws Exception {
+        var metadata = JsonParser.parseString(Files.readString(
+                Path.of(System.getProperty("musichud.test.fabricMetadata")))).getAsJsonObject();
+        var depends = metadata.getAsJsonObject("depends");
+        var loader = VersionPredicate.parse(depends.get("fabricloader").getAsString());
+        assertFalse(loader.test(Version.parse("0.20.0")));
+        assertTrue(loader.test(Version.parse("0.20.1")));
+        assertTrue(loader.test(Version.parse("0.21.0")));
+        var api = VersionPredicate.parse(depends.get("fabric-api").getAsString());
+        assertFalse(api.test(Version.parse("0.169.1")));
+        assertFalse(api.test(Version.parse("0.169.2-beta.1")));
+        assertTrue(api.test(Version.parse("0.169.2")));
+        assertTrue(api.test(Version.parse("0.999.0")));
+    }
+
 }
