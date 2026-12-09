@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 public final class ModernUiHost {
     public static final String DOWNLOAD = "cf".equals(indi.mopelotus.musichud.BuildDistribution.EDITION)
             ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-            : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.13";
+            : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases";
     private static final String OFFICIAL_VERSION = "3.13.0.5";
     private static Boolean lumen;
 
@@ -106,8 +106,8 @@ public final class ModernUiHost {
     private static IllegalStateException unsupported(String installed) {
         return new IllegalStateException("不支持此 Modern UI 版本 / Unsupported Modern UI version.\n"
                 + "当前安装 / Installed: " + installed + "\n"
-                + "此版本无法与 MusicHud TuneWeave 配合使用。请下载与当前 Minecraft 版本及加载器对应的 ModernUI Lumen 3.13.0.13，替换现有的 Modern UI。\n"
-                + "Download ModernUI Lumen 3.13.0.13 for your Minecraft version and loader and replace Modern UI.\n"
+                + "此版本无法与 MusicHud TuneWeave 配合使用。请下载与当前 Minecraft 版本及加载器对应的 ModernUI Lumen 3.13.0.12 或更新版本，替换现有的 Modern UI。\n"
+                + "Download ModernUI Lumen 3.13.0.12 or newer for your Minecraft version and loader and replace Modern UI.\n"
                 + "请勿同时安装多份 Modern UI。 / Do not install multiple copies of Modern UI.\n"
                 + "下载地址 / Download: " + DOWNLOAD);
     }
