@@ -43,8 +43,8 @@ class FabricClientDependenciesTest {
         assertTrue(message.contains("Modern UI version is too old"));
         assertTrue(message.contains("需要 / Required: ModernUI >=3.13.0.12"));
         assertTrue(message.contains("当前安装 / Installed: " + installed));
-        assertTrue(message.contains("请使用适配当前 Minecraft 版本的新版 ModernUI"));
-        assertTrue(message.contains("Please use an updated ModernUI build for your Minecraft version."));
+        assertTrue(message.contains("请使用适配当前 Minecraft 版本的 ModernUI Lumen 3.13.0.12 或更新版本"));
+        assertTrue(message.contains("Please use ModernUI Lumen 3.13.0.12 or newer for your Minecraft version."));
         assertTrue(message.contains(download()));
     }
 
