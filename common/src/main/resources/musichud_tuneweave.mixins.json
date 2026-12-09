@@ -17,6 +17,7 @@
     "MinecraftCompanionFrameMixin",
     "FrontendGpuDeviceCompanionAccessor",
     "GlDeviceCompanionAccessor",
+    "GlGlobalStateCompanionAccessor",
     "GameRendererCompanionMixin",
     "GuiFrameHudMixin",
     "VulkanTextureUploadMixin",

@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import indi.mopelotus.musichud.mixin.FrontendGpuDeviceCompanionAccessor;
 import indi.mopelotus.musichud.mixin.GlDeviceCompanionAccessor;
+import indi.mopelotus.musichud.mixin.GlGlobalStateCompanionAccessor;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
 import indi.mopelotus.musichud.companion.protocol.CompanionWire;
@@ -30,15 +31,15 @@ import java.util.function.Supplier;
 /** Original HUD renderer, with an independent desktop canvas and bounded asynchronous readback. */
 public final class CompanionBridge {
     private static final DesktopDrawableBinding<GlDeviceCompanionAccessor> DRAWABLE = new DesktopDrawableBinding<>(new DesktopDrawableBinding.Access<>() {
-        @Override public long current(GlDeviceCompanionAccessor backend) { return backend.musichud_tuneweave$currentWindow(); }
+        @Override public long current(GlDeviceCompanionAccessor backend) { return GlGlobalStateCompanionAccessor.musichud_tuneweave$currentWindow(); }
         @Override public long utility(GlDeviceCompanionAccessor backend) { return backend.musichud_tuneweave$utilityWindow(); }
         @Override public boolean isCurrent(GlDeviceCompanionAccessor backend, long window) {
             return RenderThreadGlState.window() == window
                     && RenderThreadGlState.context() == backend.musichud_tuneweave$context();
         }
         private void syncCache(GlDeviceCompanionAccessor accessor) {
-            accessor.musichud_tuneweave$currentWindow(RenderThreadGlState.context() == accessor.musichud_tuneweave$context()
-                    ? RenderThreadGlState.window() : 0);
+            GlGlobalStateCompanionAccessor.musichud_tuneweave$currentWindow(RenderThreadGlState.window());
+            GlGlobalStateCompanionAccessor.musichud_tuneweave$currentContext(RenderThreadGlState.context());
         }
         @Override public void bind(GlDeviceCompanionAccessor backend, long window) {
             var accessor = backend;
@@ -53,7 +54,7 @@ public final class CompanionBridge {
                         + accessor.musichud_tuneweave$context() + ", actual context=" + RenderThreadGlState.context()
                         + ", SDL error=" + error);
             }
-            accessor.musichud_tuneweave$currentWindow(window);
+            syncCache(accessor);
         }
     });
     private static final GuiRenderState STATE = new GuiRenderState();
