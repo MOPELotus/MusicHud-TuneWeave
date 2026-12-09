@@ -4,6 +4,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModernUiHostTest {
+    @Test void updateInstructionsUseCurrentReleaseListAndAllowNewerVersions() {
+        String expected = "cf".equals(indi.mopelotus.musichud.BuildDistribution.EDITION)
+                ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
+                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases";
+        assertEquals(expected, ModernUiHost.DOWNLOAD);
+        var error = assertThrows(IllegalStateException.class,
+                () -> ModernUiHost.accepts("other fork", "0.0.0", "https://example.org"));
+        assertTrue(error.getMessage().contains("or newer"));
+        assertTrue(error.getMessage().contains("或更新版本"));
+    }
     @Test void lumenBothFontEditionsUseTheSameAbi() {
         for (String name : new String[]{"ModernUI Lumen", "ModernUI Lumen (MiSans)"})
             assertTrue(ModernUiHost.accepts(name, "3.13.0.12", "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
