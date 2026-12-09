@@ -95,9 +95,14 @@ subprojects {
             forRepository {
                 ivy {
                     name = 'LotusModernUIReleases'
+                    def lumenCoordinates = rootProject.modernui_fork_version.toString().split('-', 2)
+                    if (lumenCoordinates.length != 2 || !lumenCoordinates[0] || !lumenCoordinates[1]) {
+                        throw new GradleException('modernui_fork_version must be <Minecraft>-<Lumen version>')
+                    }
+                    def lumenRelease = lumenCoordinates[1]
                     url = providers.gradleProperty('modernui_artifact_dir').map { rootProject.uri(it) }.getOrElse(uri('https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/download'))
                     patternLayout {
-                        artifact (providers.gradleProperty('modernui_artifact_dir').isPresent() ? '[artifact]-[revision]-universal.[ext]' : 'v3.13.0.13/[artifact]-[revision]-universal.[ext]')
+                        artifact (providers.gradleProperty('modernui_artifact_dir').isPresent() ? '[artifact]-[revision]-universal.[ext]' : "v${lumenRelease}/[artifact]-[revision]-universal.[ext]")
                     }
                     metadataSources { artifact() }
                 }
