@@ -308,6 +308,13 @@ class ReleaseContracts(unittest.TestCase):
                 for row in manifest['entries']:
                     self.assertEqual(event_sha if row['branch'] == source else shas[row['branch']], row['sha'])
 
+    def test_lumen_dependency_versions_have_no_upper_pin(self):
+        for version in ('3.13.0.10', '3.13.0.12', '3.13.0.13', '3.13.1.0', '3.14.0', '4.0.0'):
+            self.assertEqual(version, release.lumen_dependency_version('26.4-' + version))
+        for revision in (None, '', '26.4-3.13.0.9', '26.4-3.13.0.013',
+                         '26.4-3.13.0.13x', '26.4-3.13.0.13/evil', 'x' * 129):
+            self.assertIsNone(release.lumen_dependency_version(revision))
+
     def test_historical_bundle_is_readable_but_cannot_be_a_new_release(self):
         self.fixture()
         release.bundle(self.downloads, self.output)

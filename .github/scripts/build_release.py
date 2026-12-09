@@ -77,8 +77,23 @@ def scoped_release_notes(manifest):
     return text
 
 
+def lumen_dependency_version(revision):
+    """Recognize Lumen coordinates from its first release onward, without an upper pin."""
+    if not isinstance(revision, str) or len(revision) > 128:
+        return None
+    match = re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,2}-([0-9]+(?:\.[0-9]+){2,3})', revision)
+    if not match:
+        return None
+    version = match[1]
+    pieces = version.split('.')
+    if any(len(piece) > 1 and piece.startswith('0') for piece in pieces):
+        return None
+    components = tuple(map(int, pieces)) + (0,) * (4 - len(pieces))
+    return version if components >= (3, 13, 0, 10) else None
+
+
 def modernui_host(row):
-    if row.get('properties', {}).get('modernui_fork_version', '').endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12')):
+    if lumen_dependency_version(row.get('properties', {}).get('modernui_fork_version', '')):
         return None  # Lumen is consumed from its immutable public release.
     if row['branch'] not in {'1.21.9-1.21.10', '1.21.11'}:
         return None
@@ -218,7 +233,7 @@ def plan():
         revision = dict(revisions[row['branch']])
         lumen_revision = revision.pop('lumen_revision')
         row.update(revision)
-        if lumen_revision.endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12')):
+        if lumen_dependency_version(lumen_revision):
             for key in list(row['properties']):
                 if key.startswith('modernui_'):
                     del row['properties'][key]

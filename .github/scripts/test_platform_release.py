@@ -235,6 +235,14 @@ class RuntimeArtifactContracts(unittest.TestCase):
         release.bundle(helper.downloads, helper.output)
         self.helper = helper
 
+    def test_future_lumen_keeps_lumen_dependencies_and_download_links(self):
+        row = next(row for row in self.helper.rows if row['branch'] == '26.3')
+        for version in ('3.13.0.13', '3.14.0', '4.0.0'):
+            newer = row | {'properties': {'modernui_fork_version': '26.3-' + version}}
+            self.assertTrue(platform.uses_modernui_fork(newer))
+            self.assertIn('ModernUI-MC-Lumen/releases/tag/v' + version,
+                          platform.changelog(newer, 'fabric'))
+
     def test_runtime_bundle_has_exact_client_and_plugin_builds(self):
         manifest = platform.verify_standard(self.helper.output, 'v1.3.0-beta-3')
         rows = platform.cf_rows(manifest, {})
