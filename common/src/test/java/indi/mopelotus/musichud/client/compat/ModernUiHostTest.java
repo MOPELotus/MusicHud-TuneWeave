@@ -6,12 +6,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class ModernUiHostTest {
     @Test void lumenBothFontEditionsUseTheSameAbi() {
         for (String name : new String[]{"ModernUI Lumen", "ModernUI Lumen (MiSans)"})
-            for (String version : new String[]{"3.13.0.12", "3.13.0.13"})
+            for (String version : new String[]{"3.13.0.13", "3.13.0.14"})
                 assertTrue(ModernUiHost.accepts(name, version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
     }
     @Test void rejectsOtherForksAndUnverifiedVersionsWithActionableUpdateInstructions() {
         for (String name : new String[]{null, "Modern UI (mVUS)", "Modern UI", "ModernUI Lumen"}) {
-            for (String version : new String[]{null, "", "3.12.0", "3.13.0.9", "3.13.0.999", "3.13.0.11-build.1", "3.13.0.11", "3.13.0.12", "3.13.0.13"}) {
+            for (String version : new String[]{null, "", "3.12.0", "3.13.0.9", "3.13.0.999", "3.13.0.11-build.1", "3.13.0.11", "3.13.0.13", "3.13.0.14"}) {
                 var error = assertThrows(IllegalStateException.class,
                         () -> ModernUiHost.accepts(name, version, "https://example.org/other-fork"));
                 assertTrue(error.getMessage().contains("Unsupported Modern UI version"));
@@ -19,14 +19,22 @@ class ModernUiHostTest {
             }
         }
     }
-    @Test void newerUnverifiedLumenStillFailsClosed() {
-        for (String version : new String[]{"3.13.0.14", "3.13.0.999", "3.13.0.12-build.1", "3.13.0.12+unverified", "3.13.0.13-build.1", "3.13.0.13+unverified"})
+    @Test void minimumAndNewerLumenVersionsAreAcceptedForBothFontEditions() {
+        for (String name : new String[]{"ModernUI Lumen", "ModernUI Lumen (MiSans)"})
+            for (String version : new String[]{"3.13.0.13", "3.13.0.13+build.1", "3.13.0.14",
+                    "3.13.0.999", "3.13.0.14-alpha.1", "3.14.0", "4.0.0.0", "9999999999999999999.0.0"})
+                assertTrue(ModernUiHost.accepts(name, version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
+    }
+    @Test void olderPrereleaseAndMalformedVersionsCannotPassMinimumGate() {
+        for (String version : new String[]{null, "", "3.13.0.11", "3.13.0.11+build.99", "3.13.0.13-alpha",
+                "3.13.0.13-build.1", "3.13.0.13-0", "3.13.0.13-01", "3.13.0.013", "3.13",
+                "3.13.0.13.1", "3.13.0.13+", "3.13.0.13-", "3.13.0.13-alpha..1", " 3.13.0.13", "9".repeat(129)})
             assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts(
                     "ModernUI Lumen", version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
     }
     @Test void previousLumenWithoutRequiredUpstreamFixesIsRejected() {
         for (String name : new String[]{"ModernUI Lumen", "ModernUI Lumen (MiSans)"})
-            for (String version : new String[]{"3.13.0.10", "3.13.0.11"}) {
+            for (String version : new String[]{"3.13.0.10", "3.13.0.11", "3.13.0.12"}) {
                 var error = assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts(
                         name, version, "https://github.com/MOPELotus/ModernUI-MC-Lumen"));
                 assertTrue(error.getMessage().contains("ModernUI Lumen 3.13.0.13"));
@@ -54,7 +62,7 @@ class ModernUiHostTest {
         assertTrue(ModernUiHost.inspect(jar("META-INF/neoforge.mods.toml", """
                 [[mods]]
                     modId="modernui"
-                    version="3.13.0.12"
+                    version="3.13.0.13"
                     displayName="ModernUI Lumen (MiSans)"
                     displayURL="https://github.com/MOPELotus/ModernUI-MC-Lumen"
                 """)));

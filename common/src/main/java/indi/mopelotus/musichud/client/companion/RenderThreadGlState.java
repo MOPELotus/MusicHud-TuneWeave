@@ -25,14 +25,14 @@ final class RenderThreadGlState {
         return MemoryUtil.memUTF8Safe(JNI.invokeP(SDLError.Functions.GetError));
     }
 
-    static void restoreFramebufferBindings() {
+    static void restoreFramebufferBindings(GlStateManager stateManager) {
         // ModernUI/Arc3D submits screen drawing during extraction and binds FBOs
         // directly. RenderPearl's cache may still name the previous desktop FBO,
         // causing its transparent clear to skip a DRAW binding that is now stale.
         // Reconcile actual GL state with the cache before any desktop clear/draw.
         GL33C.glBindFramebuffer(GL33C.GL_READ_FRAMEBUFFER,
-                GlStateManager.getFrameBuffer(GL33C.GL_READ_FRAMEBUFFER));
+                stateManager.getFrameBuffer(GL33C.GL_READ_FRAMEBUFFER));
         GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER,
-                GlStateManager.getFrameBuffer(GL33C.GL_DRAW_FRAMEBUFFER));
+                stateManager.getFrameBuffer(GL33C.GL_DRAW_FRAMEBUFFER));
     }
 }

@@ -10,7 +10,7 @@ import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
 import indi.mopelotus.musichud.client.utils.image.ImageTextureData;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
 import org.jetbrains.annotations.NotNull;
 
 public class AlbumImageRenderer implements HudRenderer {
@@ -54,9 +54,9 @@ public class AlbumImageRenderer implements HudRenderer {
         var background = currentData.getTransitionableBackground();
         BackgroundData next = background.getNext();
         BackgroundData current = background.getCurrent();
-        DynamicTexture currentTexture = current == null || current.image() == null || current.image().current == null ? getIconTexture() : current.image().current.getTexture();
-        DynamicTexture nextTexture = next == null || next.image() == null || next.image().current == null ? getIconTexture() : next.image().current.getTexture();
-        DynamicTexture transitionTexture = background.isTransitioning() ? nextTexture : currentTexture;
+        NativeImageTexture currentTexture = current == null || current.image() == null || current.image().current == null ? getIconTexture() : current.image().current.getTexture();
+        NativeImageTexture nextTexture = next == null || next.image() == null || next.image().current == null ? getIconTexture() : next.image().current.getTexture();
+        NativeImageTexture transitionTexture = background.isTransitioning() ? nextTexture : currentTexture;
         TextureSetup textureSetup;
         if (currentTexture != null) {
             textureSetup = transitionTexture != null ?
@@ -70,7 +70,7 @@ public class AlbumImageRenderer implements HudRenderer {
         return textureSetup;
     }
 
-    private DynamicTexture getIconTexture() {
+    private NativeImageTexture getIconTexture() {
         if (icon == null) {
             icon = ImageUtils.loadBase64(MusicHud.ICON_BASE64);
         }

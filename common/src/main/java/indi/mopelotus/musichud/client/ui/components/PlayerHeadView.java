@@ -15,8 +15,6 @@ import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -183,26 +181,27 @@ public class PlayerHeadView extends FrameLayout {
         NativeImage skinImage = null;
         Minecraft minecraft = Minecraft.getInstance();
         boolean readFromStream = false;
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(skin);
-        if (texture instanceof DynamicTexture dt) {
-            NativeImage pixels = dt.getPixels();
-            if (pixels != null) {
-                skinImage = new NativeImage(pixels.getWidth(), pixels.getHeight(), false);
-                skinImage.copyFrom(pixels);
-                readFromStream = true;
-            }
-        } else {
-            try {
-                var resource = minecraft.getResourceManager()
-                        .getResource(skin).orElse(null);
-                if (resource != null) {
-                    try (InputStream stream = resource.open()) {
+        try {
+            var resource = minecraft.getResourceManager().getResource(skin).orElse(null);
+            if (resource != null) {
+                try (InputStream stream = resource.open()) {
+                    skinImage = NativeImage.read(stream);
+                    readFromStream = true;
+                }
+            } else {
+                // 26.4 GPU texture handles no longer own CPU pixels. Read Minecraft's existing
+                // downloaded skin cache, preserving its configured asset directory and ownership.
+                var path = indi.mopelotus.musichud.client.utils.image.SkinCachePixels.path(
+                        minecraft.getSkinManager(), skin);
+                if (path != null && java.nio.file.Files.isRegularFile(path)) {
+                    try (InputStream stream = java.nio.file.Files.newInputStream(path)) {
                         skinImage = NativeImage.read(stream);
                         readFromStream = true;
                     }
                 }
-            } catch (Exception ignored) {
             }
+        } catch (Exception error) {
+            logger.debug("Failed to read player skin pixels {}", skin, error);
         }
         return new SkinImageResult(skinImage, readFromStream);
     }

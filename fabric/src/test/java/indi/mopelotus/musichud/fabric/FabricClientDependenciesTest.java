@@ -10,20 +10,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FabricClientDependenciesTest {
     @Test void dedicatedServerDoesNotRequireTheClientUiHost() throws Exception {
-        FabricClientDependencies.requireModernUi(false, null, VersionPredicate.parse(">=3.13.0.12"));
+        FabricClientDependencies.requireModernUi(false, null, VersionPredicate.parse(">=3.13.0.13"));
     }
 
     @Test void clientRejectsMissingOldAndMalformedVersionsBeforeUiInitialization() throws Exception {
-        var required = VersionPredicate.parse(">=3.13.0.12");
+        var required = VersionPredicate.parse(">=3.13.0.13");
         var failure = assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, null, required));
         String download = "cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12";
+                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.13";
         assertTrue(failure.getMessage().contains(download));
         for (String version : new String[]{"3.12.0", "3.13.0.6", "3.13.0.11", "not-a-version"}) {
             assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, Version.parse(version), required));
         }
-        FabricClientDependencies.requireModernUi(true, Version.parse("3.13.0.12"), required);
+        FabricClientDependencies.requireModernUi(true, Version.parse("3.13.0.13"), required);
     }
 
     @Test void packagedMetadataKeepsUiRequirementClientOnly() throws Exception {
@@ -31,8 +31,8 @@ class FabricClientDependenciesTest {
                 Path.of(System.getProperty("musichud.test.fabricMetadata")))).getAsJsonObject();
         assertFalse(metadata.getAsJsonObject("depends").has("modernui"));
         var loaderRange = VersionPredicate.parse(metadata.getAsJsonObject("depends").get("fabricloader").getAsString());
-        assertFalse(loaderRange.test(Version.parse("0.19.4")), "Loader requirement must match the corresponding Lumen artifact");
-        assertTrue(loaderRange.test(Version.parse("0.19.5")));
+        assertFalse(loaderRange.test(Version.parse("0.20.0")), "Loader requirement must match the corresponding Lumen artifact");
+        assertTrue(loaderRange.test(Version.parse("0.20.1")));
         assertEquals("*", metadata.get("environment").getAsString());
         assertEquals(FabricClientDependencies.class.getName(), metadata.getAsJsonObject("entrypoints").getAsJsonArray("preLaunch").get(0).getAsString());
         String constraint = metadata.getAsJsonObject("custom").get("musichud_tuneweave_client_modernui").getAsString();

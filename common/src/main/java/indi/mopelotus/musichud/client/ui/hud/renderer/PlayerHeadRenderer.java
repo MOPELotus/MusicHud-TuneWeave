@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.ui.hud.renderer;
 import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
@@ -71,7 +71,7 @@ public class PlayerHeadRenderer implements HudRenderer {
         try {
             gr.pose().translate(x + w * inset, y + h * inset);
             gr.pose().scale(scale);
-            gr.blit(RenderPipelines.GUI_TEXTURED, skin,
+            gr.blit(GuiPipeline.TEXTURED, skin,
                     0, 0, 8, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
         } finally {
             gr.pose().popMatrix();
@@ -80,7 +80,7 @@ public class PlayerHeadRenderer implements HudRenderer {
         gr.pose().pushMatrix();
         try {
             gr.pose().translate(x, y);
-            gr.blit(RenderPipelines.GUI_TEXTURED, skin,
+            gr.blit(GuiPipeline.TEXTURED, skin,
                     0, 0, 40, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
         } finally {
             gr.pose().popMatrix();

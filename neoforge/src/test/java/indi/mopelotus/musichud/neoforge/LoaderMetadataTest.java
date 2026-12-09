@@ -51,7 +51,7 @@ class LoaderMetadataTest {
                 upstream.get("reason"));
         assertNull(upstream.get("versionRange"), "Use the loader default for all upstream versions");
         VersionRange range = IModInfo.UNBOUNDED;
-        for (String version : List.of("0", "1.3.1+26.3", "2.0.0-alpha", "999.0")) {
+        for (String version : List.of("0", "1.3.1+26.4", "2.0.0-alpha", "999.0")) {
             assertTrue(range.containsVersion(new DefaultArtifactVersion(version)),
                     () -> "Upstream incompatibility must apply to " + version);
         }
@@ -68,18 +68,18 @@ class LoaderMetadataTest {
 
     @Test
     void rejectsMinecraftAndLoaderVersionsOutsideTheAdaptedRelease() throws Exception {
-        for (String version : List.of("26.2", "26.3-rc3", "26.4", "27.1", "invalid")) {
+        for (String version : List.of("26.3", "26.4-rc3", "26.5", "27.1", "invalid")) {
             assertFalse(dependencyRange("minecraft").containsVersion(new DefaultArtifactVersion(version)), version);
         }
-        assertFalse(dependencyRange("neoforge").containsVersion(new DefaultArtifactVersion("26.4.0.0")));
+        assertFalse(dependencyRange("neoforge").containsVersion(new DefaultArtifactVersion("26.5.0.0")));
     }
 
     @Test
     void neoforgeMinimumAcceptsTheSupportedBetaAndRejectsOlderVersions() throws Exception {
         VersionRange range = dependencyRange("neoforge");
-        assertTrue(range.containsVersion(new DefaultArtifactVersion("26.3.0.101")));
-        assertTrue(range.containsVersion(new DefaultArtifactVersion("26.3.0.102")));
-        assertFalse(range.containsVersion(new DefaultArtifactVersion("26.3.0.100")));
-        assertFalse(range.containsVersion(new DefaultArtifactVersion("26.3.0.0-beta")));
+        assertTrue(range.containsVersion(new DefaultArtifactVersion("26.4.0.0-beta")));
+        assertTrue(range.containsVersion(new DefaultArtifactVersion("26.4.0.1-beta")));
+        assertFalse(range.containsVersion(new DefaultArtifactVersion("26.4.0.0-alpha")));
+        assertFalse(range.containsVersion(new DefaultArtifactVersion("26.3.0.101")));
     }
 }

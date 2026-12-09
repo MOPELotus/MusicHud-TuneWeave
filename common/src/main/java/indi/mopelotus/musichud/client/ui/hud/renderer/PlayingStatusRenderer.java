@@ -6,7 +6,7 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 public class PlayingStatusRenderer implements HudRenderer {
@@ -97,7 +97,7 @@ public class PlayingStatusRenderer implements HudRenderer {
                     .rotate(rotationRadians)
                     .translate(-centerX, -centerY)
                     .end(transforming -> {
-                        hudRenderContext.blit(RenderPipelines.GUI_TEXTURED, currentResourceLocation1, screenX, screenY, 0, 0, width, height, width, height, width, height,
+                        hudRenderContext.blit(GuiPipeline.TEXTURED, currentResourceLocation1, screenX, screenY, 0, 0, width, height, width, height, width, height,
                                 net.minecraft.util.ARGB.color(layout.getEffectiveAlpha(), 0xFFFFFF));
                     });
         }

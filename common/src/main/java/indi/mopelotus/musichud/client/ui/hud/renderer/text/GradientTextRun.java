@@ -1,7 +1,7 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer.text;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.joml.Matrix3x2f;
@@ -12,7 +12,7 @@ import org.joml.Matrix3x2f;
  * GPU batches. A run knows how to emit its glyph quads with per-vertex gradient colors.
  */
 public interface GradientTextRun {
-    RenderPipeline pipeline();
+    GuiPipeline pipeline();
 
     GpuTextureView texture();
 

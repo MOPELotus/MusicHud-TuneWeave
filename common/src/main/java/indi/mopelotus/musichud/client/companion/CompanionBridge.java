@@ -244,7 +244,8 @@ public final class CompanionBridge {
                 @Override public int guiWidth() { return canvas.guiWidth(); }
                 @Override public int guiHeight() { return canvas.guiHeight(); }
             };
-            if (glBackend() != null) RenderThreadGlState.restoreFramebufferBindings();
+            var gl = glBackend();
+            if (gl != null) RenderThreadGlState.restoreFramebufferBindings(gl.musichud_tuneweave$stateManager());
             RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
                     target.getColorTexture(), new Vector4f(0f), target.getDepthTexture(), 0);
             drawingDesktop = true;
@@ -292,7 +293,9 @@ public final class CompanionBridge {
             drawn++;
             long submitted = System.nanoTime();
             try {
-                encoder.copyTextureToBuffer(target.getColorTexture(), reserved.buffer, 0, () -> {
+                encoder.copyTextureToBuffer(target.getColorTexture(), reserved.buffer, 0, 0, 0, 0, width, height);
+                encoder.submit();
+                RenderSystem.queueFencedTask(() -> {
                     try {
                         if (stopped || publisher != current) return;
                         byte[] pixels = new byte[bytes];
@@ -311,7 +314,7 @@ public final class CompanionBridge {
                         MusicHud.LOGGER.warn("Companion readback failed; disabling desktop export", error);
                         setRuntimeEnabled(false);
                     } finally { reserved.busy = false; }
-                }, 0, 0, 0, width, height);
+                });
             } catch (RuntimeException error) { reserved.busy = false; throw error; }
             if (reportStart == 0) reportStart = now;
             if (now - reportStart >= 10_000_000_000L) {

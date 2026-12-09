@@ -2,7 +2,7 @@ package indi.mopelotus.musichud.client.utils.ui;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import indi.mopelotus.musichud.client.ui.hud.metadata.ThemedColors;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
 
 import static indi.mopelotus.musichud.client.utils.ui.UniformDataUtils.interpolateARGB;
 
@@ -26,14 +26,14 @@ public class ColorExtractor {
     private static final float BD_SAT_SPREAD = 0.5f;
 
     /**
-     * 从 DynamicTexture 提取四种颜色
+     * 从 NativeImageTexture 提取四种颜色
      * <p>
      * RGB 为提取到的主题色，alpha 为该色在四色中的整体占比，
      * 四个 alpha 之和为 1.0（归一化到 0~255）。
      *
      * @return int[4] {主色, 次主色, 亮色, 暗色} 均为 ARGB
      */
-    public static ThemedColors extractColors(DynamicTexture texture) {
+    public static ThemedColors extractColors(NativeImageTexture texture) {
         if (texture == null) return getDefaultColors();
 
         NativeImage image = texture.getPixels();

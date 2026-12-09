@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.ui.hud.renderer.text;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.SamplerCache;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -229,7 +229,7 @@ public final class ModernTextGeometry {
         BITMAP
     }
 
-    private record RunKey(RenderPipeline pipeline, TextureKind kind, @Nullable BitmapFont bitmapFont, boolean isColorEmoji) {
+    private record RunKey(GuiPipeline pipeline, TextureKind kind, @Nullable BitmapFont bitmapFont, boolean isColorEmoji) {
     }
 
     private static RunKey keyOf(TextLayout layout, int bits, int index, int preferredMode) {
@@ -312,7 +312,7 @@ public final class ModernTextGeometry {
         private final float density;
         private final float invDensity;
         private final boolean directMask;
-        private final RenderPipeline pipeline;
+        private final GuiPipeline pipeline;
         private final TextureKind kind;
         @Nullable
         private final BitmapFont bitmapFont;
@@ -323,7 +323,7 @@ public final class ModernTextGeometry {
         private final float totalAdvance;
 
         ModernTextRun(TextLayout layout, ModernBakedGlyph[] glyphs, int start, int end, float density, float invDensity,
-                      boolean directMask, RenderPipeline pipeline, TextureKind kind,
+                      boolean directMask, GuiPipeline pipeline, TextureKind kind,
                       @Nullable BitmapFont bitmapFont, boolean isColorEmoji, GpuSampler sampler,
                       float originX, float originY, float totalAdvance) {
             this.layout = layout;
@@ -344,7 +344,7 @@ public final class ModernTextGeometry {
         }
 
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             return pipeline;
         }
 
@@ -355,7 +355,7 @@ public final class ModernTextGeometry {
                 case FONT -> manager.getFontTexture();
                 case EMOJI -> manager.getEmojiTexture();
                 case BITMAP -> manager.getCurrentTexture(bitmapFont);
-            }).getTextureView();
+            }).textureView();
         }
 
         @Override

@@ -107,8 +107,8 @@ neoForge {
 dependencies {
     implementation "com.twelvemonkeys.imageio:imageio-webp:3.13.1"
     shadowBundle "com.twelvemonkeys.imageio:imageio-webp:3.13.1"
-    // ModernUI Fork supplies TinyFD and its natives at runtime on 26.3.
-    compileOnly "org.lwjgl:lwjgl-tinyfd:3.4.3"
+    // ModernUI Fork supplies TinyFD and its natives at runtime on 26.4.
+    compileOnly("org.lwjgl:lwjgl-tinyfd:3.4.3") { transitive = false }
 
     common(project(':common')) { transitive = false }
     coreLib(project(path: ':core')) { transitive = false }
@@ -183,7 +183,7 @@ processResources {
     inputs.property 'version', project.version
     inputs.property 'modernUiDownload', rootProject.distribution == 'cf'
             ? 'https://www.curseforge.com/minecraft/mc-mods/modernui-lumen'
-            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12'
+            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.13'
 
     filesMatching('META-INF/neoforge.mods.toml') {
         expand version: inputs.properties.version, modernUiDownload: inputs.properties.modernUiDownload

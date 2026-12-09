@@ -2,7 +2,7 @@ package indi.mopelotus.musichud.client.ui.hud.renderer;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudUniform;
@@ -109,7 +109,7 @@ public class HudRenderContext {
         return new Transforming(graphics);
     }
 
-    public void blit(RenderPipeline renderPipeline, Identifier identifier,
+    public void blit(GuiPipeline renderPipeline, Identifier identifier,
                      int targetX, int targetY, int sourceX, int sourceY,
                      int targetWidth, int targetHeight, int sourceWidth, int sourceHeight,
                      int textureWidth, int textureHeight) {
@@ -119,7 +119,7 @@ public class HudRenderContext {
                 textureWidth, textureHeight);
     }
 
-    public void blit(RenderPipeline renderPipeline, Identifier identifier,
+    public void blit(GuiPipeline renderPipeline, Identifier identifier,
                      int targetX, int targetY, int sourceX, int sourceY,
                      int targetWidth, int targetHeight, int sourceWidth, int sourceHeight) {
         graphics.blit(renderPipeline, identifier,
@@ -127,7 +127,7 @@ public class HudRenderContext {
                 targetWidth, targetHeight, sourceWidth, sourceHeight);
     }
 
-    public void blit(RenderPipeline pipeline, Identifier texture,
+    public void blit(GuiPipeline pipeline, Identifier texture,
                      int x, int y, int sourceX, int sourceY,
                      int width, int height, int sourceWidth, int sourceHeight,
                      int textureWidth, int textureHeight, int tint) {
@@ -188,7 +188,7 @@ public class HudRenderContext {
         graphics.fill(fromX, fromY, toX, toY, color);
     }
 
-    private record StorageKey(RenderPipeline pipeline, String uboName) {
+    private record StorageKey(GuiPipeline pipeline, String uboName) {
     }
 
     public static class Transforming {

@@ -7,8 +7,8 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiPipeline;
+import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
 import net.minecraft.resources.Identifier;
 
 import java.io.ByteArrayInputStream;
@@ -52,7 +52,7 @@ public final class PlatformIconRenderer implements HudRenderer {
         int rasterSize = Math.clamp((int) Math.ceil(Math.max(width, height) * guiScale), 16, 128);
         Identifier texture = texture(platform, rasterSize);
         if (texture == null) return;
-        context.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0,
+        context.blit(GuiPipeline.TEXTURED, texture, x, y, 0, 0,
                 width, height, width, height, width, height,
                 net.minecraft.util.ARGB.color(layout.getEffectiveAlpha(), 0xFFFFFF));
     }
@@ -66,11 +66,24 @@ public final class PlatformIconRenderer implements HudRenderer {
             byte[] png = indi.mopelotus.musichud.client.utils.image.PlatformIconData.png(platform, rasterSize);
             if (png == null) return null;
             NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
-            DynamicTexture texture = new FilteredDynamicTexture(
-                    () -> "musichud_platform_" + platform.apiName() + '_' + rasterSize, image);
             Identifier id = Identifier.fromNamespaceAndPath(MusicHud.MOD_ID,
                     "platform/" + platform.apiName() + '_' + rasterSize);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
+            NativeImageTexture texture;
+            try {
+                texture = indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources.RENDER.create(() ->
+                        new NativeImageTexture(() -> "musichud_platform_" + platform.apiName() + '_' + rasterSize,
+                                image, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)));
+            } catch (RuntimeException | Error failure) {
+                image.close();
+                throw failure;
+            }
+            try {
+                Minecraft.getInstance().getTextureManager().registerProvider(id,
+                        new net.minecraft.client.renderer.texture.ExternalTextureProvider(texture, texture::dumpContents));
+            } catch (RuntimeException | Error failure) {
+                indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources.RENDER.release(texture);
+                throw failure;
+            }
             TEXTURES.put(key, id);
             return id;
         } catch (Exception error) {
@@ -83,10 +96,4 @@ public final class PlatformIconRenderer implements HudRenderer {
     private record IconKey(TuneWeavePlatform platform, int pixelSize) {
     }
 
-    private static final class FilteredDynamicTexture extends DynamicTexture {
-        private FilteredDynamicTexture(Supplier<String> name, NativeImage image) {
-            super(name, image);
-            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        }
-    }
 }

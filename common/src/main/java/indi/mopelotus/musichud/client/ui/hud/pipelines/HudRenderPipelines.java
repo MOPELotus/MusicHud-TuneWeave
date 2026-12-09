@@ -4,7 +4,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import indi.mopelotus.musichud.MusicHud;
@@ -16,11 +16,11 @@ public class HudRenderPipelines {
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
                     .buildSnippet();
 
-    public static final RenderPipeline BACKGROUND;
+    public static final net.minecraft.client.gui.GuiPipeline BACKGROUND;
 
-    public static final RenderPipeline ROUNDED_ALBUM;
+    public static final net.minecraft.client.gui.GuiPipeline ROUNDED_ALBUM;
 
-    public static final RenderPipeline PROGRESS_BAR;
+    public static final net.minecraft.client.gui.GuiPipeline PROGRESS_BAR;
 
     private static BindGroupLayout.Builder matrices() {
         return BindGroupLayout.builder()
@@ -29,7 +29,7 @@ public class HudRenderPipelines {
     }
 
     static {
-        BACKGROUND = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+        BACKGROUND = net.minecraft.client.gui.GuiPipeline.of(() -> RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/background"))
                 .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/background"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/background"))
@@ -40,8 +40,8 @@ public class HudRenderPipelines {
                         .build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                .build();
-        ROUNDED_ALBUM = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .build());
+        ROUNDED_ALBUM = net.minecraft.client.gui.GuiPipeline.of(() -> RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/album_image"))
                 .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/album_image"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/album_image"))
@@ -53,8 +53,8 @@ public class HudRenderPipelines {
                         .build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                .build();
-        PROGRESS_BAR = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .build());
+        PROGRESS_BAR = net.minecraft.client.gui.GuiPipeline.of(() -> RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/progress_bar"))
                 .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/progress_bar"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/progress_bar"))
@@ -65,6 +65,6 @@ public class HudRenderPipelines {
                         .build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                .build();
+                .build());
     }
 }

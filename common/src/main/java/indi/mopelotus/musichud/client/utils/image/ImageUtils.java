@@ -22,7 +22,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 
@@ -332,10 +332,10 @@ public class ImageUtils {
     @NotNull
     private static ImageTextureData getImageTextureData(String data, Bitmap source) {
         Supplier<ImageTextureData> create = () -> {
-            DynamicTexture texture = ClientGraphicsResources.RENDER.create(() -> {
+            NativeImageTexture texture = ClientGraphicsResources.RENDER.create(() -> {
                 NativeImage pixels = convertBitmapToNativeImage(source);
                 try {
-                    return new DynamicTexture(() -> "image_" + source.hashCode(), pixels);
+                    return new NativeImageTexture(() -> "image_" + source.hashCode(), pixels);
                 } catch (RuntimeException | Error error) {
                     pixels.close();
                     throw error;

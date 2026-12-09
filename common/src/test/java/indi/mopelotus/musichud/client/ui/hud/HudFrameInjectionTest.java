@@ -74,7 +74,8 @@ class HudFrameInjectionTest {
         MethodNode target = frameInjection().target();
         List<MethodInsnNode> calls = calls(target);
         assertTrue(calls.stream().anyMatch(call -> call.name.equals("extractRenderState")
-                && call.desc.equals("(L" + GRAPHICS + ";Lnet/minecraft/client/DeltaTracker;)V")),
+                && call.owner.equals("net/minecraft/client/gui/Hud")
+                && call.desc.equals("(L" + GRAPHICS + ";)V")),
                 "The selected method must cover the in-world HUD");
         MethodInsnNode overlay = calls.stream().filter(call -> call.owner.equals("net/minecraft/client/gui/screens/Overlay")
                 && call.name.equals("extractRenderState")).findFirst().orElseThrow();

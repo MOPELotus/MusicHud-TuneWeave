@@ -12,14 +12,14 @@ public final class HudLayoutEditorScreen extends MusicHudScreen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        if (minecraft.level == null) extractPanorama(graphics, delta);
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        if (minecraft.level == null) extractPanorama(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         HudRendererManager.getInstance().renderEditorPreview(graphics);
         graphics.nextStratum();
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.extractRenderState(graphics);
     }
 }

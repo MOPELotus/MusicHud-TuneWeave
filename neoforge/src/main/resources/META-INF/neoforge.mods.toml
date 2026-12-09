@@ -1,5 +1,5 @@
 modLoader = "javafml"
-loaderVersion = "[12,)"
+loaderVersion = "[13,)"
 issueTrackerURL = "https://github.com/MOPELotus/MusicHud-TuneWeave/issues"
 license = "LGPL-3.0"
 
@@ -15,22 +15,22 @@ iconFile = "assets/musichud_tuneweave/icon.png"
 [[dependencies.musichud_tuneweave]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3.0.101,26.4)"
+versionRange = "[26.4.0.0-beta,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.musichud_tuneweave]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.3,26.4)"
+versionRange = "[26.4,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.musichud_tuneweave]]
 modId = "modernui"
 type = "required"
-reason = "Modern UI version is too old / Modern UI 版本过低。Download ModernUI Lumen 3.13.0.12: ${modernUiDownload}"
-versionRange = "[3.13.0.12,)"
+reason = "Modern UI version is too old / Modern UI 版本过低。Download ModernUI Lumen 3.13.0.13: ${modernUiDownload}"
+versionRange = "[3.13.0.13,)"
 ordering = "AFTER"
 side = "CLIENT"
 

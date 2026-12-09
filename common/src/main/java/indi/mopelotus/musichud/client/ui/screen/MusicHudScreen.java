@@ -93,11 +93,11 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractBackground(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
+    public void extractBackground(@NonNull GuiGraphicsExtractor gr) {
         ScreenCallback callback = getCallback();
         if (callback == null || callback.hasDefaultBackground()) {
             if (minecraft.level == null) {
-                super.extractBackground(gr, mouseX, mouseY, deltaTick);
+                super.extractBackground(gr);
             } else {
                 BlurHandler.INSTANCE.drawScreenBackground(gr, 0, 0, this.width, this.height);
             }
@@ -107,9 +107,9 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
-        mHost.render(gr, mouseX, mouseY, deltaTick);
-        super.extractRenderState(gr, mouseX, mouseY, deltaTick);
+    public void extractRenderState(@NonNull GuiGraphicsExtractor gr) {
+        mHost.render(gr, gr.mouseX(), gr.mouseY(), gr.deltaTracker().getGameTimeDeltaPartialTick(true));
+        super.extractRenderState(gr);
     }
 
     @Override

@@ -31,15 +31,15 @@
     "musichud_tuneweave.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.19.5",
-    "minecraft": ">=26.3 <26.4",
+    "fabricloader": ">=0.20.1",
+    "minecraft": ">=26.4 <26.5",
     "java": ">=25",
-    "fabric-api": ">=0.160.5+26.3"
+    "fabric-api": ">=0.169.2+26.4"
   },
   "recommends": {
     "modmenu": "*"
   },
   "custom": {
-    "musichud_tuneweave_client_modernui": ">=3.13.0.12"
+    "musichud_tuneweave_client_modernui": ">=3.13.0.13"
   }
 }

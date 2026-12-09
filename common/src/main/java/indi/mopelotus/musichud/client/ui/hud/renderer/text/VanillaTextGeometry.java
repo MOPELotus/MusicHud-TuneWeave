@@ -2,7 +2,7 @@ package indi.mopelotus.musichud.client.ui.hud.renderer.text;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -74,7 +74,7 @@ public final class VanillaTextGeometry {
         private final float originX;
         private final float totalAdvance;
         private final GpuTextureView texture;
-        private final RenderPipeline pipeline;
+        private final GuiPipeline pipeline;
 
         VanillaTextRun(List<TextRenderable> textRenderables, float originX, float totalAdvance) {
             this.textRenderables = textRenderables;
@@ -86,7 +86,7 @@ public final class VanillaTextGeometry {
         }
 
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             return pipeline;
         }
 

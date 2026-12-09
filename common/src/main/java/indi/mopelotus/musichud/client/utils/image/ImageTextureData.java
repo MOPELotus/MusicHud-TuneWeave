@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.utils.image;
 import com.mojang.blaze3d.platform.NativeImage;
 import icyllis.modernui.graphics.Bitmap;
 import lombok.Getter;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
 
 import java.io.Closeable;
 import java.lang.ref.Cleaner;
@@ -12,12 +12,12 @@ import java.util.Objects;
 @Getter
 public final class ImageTextureData implements Closeable {
     private final String source;
-    private final DynamicTexture texture;
+    private final NativeImageTexture texture;
     private static final Cleaner CLEANER = Cleaner.create();
     private final Cleaner.Cleanable cleanable;
 
     public ImageTextureData(
-            String source, DynamicTexture texture
+            String source, NativeImageTexture texture
     ) {
         this.source = source;
         this.texture = texture;

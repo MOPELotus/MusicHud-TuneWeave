@@ -41,7 +41,7 @@ public class Transitionable<T extends Mixable<T>> {
         if (!isTransitioning) return;
 
         long elapsed = System.currentTimeMillis() - transitionStartTime;
-        this.progress = Mth.clamp((float) elapsed / durationMs, 0.0f, 1.0f);
+        this.progress = Math.clamp((float) elapsed / durationMs, 0.0f, 1.0f);
         if (progress >= 1.0f) {
             progress = 0.0f;
             isTransitioning = false;

@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 import java.nio.ByteBuffer;
 
-/** Fixes the 26.3 Vulkan staging alignment when glyph and RGBA uploads share a buffer. */
+/** Fixes the 26.4 Vulkan staging alignment when glyph and RGBA uploads share a buffer. */
 @Mixin(targets = "com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder", remap = false)
 public abstract class VulkanTextureUploadMixin {
     @ModifyArgs(method = "writeToTexture", at = @At(value = "INVOKE",

@@ -3,7 +3,7 @@ buildscript {
 }
 
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.17.12' apply false
+    id 'net.fabricmc.fabric-loom' version '1.19.7' apply false
     id 'net.neoforged.moddev' version '2.0.147' apply false
     id 'com.gradleup.shadow' version '9.6.1' apply false
     id 'io.papermc.paperweight.userdev' version '2.0.0-beta.21' apply false
@@ -95,9 +95,9 @@ subprojects {
             forRepository {
                 ivy {
                     name = 'LotusModernUIReleases'
-                    url = 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/download'
+                    url = providers.gradleProperty('modernui_artifact_dir').map { rootProject.uri(it) }.getOrElse(uri('https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/download'))
                     patternLayout {
-                        artifact 'v3.13.0.12/[artifact]-[revision]-universal.[ext]'
+                        artifact (providers.gradleProperty('modernui_artifact_dir').isPresent() ? '[artifact]-[revision]-universal.[ext]' : 'v3.13.0.13/[artifact]-[revision]-universal.[ext]')
                     }
                     metadataSources { artifact() }
                 }
