@@ -28,7 +28,7 @@
 
 1.21.1 的桌面 HUD 导出要求 OpenGL。使用 VulkanMod 时，游戏内 HUD 和音乐界面仍可使用，桌面导出会在本次会话停用，已保存的开关不会被清除。
 
-目前尚未发布包含 Companion 的正式 Release；在官方发布 `companion-latest.json` 与 Windows 包之前，自动下载会明确提示不可用，手动选择完整程序包仍可使用。标准完整发布流程已准备 ZIP、来源提交、校验和及机器清单；CF 和历史范围发布不附带该服务，也不上传到 CurseForge 或 Hangar。
+标准完整 GitHub Release 附带 `companion-latest.json`、Windows x64 程序包、来源提交及校验清单，客户端可据此下载并管理 Companion。历史范围发布不附带该服务；CF 版使用手动下载和启动，不将 Companion 上传到 CurseForge 或 Hangar。
 
 ## 客户端账户
 
@@ -126,7 +126,7 @@
 
 日常交流可加入荷花的小群：QQ 群 `702211431`。
 
-全量 CI 和发布流程由默认分支 `26.4` 管理。当前矩阵覆盖八个客户端版本组的双加载器 JAR，以及 `plugin` 分支的三个跨版本插件，完整发行版每种各有 19 个部署文件，普通版与 CF 版合计 38 个；1.3.1.1 仅发布上述两个客户端版本组的 4 个普通版及 4 个 CF 文件。发行包附带 `SHA256SUMS` 与构建来源清单。
+全量 CI 和发布流程由默认分支 `26.4` 管理。当前矩阵覆盖八个客户端版本组的双加载器 JAR，以及 `plugin` 分支的三个跨版本插件，完整发行版每种各有 19 个部署文件，普通版与 CF 版合计 38 个。1.3.1.2 恢复全版本发布；历史 1.3.1.1 仅发布两个客户端版本组的 4 个普通版及 4 个 CF 文件。发行包附带 `SHA256SUMS` 与构建来源清单。
 
 GitHub Release 在推送匹配版本标签，或从 `26.4` 手动运行 CI 并选择 `publish` 时发布。CurseForge、Hangar 使用独立的 `Platform publishing` 工作流：从 `26.4` 运行，填写已发布的 GitHub Release 标签，先 `prepare` 再 `publish`。1.3.1.1 使用显式 `release_scope=modernui-1.3.1.1` 发布范围；仍运行全矩阵检查，仅分发目标客户端，平台发布仅涉及 CurseForge。该流程也保留对旧版 15 / 17 文件发布包的校验和重试支持。
 
