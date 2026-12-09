@@ -14,7 +14,7 @@ on:
         options: [standard, cf]
         default: standard
       publish:
-        description: 'Publish the version in gradle.properties to GitHub Release (run from 26.3)'
+        description: 'Publish the version in gradle.properties to GitHub Release (run from 26.4)'
         type: boolean
         default: false
 
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   all-branches:
     # The implementation and matrix live only on the default branch.
-    uses: MOPELotus/MusicHud-TuneWeave/.github/workflows/matrix.yml@26.3
+    uses: MOPELotus/MusicHud-TuneWeave/.github/workflows/matrix.yml@26.4
     permissions:
       contents: write
     with:
