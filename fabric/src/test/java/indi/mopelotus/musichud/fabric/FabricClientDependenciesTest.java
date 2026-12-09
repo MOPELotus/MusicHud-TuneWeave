@@ -18,12 +18,13 @@ class FabricClientDependenciesTest {
         var failure = assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, null, required));
         String download = "cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12";
+                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.13";
         assertTrue(failure.getMessage().contains(download));
         for (String version : new String[]{"3.12.0", "3.13.0.6", "3.13.0.11", "not-a-version"}) {
             assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, Version.parse(version), required));
         }
-        FabricClientDependencies.requireModernUi(true, Version.parse("3.13.0.12"), required);
+        for (String version : new String[]{"3.13.0.12", "3.13.0.13", "3.14.0.0", "4.0.0"})
+            FabricClientDependencies.requireModernUi(true, Version.parse(version), required);
     }
 
     @Test void packagedMetadataKeepsUiRequirementClientOnly() throws Exception {
