@@ -74,13 +74,33 @@ public final class ModernUiHost {
     /** Returns the selected ABI; all other distributions fail closed with update instructions. */
     public static boolean accepts(String name, String version, String source) {
         if ("ModernUI Lumen".equals(name) || "ModernUI Lumen (MiSans)".equals(name)) {
-            if ("3.13.0.12".equals(version) && "https://github.com/MOPELotus/ModernUI-MC-Lumen".equals(source)) return true;
+            if (supportedLumenVersion(version) && "https://github.com/MOPELotus/ModernUI-MC-Lumen".equals(source)) return true;
         }
         if (!OFFICIAL_VERSION.isEmpty() && OFFICIAL_VERSION.equals(version)
                 && "Modern UI".equals(name)
                 && ("https://github.com/BloCamLimb/ModernUI-MC".equals(source)
                     || "https://curseforge.com/minecraft/mc-mods/modern-ui".equals(source))) return false;
         throw unsupported(String.valueOf(name) + " " + version);
+    }
+
+    /** Numeric release components, optional prerelease and build metadata; no upper bound. */
+    private static boolean supportedLumenVersion(String version) {
+        if (version == null || version.length() > 128) return false;
+        var match = Pattern.compile("([0-9]+(?:\\.[0-9]+){2,3})(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?").matcher(version);
+        if (!match.matches()) return false;
+        String[] numbers = match.group(1).split("\\.");
+        int[] minimum = {3, 13, 0, 12};
+        int comparison = 0;
+        for (int i = 0; i < 4; i++) {
+            String number = i < numbers.length ? numbers[i] : "0";
+            if (number.length() > 1 && number.charAt(0) == '0') return false;
+            if (comparison == 0) comparison = new java.math.BigInteger(number).compareTo(java.math.BigInteger.valueOf(minimum[i]));
+        }
+        String prerelease = match.group(2);
+        if (prerelease != null) for (String part : prerelease.split("\\.")) {
+            if (part.matches("[0-9]+") && part.length() > 1 && part.charAt(0) == '0') return false;
+        }
+        return comparison > 0 || comparison == 0 && prerelease == null;
     }
 
     private static IllegalStateException unsupported(String installed) {
