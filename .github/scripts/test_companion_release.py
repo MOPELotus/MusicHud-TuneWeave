@@ -73,7 +73,7 @@ class CompanionReleaseContracts(unittest.TestCase):
         release.bundle(fixtures.downloads, fixtures.output)
         manifest = release.verify_bundle(fixtures.output)
         self.assertEqual(self.source, manifest['companion'])
-        self.assertEqual(17, len(manifest['artifacts']))
+        self.assertEqual(19, len(manifest['artifacts']))
         self.assertTrue(all(a['name'].endswith('.jar') for a in manifest['artifacts']))
         self.assertTrue((fixtures.output / 'companion-latest.json').is_file())
         self.assertIn('Companion 0.2.0', (fixtures.output / 'RELEASE_NOTES.md').read_text())

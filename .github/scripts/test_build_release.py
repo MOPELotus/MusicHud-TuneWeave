@@ -17,13 +17,13 @@ def rewrite_checksums(folder):
         f'{release.digest(path)}  {path.name}\n' for path in sorted(folder.iterdir()) if path.name != 'SHA256SUMS'))
 
 
-def historical_bundle(folder):
+def historical_bundle(folder, remove=('26.3', '26.4')):
     manifest = release.load_json(folder / 'build-manifest.json')
-    manifest['entries'] = [row for row in manifest['entries'] if row['branch'] != '26.3']
+    manifest['entries'] = [row for row in manifest['entries'] if row['branch'] not in remove]
     for artifact in manifest['artifacts']:
-        if artifact['branch'] == '26.3':
+        if artifact['branch'] in remove:
             (folder / artifact['name']).unlink()
-    manifest['artifacts'] = [a for a in manifest['artifacts'] if a['branch'] != '26.3']
+    manifest['artifacts'] = [a for a in manifest['artifacts'] if a['branch'] not in remove]
     release.dump(folder / 'build-manifest.json', manifest)
     rewrite_checksums(folder)
     return manifest
@@ -79,12 +79,12 @@ class ReleaseContracts(unittest.TestCase):
                 artifacts.append({'name': name, 'module': module, 'sha256': release.digest(path)})
             release.dump(folder / 'build.json', {'entry': row, 'artifacts': artifacts})
 
-    def test_complete_matrix_publishes_seventeen_jars_and_checksums(self):
+    def test_complete_matrix_publishes_nineteen_jars_and_checksums(self):
         self.fixture()
         release.bundle(self.downloads, self.output)
         manifest = release.verify_bundle(self.output)
-        self.assertEqual(17, len(list(self.output.glob('*.jar'))))
-        self.assertEqual({'1.21.1', '1.21.8', '1.21.10', '1.21.11', '26.1.2', '26.2', '26.3', 'plugin'},
+        self.assertEqual(19, len(list(self.output.glob('*.jar'))))
+        self.assertEqual({'1.21.1', '1.21.8', '1.21.10', '1.21.11', '26.1.2', '26.2', '26.3', '26.4', 'plugin'},
                          {a['endpoint'] for a in manifest['artifacts']})
         self.assertEqual(release.BRANCHES, {a['branch'] for a in manifest['artifacts']})
 
@@ -108,7 +108,7 @@ class ReleaseContracts(unittest.TestCase):
                 self.manifest['tag'] = 'v1.3.1' + ('-cf' if edition == 'cf' else '')
                 self.fixture()
                 release.bundle(self.downloads, self.output)
-                self.assertEqual(17, len(list(self.output.glob('*.jar'))))
+                self.assertEqual(19, len(list(self.output.glob('*.jar'))))
                 self.assertFalse(list(self.output.glob('client-updates-*.json')))
                 self.assertEqual(self.rows, release.verify_bundle(self.output)['entries'])
                 with patch.dict(os.environ, {'GITHUB_REPOSITORY': 'test/repository', 'RELEASE_TAG': 'v1.3.1'}), \
@@ -129,7 +129,7 @@ class ReleaseContracts(unittest.TestCase):
                 release.bundle(self.downloads, self.output)
                 release.verify_bundle(self.output)
                 catalog = release.load_json(self.output / f'client-updates-{edition}.json')
-                self.assertEqual(14, len(catalog['artifacts']))
+                self.assertEqual(16, len(catalog['artifacts']))
                 prefix = '1.3.1.1-cf.1+' if edition == 'cf' else '1.3.1.1+'
                 self.assertTrue(all(a['version'].startswith(prefix) for a in catalog['artifacts']))
 
@@ -155,7 +155,7 @@ class ReleaseContracts(unittest.TestCase):
             row['distribution'] = 'cf'
         self.fixture()
         release.bundle(self.downloads, self.output)
-        self.assertEqual(17, len(list(self.output.glob('*-cf*.jar'))))
+        self.assertEqual(19, len(list(self.output.glob('*-cf*.jar'))))
         with patch.object(release.subprocess, 'run') as run:
             with self.assertRaisesRegex(ValueError, 'review artifacts only'):
                 release.publish(self.output)
@@ -267,27 +267,27 @@ class ReleaseContracts(unittest.TestCase):
     def test_pull_requests_and_version_branch_dispatch_cannot_publish(self):
         self.assertFalse(release.release_requested('pull_request', 'refs/pull/1/merge', False))
         self.assertFalse(release.release_requested('push', 'refs/heads/26.2', False))
-        self.assertFalse(release.release_requested('push', 'refs/heads/26.3', False))
-        self.assertTrue(release.release_requested('workflow_dispatch', 'refs/heads/26.3', True))
+        self.assertFalse(release.release_requested('push', 'refs/heads/26.4', False))
+        self.assertTrue(release.release_requested('workflow_dispatch', 'refs/heads/26.4', True))
         self.assertTrue(release.release_requested('push', 'refs/tags/v1.3.0-beta-3', False))
-        for event, ref in [('pull_request', 'refs/heads/26.3'), ('workflow_dispatch', 'refs/heads/26.2'),
+        for event, ref in [('pull_request', 'refs/heads/26.4'), ('workflow_dispatch', 'refs/heads/26.2'),
                            ('workflow_dispatch', 'refs/heads/plugin')]:
             with self.assertRaises(ValueError): release.release_requested(event, ref, True)
 
-    def test_plan_freezes_eight_branches_and_uses_new_default_version(self):
+    def test_plan_freezes_nine_branches_and_uses_new_default_version(self):
         shas = {branch: f'{index:040x}' for index, branch in enumerate(sorted(release.BRANCHES), 1)}
         shas['companion'] = 'd' * 40
-        for event, ref, base in [('push', 'refs/heads/26.3', ''), ('push', 'refs/heads/26.2', ''),
-                                 ('pull_request', 'refs/pull/1/merge', '26.3'),
+        for event, ref, base in [('push', 'refs/heads/26.4', ''), ('push', 'refs/heads/26.2', ''),
+                                 ('pull_request', 'refs/pull/1/merge', '26.4'),
                                  ('push', 'refs/tags/v1.3.0-beta-4', '')]:
-            source = '26.3' if base or ref.startswith('refs/tags/') else ref.removeprefix('refs/heads/')
+            source = '26.4' if base or ref.startswith('refs/tags/') else ref.removeprefix('refs/heads/')
             event_sha = 'f' * 40
             def api(repo, path):
                 if path.startswith('git/ref/heads/'):
                     return {'object': {'sha': shas[path.removeprefix('git/ref/heads/')]}}
                 sha = path.split('?ref=')[1]
                 branch = source if sha == event_sha else next(b for b, s in shas.items() if s == sha)
-                version = '1.3.0-beta-4' if branch == '26.3' or ref.startswith('refs/tags/') else '1.3.0-beta-3'
+                version = '1.3.0-beta-4' if branch == '26.4' or ref.startswith('refs/tags/') else '1.3.0-beta-3'
                 values = f'version=0.2.0\nmod_version={version}\nminecraft_version_range={branch if branch != "plugin" else ""}\n'
                 return {'content': base64.b64encode(values.encode()).decode()}
             env = {'GITHUB_REPOSITORY': 'test/repository', 'GITHUB_EVENT_NAME': event, 'GITHUB_REF': ref,
@@ -301,12 +301,19 @@ class ReleaseContracts(unittest.TestCase):
                 manifest = dump.call_args.args[1]
                 self.assertEqual('v1.3.0-beta-4', manifest['tag'])
                 self.assertEqual(dict(branch='companion', sha='d' * 40, version='0.2.0'), manifest['companion'])
-                self.assertEqual(13, len(manifest['entries']))
+                self.assertEqual(14, len(manifest['entries']))
                 self.assertEqual(ref.startswith('refs/tags/'), manifest['publish'])
                 self.assertEqual('c' * 40, manifest['controller'])
-                self.assertEqual(3, sum('modernui_host' in row for row in manifest['entries']))
+                self.assertEqual(4, sum('modernui_host' in row for row in manifest['entries']))
                 for row in manifest['entries']:
                     self.assertEqual(event_sha if row['branch'] == source else shas[row['branch']], row['sha'])
+
+    def test_lumen_dependency_versions_have_no_upper_pin(self):
+        for version in ('3.13.0.10', '3.13.0.12', '3.13.0.13', '3.13.1.0', '3.14.0', '4.0.0'):
+            self.assertEqual(version, release.lumen_dependency_version('26.4-' + version))
+        for revision in (None, '', '26.4-3.13.0.9', '26.4-3.13.0.013',
+                         '26.4-3.13.0.13x', '26.4-3.13.0.13/evil', 'x' * 129):
+            self.assertIsNone(release.lumen_dependency_version(revision))
 
     def test_historical_bundle_is_readable_but_cannot_be_a_new_release(self):
         self.fixture()
@@ -326,15 +333,36 @@ class ReleaseContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.bundle(self.downloads, self.root / 'new-release')
 
+    def test_release_target_preserves_all_controller_generations(self):
+        for removed, expected in ((set(), '26.4'), ({'26.4'}, '26.3'), ({'26.4', '26.3'}, '26.2')):
+            rows = copy.deepcopy([r for r in self.rows if r['branch'] not in removed])
+            for index, branch in enumerate(('26.2', '26.3', '26.4'), 1):
+                for row in rows:
+                    if row['branch'] == branch:
+                        row['sha'] = str(index) * 40
+            manifest = self.manifest | {'entries': rows}
+            self.assertEqual(str(('26.2', '26.3', '26.4').index(expected) + 1) * 40,
+                             release.release_target(manifest))
+
+    def test_previous_seventeen_jar_bundle_remains_readable(self):
+        self.fixture()
+        release.bundle(self.downloads, self.output)
+        historical_bundle(self.output, remove=('26.4',))
+        manifest = release.verify_bundle(self.output)
+        self.assertEqual(17, len(manifest['artifacts']))
+        self.assertEqual(release.PREVIOUS_BRANCHES, {r['branch'] for r in manifest['entries']})
+        with self.assertRaises(ValueError):
+            release.validate_matrix(manifest['entries'])
+
     def test_historical_validation_still_rejects_incomplete_and_duplicate_matrices(self):
-        legacy = [r for r in self.rows if r['branch'] != '26.3']
+        legacy = [r for r in self.rows if r['branch'] not in {'26.3', '26.4'}]
         release.validate_matrix(legacy, allow_legacy=True)
         for rows in (legacy[:-1], legacy[:-1] + [legacy[0]], self.rows[:-1]):
             with self.assertRaises(ValueError):
                 release.validate_matrix(rows, allow_legacy=True)
 
     def test_release_stays_draft_until_all_uploads_succeed(self):
-        next(r for r in self.rows if r['branch'] == '26.3')['sha'] = 'b' * 40
+        next(r for r in self.rows if r['branch'] == release.DEFAULT_BRANCH)['sha'] = 'b' * 40
         self.fixture()
         release.bundle(self.downloads, self.output)
         env = {'GITHUB_REPOSITORY': 'test/repository', 'RELEASE_TAG': 'v1.3.0-beta-3', 'GITHUB_RUN_ID': '123'}
@@ -450,20 +478,21 @@ class ModernUIContracts(unittest.TestCase):
         self.assertEqual(self.row['modernui_host']['sha'], fetch[-1])
 
     def test_client_build_receives_absolute_host_directory(self):
-        row = next(r for r in release.load_json(Path(__file__).parent.parent / 'build-matrix.json') if r['id'] == '1.21.9')
-        row.update(sha='a' * 40, version='1.3.1', range='1.21.9-1.21.10', modernui_host=self.row['modernui_host'])
-        (self.source / 'gradle.properties').write_text('mod_version=1.3.1')
-        jars = self.root / 'host jars'
-        with patch.dict(os.environ, {'BUILD_ENTRY': json.dumps(row)}), \
-             patch.object(release, 'run', return_value='a' * 40), \
-             patch.object(release, 'prepare_modernui', return_value=jars), \
-             patch.object(release, 'verify_jar'), patch.object(release, 'digest', return_value='b' * 64), \
-             patch.object(release.shutil, 'copy2'), patch.object(release.subprocess, 'run') as run:
-            release.build(self.source, self.root / 'artifacts')
-        command = run.call_args.args[0]
-        self.assertIn('-PmodernuiForkDirectory=' + str(jars), command)
-        self.assertIn('-Pmodernui_fork_version=1.21.9-3.13.0.9', command)
-        self.assertNotIn('-Pmodernui_fabric_version=PSsIJDQD', command)
+        rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
+        for endpoint, property_name in (('1.21.9', 'modernuiForkDirectory'), ('26.4', 'modernui_artifact_dir')):
+            row = copy.deepcopy(next(r for r in rows if r['id'] == endpoint))
+            row.update(sha='a' * 40, version='1.3.1', range=row['branch'], modernui_host=release.modernui_host(row))
+            (self.source / 'gradle.properties').write_text('mod_version=1.3.1')
+            jars = self.root / 'host jars'
+            with self.subTest(endpoint=endpoint), patch.dict(os.environ, {'BUILD_ENTRY': json.dumps(row)}), \
+                 patch.object(release, 'run', return_value='a' * 40), \
+                 patch.object(release, 'prepare_modernui', return_value=jars), \
+                 patch.object(release, 'verify_jar'), patch.object(release, 'digest', return_value='b' * 64), \
+                 patch.object(release.shutil, 'copy2'), patch.object(release.subprocess, 'run') as run:
+                release.build(self.source, self.root / ('artifacts-' + endpoint))
+            command = run.call_args.args[0]
+            self.assertIn('-P' + property_name + '=' + str(jars), command)
+            self.assertIn('-Pmodernui_fork_version=' + row['properties']['modernui_fork_version'], command)
 
     def test_wrong_checkout_or_incomplete_cache_is_never_reused(self):
         host = self.row['modernui_host']
@@ -518,6 +547,68 @@ class ModernUIContracts(unittest.TestCase):
                 release.verify_modernui_jar(link, '1.21.9', loader)
 
 
+class Lumen26_4Contracts(unittest.TestCase):
+    setUp = ModernUIContracts.setUp
+
+    def lumen_jar(self, folder, loader, *, version='3.13.0.13', source=None, lower='26.4', host=True):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f'ModernUI-Lumen-{loader}-26.4-3.13.0.13-universal.jar'
+        source = release.LUMEN_REPOSITORY.removesuffix('.git') if source is None else source
+        with zipfile.ZipFile(path, 'w') as jar:
+            if host:
+                jar.writestr('icyllis/modernui/mc/UIManager.class', b'fixture')
+            if loader == 'Fabric':
+                jar.writestr('fabric.mod.json', json.dumps({'id': 'modernui', 'version': version,
+                    'name': 'ModernUI Lumen', 'contact': {'sources': source},
+                    'depends': {'minecraft': '~' + lower}}))
+            else:
+                jar.writestr('META-INF/neoforge.mods.toml', f'[[mods]]\nmodId="modernui"\nversion="{version}"\n'
+                    f'displayName="ModernUI Lumen"\ndisplayURL="{source}"\n'
+                    f'[[dependencies.modernui]]\nmodId="minecraft"\nversionRange="[{lower},26.5)"\n')
+        return path
+
+    def test_lumen_metadata_identity_range_and_paths(self):
+        for loader in ('Fabric', 'NeoForge'):
+            path = self.lumen_jar(self.root, loader)
+            release.verify_lumen_jar(path, '26.4', loader, '3.13.0.13')
+            for invalid in ({'version': '3.13.0.12'}, {'source': 'https://example.org/fork'},
+                            {'lower': '26.3'}, {'host': False}):
+                with self.subTest(loader=loader, invalid=invalid), self.assertRaises(ValueError):
+                    release.verify_lumen_jar(self.lumen_jar(self.root, loader, **invalid),
+                                             '26.4', loader, '3.13.0.13')
+            path = self.lumen_jar(self.root, loader)
+            link = self.root / ('link-' + path.name)
+            link.symlink_to(path)
+            with self.assertRaises(ValueError):
+                release.verify_lumen_jar(link, '26.4', loader, '3.13.0.13')
+
+    def test_lumen_build_uses_pinned_source_and_jdk25(self):
+        row = next(r for r in release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
+                   if r['id'] == '26.4')
+        row['modernui_host'] = release.modernui_host(row)
+        self.assertEqual(release.LUMEN_26_4_HOST, row['modernui_host'])
+        (self.java / 'release').write_text('JAVA_VERSION="25.0.1"')
+        calls = []
+        def execute(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[:2] == ['git', 'init']:
+                Path(command[2]).mkdir()
+            if command[0] == './gradlew':
+                for loader in ('Fabric', 'NeoForge'):
+                    self.lumen_jar(kwargs['cwd'] / loader.lower() / 'build/libs', loader)
+        with patch.dict(os.environ, {'JAVA_HOME_25_X64': str(self.java)}), \
+             patch.object(release.subprocess, 'run', side_effect=execute), \
+             patch.object(release, 'run', return_value=row['modernui_host']['sha']):
+            jars = release.prepare_modernui(self.source, row)
+            self.assertEqual(jars, release.prepare_modernui(self.source, row))
+        fetch = next(cmd for cmd, kw in calls if cmd[:2] == ['git', 'fetch'])
+        self.assertEqual(release.LUMEN_REPOSITORY, fetch[-2])
+        self.assertEqual(release.LUMEN_26_4_HOST['sha'], fetch[-1])
+        builds = [(cmd, kw) for cmd, kw in calls if cmd[0] == './gradlew']
+        self.assertEqual(1, len(builds))
+        self.assertEqual(str(self.java), builds[0][1]['env']['JAVA_HOME'])
+
+
 class ScopedReleaseContracts(unittest.TestCase):
     def setUp(self):
         self.helper = ReleaseContracts()
@@ -545,8 +636,8 @@ class ScopedReleaseContracts(unittest.TestCase):
     def test_scope_builds_all_endpoints_but_publishes_exactly_four_jars_and_catalog_entries(self):
         h = self.helper
         manifest = self.bundle()
-        self.assertEqual(13, len(manifest['entries']))
-        self.assertEqual(13, len(manifest['matrix_builds']))
+        self.assertEqual(14, len(manifest['entries']))
+        self.assertEqual(14, len(manifest['matrix_builds']))
         self.assertEqual(4, len(list(h.output.glob('*.jar'))))
         self.assertEqual({'1.21.10', '1.21.11'}, {a['endpoint'] for a in manifest['artifacts']})
         catalog = release.load_json(h.output / 'client-updates-standard.json')
@@ -554,6 +645,14 @@ class ScopedReleaseContracts(unittest.TestCase):
         self.assertEqual(4, len(catalog['artifacts']))
         self.assertTrue(all(a['version'].startswith('1.3.1.1+') for a in catalog['artifacts']))
         self.assertEqual('a' * 40, release.release_target(manifest))
+
+    def test_historical_scope_accepts_previous_matrix_for_platform_retries(self):
+        manifest = copy.deepcopy(self.helper.manifest)
+        manifest['entries'] = [r for r in manifest['entries'] if r['branch'] != '26.4']
+        self.assertEqual({'1.21.10', '1.21.11'}, {r['id'] for r in release.release_rows(manifest)})
+        self.assertEqual('a' * 40, release.release_target(manifest))
+        with self.assertRaises(ValueError):
+            release.validate_matrix(manifest['entries'])
 
     def test_scope_cannot_skip_unrelated_endpoint_builds(self):
         h = self.helper
@@ -625,7 +724,7 @@ class ScopedReleaseContracts(unittest.TestCase):
         h = self.helper
         self.bundle()
         env = {'GITHUB_REPOSITORY': 'test/repository', 'RELEASE_TAG': release.HOTFIX_TAG, 'GITHUB_RUN_ID': '123',
-               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.3', 'GITHUB_SHA': 'a' * 40}
+               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.4', 'GITHUB_SHA': 'a' * 40}
         with patch.dict(os.environ, env), patch.object(release, 'run', return_value='a' * 40), patch.object(release, 'verify_modernui_releases', side_effect=ValueError('missing fork')) as verify, \
              patch.object(release, 'api') as api, patch.object(release.subprocess, 'run') as run:
             with self.assertRaisesRegex(ValueError, 'missing fork'):
@@ -643,7 +742,7 @@ class ScopedReleaseContracts(unittest.TestCase):
         h = self.helper
         self.bundle()
         env = {'GITHUB_REPOSITORY': 'test/repository', 'RELEASE_TAG': release.HOTFIX_TAG, 'GITHUB_RUN_ID': '123',
-               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.3', 'GITHUB_SHA': 'a' * 40}
+               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.4', 'GITHUB_SHA': 'a' * 40}
         with patch.dict(os.environ, env), patch.object(release, 'run', return_value='a' * 40), \
              patch.object(release, 'verify_modernui_releases'), \
              patch.object(release, 'api', side_effect=[[], {'sha': 'a' * 40}]), \
@@ -665,7 +764,7 @@ class ScopedReleaseContracts(unittest.TestCase):
         h = self.helper
         self.bundle()
         env = {'GITHUB_REPOSITORY': 'test/repository', 'RELEASE_TAG': release.HOTFIX_TAG, 'GITHUB_RUN_ID': '123',
-               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.3', 'GITHUB_SHA': 'a' * 40}
+               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.4', 'GITHUB_SHA': 'a' * 40}
         for mutation in ('checkout', 'event', 'ref', 'github_sha'):
             values = env.copy()
             if mutation == 'event': values['GITHUB_EVENT_NAME'] = 'push'
@@ -695,7 +794,7 @@ class ScopedReleaseContracts(unittest.TestCase):
     def test_scoped_plan_requires_explicit_default_dispatch_and_freezes_full_matrix(self):
         h = self.helper
         branches = {branch: f'{n:040x}' for n, branch in enumerate(sorted(release.BRANCHES), 1)}
-        branches['26.3'] = 'a' * 40
+        branches['26.4'] = 'a' * 40
         def api(repo, path):
             if path.startswith('git/ref/heads/'):
                 return {'object': {'sha': branches[path.removeprefix('git/ref/heads/')]}}
@@ -705,7 +804,7 @@ class ScopedReleaseContracts(unittest.TestCase):
             values = f'mod_version={version}\nminecraft_version_range={branch if branch != "plugin" else ""}\n'
             return {'content': base64.b64encode(values.encode()).decode()}
         env = {'GITHUB_REPOSITORY': 'test/repository', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
-               'GITHUB_REF': 'refs/heads/26.3', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123',
+               'GITHUB_REF': 'refs/heads/26.4', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123',
                'GITHUB_OUTPUT': str(h.root / 'outputs'), 'PUBLISH_REQUESTED': 'true',
                'BUILD_DISTRIBUTION': 'standard', 'RELEASE_SCOPE': release.HOTFIX_SCOPE}
         with patch.dict(os.environ, env), patch.object(release, 'api', side_effect=api), \
@@ -713,11 +812,11 @@ class ScopedReleaseContracts(unittest.TestCase):
              patch.object(release, 'load_json', return_value=copy.deepcopy(h.rows)), patch.object(release, 'dump') as dump:
             release.plan()
             manifest = dump.call_args.args[1]
-            self.assertEqual(13, len(manifest['entries']))
+            self.assertEqual(14, len(manifest['entries']))
             self.assertEqual(release.HOTFIX_TAG, manifest['tag'])
             self.assertEqual(release.HOTFIX_SCOPE, manifest['release_scope'])
         for event, ref in [('push', 'refs/tags/v1.3.1.1'), ('workflow_dispatch', 'refs/heads/1.21.11'),
-                           ('pull_request', 'refs/heads/26.3')]:
+                           ('pull_request', 'refs/heads/26.4')]:
             with patch.dict(os.environ, env | {'GITHUB_EVENT_NAME': event, 'GITHUB_REF': ref, 'PUBLISH_REQUESTED': 'false'}), \
                  self.subTest(event=event, ref=ref), self.assertRaises(ValueError):
                 release.plan()
@@ -778,18 +877,19 @@ class LumenPlanContracts(unittest.TestCase):
         shas = {branch: f'{i:040x}' for i, branch in enumerate(sorted(release.BRANCHES | {'companion'}), 1)}
         hosts = {'1.21.1': '1.21.1', '1.21.6-1.21.8': '1.21.8',
                  '1.21.9-1.21.10': '1.21.10', '1.21.11': '1.21.11',
-                 '26.1': '26.1.2', '26.2': '26.2', '26.3': '26.3'}
+                 '26.1': '26.1.2', '26.2': '26.2', '26.3': '26.3', '26.4': '26.4'}
         def api(repo, path):
             if path.startswith('git/ref/heads/'):
                 return {'object': {'sha': shas[path.removeprefix('git/ref/heads/')]}}
             branch = next(b for b, sha in shas.items() if path.endswith(sha))
             props = f'mod_version=1.3.1\nversion=0.2.0\nminecraft_version_range={branch if branch != "plugin" else ""}\n'
             if branch in hosts:
-                props += f'modernui_fork_version={hosts[branch]}-{lumen_version}\n'
+                selected_version = '3.13.0.13' if branch == '26.4' else lumen_version
+                props += f'modernui_fork_version={hosts[branch]}-{selected_version}\n'
             return {'content': base64.b64encode(props.encode()).decode()}
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
                 'GITHUB_REPOSITORY': 'test/repository', 'GITHUB_EVENT_NAME': 'push',
-                'GITHUB_REF': 'refs/heads/26.3', 'GITHUB_BASE_REF': '', 'GITHUB_SHA': shas['26.3'],
+                'GITHUB_REF': 'refs/heads/26.4', 'GITHUB_BASE_REF': '', 'GITHUB_SHA': shas['26.4'],
                 'GITHUB_RUN_ID': '123', 'GITHUB_OUTPUT': str(Path(folder) / 'outputs'),
                 'PUBLISH_REQUESTED': 'false', 'BUILD_DISTRIBUTION': 'standard', 'RELEASE_SCOPE': 'full'}), \
              patch.object(release, 'api', side_effect=api), patch.object(release, 'run', return_value='c' * 40), \
@@ -798,7 +898,12 @@ class LumenPlanContracts(unittest.TestCase):
             for row in dump.call_args.args[1]['entries']:
                 if row['branch'] == 'plugin':
                     continue
-                self.assertNotIn('modernui_host', row)
+                if row['branch'] == '26.4':
+                    self.assertEqual(release.LUMEN_26_4_HOST, row['modernui_host'])
+                    expected_version = '3.13.0.13'
+                else:
+                    self.assertNotIn('modernui_host', row)
+                    expected_version = lumen_version
                 endpoint = row['id'] if row['branch'] == '1.21.9-1.21.10' else hosts[row['branch']]
-                self.assertEqual(endpoint + '-' + lumen_version, row['properties']['modernui_fork_version'])
+                self.assertEqual(endpoint + '-' + expected_version, row['properties']['modernui_fork_version'])
                 self.assertFalse({'modernui_mc_version', 'modernui_fabric_version', 'modernui_neoforge_version'} & row['properties'].keys())

@@ -100,7 +100,7 @@ class MirrorTests(unittest.TestCase):
                 if route.startswith('commits/'):
                     return dict(sha='a' * 40)
                 return []
-            with patch.dict(os.environ, dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/26.3', GITHUB_REPOSITORY=updates.REPOSITORY)), \
+            with patch.dict(os.environ, dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/26.4', GITHUB_REPOSITORY=updates.REPOSITORY)), \
                  patch('platform_release.verify_platform_bundle', return_value=({}, {})), \
                  patch.object(updates.release, 'release_target', return_value='a' * 40), \
                  patch.object(updates.release, 'api', side_effect=api), \

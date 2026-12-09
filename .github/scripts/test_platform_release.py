@@ -82,6 +82,14 @@ class PlatformContracts(unittest.TestCase):
         with patch.object(platform, 'Client', return_value=internal), self.assertRaisesRegex(RuntimeError, 'cannot create.*HTTP 403'):
             platform.ensure_hangar_channel(Mock(token='test'), {'id': 7059}, 'Beta')
 
+    def test_historical_plugin_games_survive_default_branch_migration(self):
+        rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
+        row = {'range': ''}
+        for removed, has_26_3 in ((set(), True), ({'26.4'}, True), ({'26.4', '26.3'}, False)):
+            manifest = {'entries': [r for r in rows if r['branch'] not in removed]}
+            self.assertEqual(has_26_3, '26.3' in platform.game_versions(row, manifest))
+            self.assertNotIn('26.4', platform.game_versions(row, manifest))
+
     def test_publication_is_not_allowed_from_pull_requests(self):
         with patch.dict(os.environ, {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_REF': 'refs/pull/1/merge',
                                      'GITHUB_REPOSITORY': platform.REPOSITORY}):
@@ -89,14 +97,14 @@ class PlatformContracts(unittest.TestCase):
                 platform.publish_platform('curseforge', Path('missing'), 'v1.3.0-beta-3', {}, Path('missing'))
 
     def test_only_new_default_dispatch_can_start_platform_publication(self):
-        for branch in ('26.2', 'plugin', '26.3'):
+        for branch in ('26.2', 'plugin', '26.3', '26.4'):
             with patch.dict(os.environ, {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/' + branch,
                                          'GITHUB_REPOSITORY': platform.REPOSITORY}), \
                  patch.object(platform, 'verify_platform_bundle', side_effect=RuntimeError('verification started')) as verify:
-                with self.assertRaisesRegex(RuntimeError if branch == '26.3' else ValueError,
-                                            'verification started' if branch == '26.3' else 'default-branch dispatch'):
+                with self.assertRaisesRegex(RuntimeError if branch == '26.4' else ValueError,
+                                            'verification started' if branch == '26.4' else 'default-branch dispatch'):
                     platform.publish_platform('curseforge', Path('missing'), 'v1.3.0-beta-3', {}, Path('missing'))
-                self.assertEqual(branch == '26.3', verify.called)
+                self.assertEqual(branch == '26.4', verify.called)
 
     def test_prepared_runs_and_receipts_from_both_controller_generations_remain_usable(self):
         raw = io.BytesIO()
@@ -104,7 +112,7 @@ class PlatformContracts(unittest.TestCase):
         with zipfile.ZipFile(raw, 'w') as archive:
             archive.writestr('receipt.json', json.dumps(data))
         metadata = {'total_count': 1, 'artifacts': [{'id': 1, 'expired': False, 'workflow_run': {'id': 123}}]}
-        for branch in ('26.2', '26.3'):
+        for branch in ('26.2', '26.3', '26.4'):
             run = {'head_branch': branch, 'event': 'workflow_dispatch', 'conclusion': 'success',
                    'path': '.github/workflows/platforms.yml'}
             with self.subTest(branch=branch), patch.object(release, 'api', return_value=run):
@@ -235,11 +243,19 @@ class RuntimeArtifactContracts(unittest.TestCase):
         release.bundle(helper.downloads, helper.output)
         self.helper = helper
 
+    def test_future_lumen_keeps_lumen_dependencies_and_download_links(self):
+        row = next(row for row in self.helper.rows if row['branch'] == '26.3')
+        for version in ('3.13.0.13', '3.14.0', '4.0.0'):
+            newer = row | {'properties': {'modernui_fork_version': '26.3-' + version}}
+            self.assertTrue(platform.uses_modernui_fork(newer))
+            self.assertIn('ModernUI-MC-Lumen/releases/tag/v' + version,
+                          platform.changelog(newer, 'fabric'))
+
     def test_runtime_bundle_has_exact_client_and_plugin_builds(self):
         manifest = platform.verify_standard(self.helper.output, 'v1.3.0-beta-3')
         rows = platform.cf_rows(manifest, {})
-        self.assertEqual(17, len(manifest['artifacts']))
-        self.assertEqual(7, len(rows))
+        self.assertEqual(19, len(manifest['artifacts']))
+        self.assertEqual(8, len(rows))
         self.assertTrue(all(r['distribution'] == 'cf' and r['branch'] != 'plugin' for r in rows))
 
     def test_historical_runtime_bundle_preserves_plugin_version_metadata(self):
@@ -285,7 +301,7 @@ class RuntimeArtifactContracts(unittest.TestCase):
                  patch('builtins.print'):
                 platform.assemble(root, downloads, manifest['tag'])
                 _, cf = platform.verify_platform_bundle(root, manifest['tag'])
-                self.assertEqual(12 if legacy else 14, len(cf['artifacts']))
+                self.assertEqual(12 if legacy else 16, len(cf['artifacts']))
                 cf['artifacts'][-1] = cf['artifacts'][0]
                 release.dump(root / 'cf/cf-manifest.json', cf)
                 with self.assertRaisesRegex(ValueError, 'filename mismatch'):
@@ -513,7 +529,7 @@ class ScopedPlatformContracts(unittest.TestCase):
             if route.startswith('commits/'):
                 return {'sha': self.manifest['controller']}
             return []
-        env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.3',
+        env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/26.4',
                'GITHUB_REPOSITORY': platform.REPOSITORY}
         with patch.dict(os.environ, env), patch.object(release, 'api', side_effect=api), \
              patch.object(client_updates.subprocess, 'run') as run, patch('builtins.print'):

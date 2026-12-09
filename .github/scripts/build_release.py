@@ -16,9 +16,14 @@ import tempfile
 from urllib.parse import quote
 import zipfile
 
-DEFAULT_BRANCH = '26.3'
+DEFAULT_BRANCH = '26.4'
 LEGACY_BRANCHES = {'26.2', '26.1', '1.21.1', '1.21.6-1.21.8', '1.21.9-1.21.10', '1.21.11', 'plugin'}
-BRANCHES = LEGACY_BRANCHES | {DEFAULT_BRANCH}
+PREVIOUS_BRANCHES = LEGACY_BRANCHES | {'26.3'}
+BRANCHES = PREVIOUS_BRANCHES | {DEFAULT_BRANCH}
+LUMEN_REPOSITORY = 'https://github.com/MOPELotus/ModernUI-MC-Lumen.git'
+# Reviewed joint-development dependency; build from source until its Release is published.
+LUMEN_26_4_HOST = {'sha': '30ad37f99fcc7f258589454f77c7697bdf505010',
+                   'revision': '26.4-3.13.0.13'}
 MODULES = {'fabric', 'neoforge', 'paper', 'velocity', 'bungeecord'}
 VERSION = re.compile(r'[0-9]+(?:\.[0-9]+){2,3}(?:-[A-Za-z0-9.-]+)?\Z')
 SHA = re.compile(r'[0-9a-f]{40}\Z')
@@ -43,14 +48,14 @@ def release_rows(manifest):
     require(scope in ('full', HOTFIX_SCOPE), 'Unsupported release scope')
     if scope == 'full':
         return [row for row in rows if row['publish']]
-    validate_matrix(rows)
+    validate_matrix(rows, allow_legacy=True)
     require(all(r.get('distribution', 'standard') == 'standard' for r in rows), 'Scoped release requires standard builds')
-    require(all(len({r['sha'] for r in rows if r['branch'] == branch}) == 1 for branch in BRANCHES),
+    require(all(len({r['sha'] for r in rows if r['branch'] == branch}) == 1 for branch in {r['branch'] for r in rows}),
             'Scoped endpoints disagree on frozen source')
     require(manifest.get('tag') == HOTFIX_TAG and manifest.get('distribution', 'standard') == 'standard',
             'Invalid scoped release tag or distribution')
     require(SHA.fullmatch(manifest.get('controller', '')) and
-            manifest['controller'] == next(r['sha'] for r in rows if r['branch'] == DEFAULT_BRANCH),
+            manifest['controller'] == next(r['sha'] for r in rows if r['branch'] == controller_branch(rows)),
             'Scoped controller differs from frozen source')
     require(all(r['version'] == '1.3.1' for r in rows if r['branch'] not in HOTFIX_BRANCHES),
             'Scoped release changes an unrelated branch version')
@@ -77,8 +82,25 @@ def scoped_release_notes(manifest):
     return text
 
 
+def lumen_dependency_version(revision):
+    """Recognize Lumen coordinates from its first release onward, without an upper pin."""
+    if not isinstance(revision, str) or len(revision) > 128:
+        return None
+    match = re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,2}-([0-9]+(?:\.[0-9]+){2,3})', revision)
+    if not match:
+        return None
+    version = match[1]
+    pieces = version.split('.')
+    if any(len(piece) > 1 and piece.startswith('0') for piece in pieces):
+        return None
+    components = tuple(map(int, pieces)) + (0,) * (4 - len(pieces))
+    return version if components >= (3, 13, 0, 10) else None
+
+
 def modernui_host(row):
-    if row.get('properties', {}).get('modernui_fork_version', '').endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12')):
+    if row['branch'] == '26.4' and row.get('properties', {}).get('modernui_fork_version') == LUMEN_26_4_HOST['revision']:
+        return dict(LUMEN_26_4_HOST)
+    if lumen_dependency_version(row.get('properties', {}).get('modernui_fork_version', '')):
         return None  # Lumen is consumed from its immutable public release.
     if row['branch'] not in {'1.21.9-1.21.10', '1.21.11'}:
         return None
@@ -153,8 +175,10 @@ def validate_row(row):
 def validate_matrix(rows, *, allow_legacy=False):
     # Historical releases remain usable for platform preparation and retries.
     # New plans, bundles and GitHub releases always require the current matrix.
-    branches = LEGACY_BRANCHES if allow_legacy and {r['branch'] for r in rows} == LEGACY_BRANCHES else BRANCHES
-    require(len(rows) == (12 if branches == LEGACY_BRANCHES else 13), 'Incomplete client endpoint matrix')
+    observed = {r['branch'] for r in rows}
+    branches = next((known for known in (LEGACY_BRANCHES, PREVIOUS_BRANCHES)
+                     if allow_legacy and observed == known), BRANCHES)
+    require(len(rows) == len(branches) + 5, 'Incomplete client endpoint matrix')
     require(len({row['id'] for row in rows}) == len(rows), 'Duplicate build ID')
     require({row['branch'] for row in rows} == branches, 'Incomplete branch matrix')
     for row in rows:
@@ -169,13 +193,19 @@ def artifact_count(rows):
     return sum(len(row['modules']) for row in rows if row['publish'])
 
 
+def controller_branch(rows):
+    # Historical bundles retain their original controller after default-branch migrations.
+    return next(branch for branch in (DEFAULT_BRANCH, '26.3', '26.2')
+                if any(row['branch'] == branch for row in rows))
+
+
 def release_target(manifest):
     rows = manifest['entries']
     validate_matrix(rows, allow_legacy=True)
     if manifest.get('release_scope', 'full') != 'full':
         release_rows(manifest)
         return manifest['controller']
-    branch = DEFAULT_BRANCH if any(row['branch'] == DEFAULT_BRANCH for row in rows) else '26.2'
+    branch = controller_branch(rows)
     return next(row['sha'] for row in rows if row['branch'] == branch)
 
 
@@ -218,7 +248,7 @@ def plan():
         revision = dict(revisions[row['branch']])
         lumen_revision = revision.pop('lumen_revision')
         row.update(revision)
-        if lumen_revision.endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12')):
+        if lumen_dependency_version(lumen_revision):
             for key in list(row['properties']):
                 if key.startswith('modernui_'):
                     del row['properties'][key]
@@ -424,20 +454,56 @@ def verify_modernui_releases(manifest):
     return verified
 
 
+def verify_lumen_jar(path, endpoint, loader, version):
+    require(path.is_file() and not path.is_symlink(), 'Missing Lumen build')
+    expected = f'ModernUI-Lumen-{loader}-{endpoint}-{version}-universal.jar'
+    require(path.name == expected, 'Lumen artifact identity mismatch')
+    with zipfile.ZipFile(path) as jar:
+        require('icyllis/modernui/mc/UIManager.class' in jar.namelist(), 'Missing Lumen UI host')
+        if loader == 'Fabric':
+            meta = json.loads(jar.read('fabric.mod.json'))
+            require(meta.get('id') == 'modernui' and meta.get('version') == version and
+                    meta.get('name') == 'ModernUI Lumen' and
+                    meta.get('contact', {}).get('sources') == LUMEN_REPOSITORY.removesuffix('.git'),
+                    'Lumen Fabric identity mismatch')
+            require(meta['depends']['minecraft'] == '~' + endpoint, 'Lumen Minecraft range mismatch')
+        else:
+            meta = tomllib.loads(jar.read('META-INF/neoforge.mods.toml').decode())
+            require(any(mod.get('modId') == 'modernui' and mod.get('version') == version and
+                        mod.get('displayName') == 'ModernUI Lumen' and
+                        mod.get('displayURL') == LUMEN_REPOSITORY.removesuffix('.git') for mod in meta['mods']),
+                    'Lumen NeoForge identity mismatch')
+            major, minor = endpoint.split('.')
+            upper = major + '.' + str(int(minor) + 1)
+            require(any(dep.get('modId') == 'minecraft' and
+                        dep.get('versionRange', '').replace(' ', '') == f'[{endpoint},{upper})'
+                        for dep in meta['dependencies']['modernui']), 'Lumen Minecraft range mismatch')
+
+
 def prepare_modernui(source, row):
     host = row['modernui_host']
     require(host == modernui_host(row), 'Unreviewed ModernUI source')
     props = properties((source / 'gradle.properties').read_text()) | row['properties']
     require(props.get('modernui_fork_version') == host['revision'], 'ModernUI dependency revision mismatch')
-    java = Path(os.environ.get('JAVA_HOME_21_X64', ''))
+    lumen = bool(lumen_dependency_version(host['revision']))
+    java_major = '25' if lumen else '21'
+    java = Path(os.environ.get('JAVA_HOME_' + java_major + '_X64', ''))
     require(java.is_absolute() and (java / 'bin/java').is_file() and (java / 'release').is_file() and
-            re.search(r'^JAVA_VERSION="21(?:[."])', (java / 'release').read_text(), re.M), 'JDK 21 is required for ModernUI')
+            re.search(r'^JAVA_VERSION="' + java_major + r'(?:[."])', (java / 'release').read_text(), re.M),
+            'JDK ' + java_major + ' is required for ModernUI')
+    repository = LUMEN_REPOSITORY if lumen else MODERNUI_REPOSITORY
+    prefix = 'ModernUI-Lumen' if lumen else 'ModernUI'
+    def verify(path, loader):
+        if lumen:
+            verify_lumen_jar(path, row['id'], loader, lumen_dependency_version(host['revision']))
+        else:
+            verify_modernui_jar(path, row['id'], loader)
     folder = source.resolve().parent / '.modernui-hosts' / (host['revision'] + '-' + host['sha'])
     checkout, jars = folder / 'source', folder / 'jars'
     if not folder.exists():
         folder.mkdir(parents=True)
         subprocess.run(['git', 'init', str(checkout)], check=True)
-        subprocess.run(['git', 'fetch', '--depth=1', MODERNUI_REPOSITORY, host['sha']], cwd=checkout, check=True)
+        subprocess.run(['git', 'fetch', '--depth=1', repository, host['sha']], cwd=checkout, check=True)
         subprocess.run(['git', 'checkout', '--detach', 'FETCH_HEAD'], cwd=checkout, check=True)
         require(run('git', 'rev-parse', 'HEAD', cwd=checkout) == host['sha'], 'ModernUI checkout mismatch')
         env = os.environ | {'JAVA_HOME': str(java), 'PATH': str(java / 'bin') + os.pathsep + os.environ.get('PATH', '')}
@@ -445,13 +511,13 @@ def prepare_modernui(source, row):
                         '-Dorg.gradle.jvmargs=-Xmx3G', '-Pfont_variant=standard'], cwd=checkout, env=env, check=True)
         jars.mkdir()
         for loader in ('Fabric', 'NeoForge'):
-            name = f"ModernUI-{loader}-{host['revision']}-universal.jar"
+            name = f"{prefix}-{loader}-{host['revision']}-universal.jar"
             artifact = checkout / loader.lower() / 'build/libs' / name
-            verify_modernui_jar(artifact, row['id'], loader)
+            verify(artifact, loader)
             shutil.copy2(artifact, jars / name)
     require(run('git', 'rev-parse', 'HEAD', cwd=checkout) == host['sha'], 'ModernUI checkout mismatch')
     for loader in ('Fabric', 'NeoForge'):
-        verify_modernui_jar(jars / f"ModernUI-{loader}-{host['revision']}-universal.jar", row['id'], loader)
+        verify(jars / f"{prefix}-{loader}-{host['revision']}-universal.jar", loader)
     return jars
 
 
@@ -467,7 +533,8 @@ def build(source, output):
                '-Dorg.gradle.jvmargs=-Xmx4G', '--console=plain']
     command += [f'-P{k}={v}' for k, v in sorted(row['properties'].items())]
     if 'modernui_host' in row:
-        command += ['-PmodernuiForkDirectory=' + str(prepare_modernui(source, row))]
+        property_name = 'modernui_artifact_dir' if lumen_dependency_version(row['modernui_host']['revision']) else 'modernuiForkDirectory'
+        command += ['-P' + property_name + '=' + str(prepare_modernui(source, row))]
     command += ['-Pdistribution=' + row.get('distribution', 'standard')]
     subprocess.run(command, cwd=source, check=True)
     output.mkdir(parents=True, exist_ok=False)

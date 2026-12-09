@@ -151,6 +151,18 @@
     "publish": true
   },
   {
+    "id": "26.4",
+    "branch": "26.4",
+    "modules": [
+      "fabric",
+      "neoforge"
+    ],
+    "properties": {
+      "modernui_fork_version": "26.4-3.13.0.13"
+    },
+    "publish": true
+  },
+  {
     "id": "plugin",
     "branch": "plugin",
     "modules": [

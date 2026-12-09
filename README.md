@@ -38,9 +38,9 @@
 
 ## 选择下载文件
 
-当前源码的所有客户端版本推荐使用 [ModernUI Lumen 3.13.0.12](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12)。历史发行包仍按各自 Release 的依赖说明安装。
+推荐使用与游戏版本、加载器匹配的 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)。既有客户端分支要求 **3.13.0.12 或更高版本**；26.4 分支要求 **3.13.0.13 或更高版本**，目前与 Lumen 的 26.4 Actions 构建联合测试。这里的版本号是最低要求，后续版本也允许加载。历史发行包仍按各自 Release 的依赖说明安装。
 
-| Minecraft | MusicHud 文件后缀 | Java | 推荐 ModernUI |
+| Minecraft | MusicHud 文件后缀 | Java | ModernUI Lumen 最低版本 |
 | --- | --- | --- | --- |
 | 1.21.1 | `+1.21.1.jar` | 21 | Lumen `1.21.1-3.13.0.12` |
 | 1.21.6–1.21.8 | `+1.21.6-1.21.8.jar` | 21 | Lumen `1.21.8-3.13.0.12`，支持该整个范围 |
@@ -49,23 +49,24 @@
 | 26.1–26.1.2 | `+26.1-26.1.2.jar` | 25 | Lumen `26.1.2-3.13.0.12`，支持该整个范围 |
 | 26.2 | `+26.2.jar` | 25 | Lumen `26.2-3.13.0.12` |
 | 26.3 | `+26.3.jar` | 25 | Lumen `26.3-3.13.0.12` |
+| 26.4 | `+26.4.jar` | 25 | Lumen `26.4-3.13.0.13`，联合测试中 |
 
 例如，Minecraft 1.21.7 Fabric 使用 `musichud-tuneweave-fabric-<发行版本>+1.21.6-1.21.8.jar`。
 
 ## 客户端依赖
 
-**Fabric：** Fabric Loader（26.3 为 **0.19.5+**；26.1–26.2 为 **0.18.4+**；1.21.x 按 Lumen 声明为 **0.15.0+**，Fabric API 等依赖可能要求更高版本）、[Fabric API](https://modrinth.com/mod/fabric-api)、对应版本的 ModernUI，以及 MusicHud TuneWeave。26.2 的 Fabric API 最低为 `0.160.0+26.2`，26.3 最低为 `0.160.5+26.3`；其他版本选择与游戏版本匹配的 Fabric API。
+**Fabric：** Fabric Loader（26.4 为 **0.20.1+**；26.3 为 **0.19.5+**；26.1–26.2 为 **0.18.4+**；1.21.x 按 Lumen 声明为 **0.15.0+**，Fabric API 等依赖可能要求更高版本）、[Fabric API](https://modrinth.com/mod/fabric-api)、对应版本的 ModernUI，以及 MusicHud TuneWeave。26.2 的 Fabric API 最低为 `0.160.0+26.2`，26.3 最低为 `0.160.5+26.3`，26.4 最低为 `0.169.2+26.4`；其他版本选择与游戏版本匹配的 Fabric API。
 
-**NeoForge：** NeoForge、对应版本的 ModernUI，以及 MusicHud TuneWeave。加载器最低版本与 Lumen 对齐：1.21.6–1.21.8 为 `21.6.20-beta`，1.21.9 为 `21.9.16-beta`，1.21.10 为 `21.10.64`，1.21.11 为 `21.11.48`，26.1–26.1.2 为 `26.1.0.1-beta`，26.2 为 `26.2.0.0-beta`，26.3 为 `26.3.0.101`；1.21.1 使用对应的 NeoForge 21.1。
+**NeoForge：** NeoForge、对应版本的 ModernUI，以及 MusicHud TuneWeave。加载器最低版本与 Lumen 对齐：1.21.6–1.21.8 为 `21.6.20-beta`，1.21.9 为 `21.9.16-beta`，1.21.10 为 `21.10.64`，1.21.11 为 `21.11.48`，26.1–26.1.2 为 `26.1.0.1-beta`，26.2 为 `26.2.0.0-beta`，26.3 为 `26.3.0.101`，26.4 为 `26.4.0.0-beta`；1.21.1 使用对应的 NeoForge 21.1。
 
-所有版本均推荐 [ModernUI Lumen 3.13.0.12](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12)。选择与 Minecraft 版本及 Fabric/NeoForge 加载器对应的文件，再选择字体版本：
+所有版本均推荐 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)，最低版本见上文。选择与 Minecraft 版本及 Fabric/NeoForge 加载器对应的文件，再选择字体版本：
 
 - **普通版**：文件名以 `-universal.jar` 结尾，支持自定义字体，无需安装 MiSans。
 - **MiSans 版**：文件名以 `-universal-misans.jar` 结尾，保留 MiSans 字体安装和字重设置；缺少字体时需主动下载并重启。
 
 两版的模组 ID 都是 `modernui`。升级或切换时替换旧 JAR，不可同时安装。MusicHud TuneWeave 本身无需按字体版本另选 JAR。**所有 Lumen Fabric 文件均不需要 Forge Config API Port**；Fabric API 仍然必需。
 
-代码同时支持以下已适配的[官方 ModernUI](https://modrinth.com/mod/modern-ui/versions)：1.21.1 的 `3.13.0.1`、1.21.6–1.21.8 的 `3.13.0.3`、26.1–26.1.2 的 `3.13.0.5`。这些官方 Fabric 文件仍需要 Forge Config API Port。使用官方 Modern UI 时，每次启动会在游戏内显示一次 ModernUI Lumen 推荐页，可选择“继续游戏”。1.21.9、1.21.10、1.21.11、26.2、26.3 使用 Lumen。其他分支及未适配版本会直接拒绝启动，显示“Modern UI 版本过低”和 Lumen 下载地址。
+代码同时支持以下已适配的[官方 ModernUI](https://modrinth.com/mod/modern-ui/versions)：1.21.1 的 `3.13.0.1`、1.21.6–1.21.8 的 `3.13.0.3`、26.1–26.1.2 的 `3.13.0.5`。这些官方 Fabric 文件仍需要 Forge Config API Port。使用官方 Modern UI 时，每次启动会在游戏内显示一次 ModernUI Lumen 推荐页，可选择“继续游戏”。1.21.9、1.21.10、1.21.11、26.2、26.3、26.4 使用 Lumen。其他分支及未适配版本会直接拒绝启动，显示“Modern UI 版本过低”和 Lumen 下载地址。
 
 [Mod Menu](https://modrinth.com/mod/modmenu) 为 Fabric 可选依赖。不要同时安装多份 ModernUI，也不要与原版 MusicHud 同时安装。
 
@@ -123,9 +124,9 @@
 
 日常交流可加入荷花的小群：QQ 群 `702211431`。
 
-全量 CI 和发布流程由默认分支 `26.3` 管理。当前矩阵覆盖七个客户端版本组的双加载器 JAR，以及 `plugin` 分支的三个跨版本插件，完整发行版每种各有 17 个部署文件，普通版与 CF 版合计 34 个；1.3.1.1 仅发布上述两个客户端版本组的 4 个普通版及 4 个 CF 文件。发行包附带 `SHA256SUMS` 与构建来源清单。
+全量 CI 和发布流程由默认分支 `26.4` 管理。当前矩阵覆盖八个客户端版本组的双加载器 JAR，以及 `plugin` 分支的三个跨版本插件，完整发行版每种各有 19 个部署文件，普通版与 CF 版合计 38 个；1.3.1.1 仅发布上述两个客户端版本组的 4 个普通版及 4 个 CF 文件。发行包附带 `SHA256SUMS` 与构建来源清单。
 
-GitHub Release 在推送匹配版本标签，或从 `26.3` 手动运行 CI 并选择 `publish` 时发布。CurseForge、Hangar 使用独立的 `Platform publishing` 工作流：从 `26.3` 运行，填写已发布的 GitHub Release 标签，先 `prepare` 再 `publish`。1.3.1.1 使用显式 `release_scope=modernui-1.3.1.1` 发布范围；仍运行全矩阵检查，仅分发目标客户端，平台发布仅涉及 CurseForge。该流程也保留对旧版 15 文件发布包的校验和重试支持。
+GitHub Release 在推送匹配版本标签，或从 `26.4` 手动运行 CI 并选择 `publish` 时发布。CurseForge、Hangar 使用独立的 `Platform publishing` 工作流：从 `26.4` 运行，填写已发布的 GitHub Release 标签，先 `prepare` 再 `publish`。1.3.1.1 使用显式 `release_scope=modernui-1.3.1.1` 发布范围；仍运行全矩阵检查，仅分发目标客户端，平台发布仅涉及 CurseForge。该流程也保留对旧版 15 / 17 文件发布包的校验和重试支持。
 
 Actions 中的 `release-bundle` 可用于获取开发构建。报告问题时请提供 Minecraft、加载器、MusicHud、ModernUI 和 TuneWeave 的版本，以及复现步骤和相关日志片段；发送前请移除账号凭证。
 

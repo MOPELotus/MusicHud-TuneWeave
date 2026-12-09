@@ -32,13 +32,14 @@ GAME_VERSIONS = {
     '26.1-26.1.2': ['26.1', '26.1.1', '26.1.2'],
     '26.2': ['26.2'],
     '26.3': ['26.3'],
+    '26.4': ['26.4'],
 }
 LEGACY_PLUGIN_GAMES = ['1.21.1', '1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10',
                 '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 PLUGIN_GAMES = LEGACY_PLUGIN_GAMES + ['26.3']
 MODERNUI_FORKS = {'26.2': '26.2-3.13.0.9', '26.3': '26.3-3.13.0.9',
                   '1.21.9-1.21.10': '1.21.10-3.13.0.9', '1.21.11': '1.21.11-3.13.0.9'}
-PREPARATION_BRANCHES = {'26.2', release.DEFAULT_BRANCH}
+PREPARATION_BRANCHES = {'26.2', '26.3', release.DEFAULT_BRANCH}
 MAIN_CLASSES = {
     'fabric': 'indi/mopelotus/musichud/fabric/CommonInitializer.class',
     'neoforge': 'indi/mopelotus/musichud/neoforge/CommonInitializer.class',
@@ -51,7 +52,7 @@ MAIN_CLASSES = {
 def game_versions(row, manifest=None):
     if row['range']:
         return GAME_VERSIONS[row['range']]
-    if manifest is not None and not any(r['branch'] == release.DEFAULT_BRANCH for r in manifest['entries']):
+    if manifest is not None and not any(r['branch'] == '26.3' for r in manifest['entries']):
         return LEGACY_PLUGIN_GAMES
     return PLUGIN_GAMES
 
@@ -308,7 +309,7 @@ def multipart(metadata_name, metadata, files):
 
 
 def uses_modernui_fork(row):
-    if row.get('properties', {}).get('modernui_fork_version', '').endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12')):
+    if release.lumen_dependency_version(row.get('properties', {}).get('modernui_fork_version', '')):
         return True
     # Historical 1.21 releases used MVUS; their archived publication metadata
     # must not acquire dependencies introduced by this scoped hotfix.
@@ -321,7 +322,7 @@ def changelog(row, module):
     text = (f"MusicHud TuneWeave {row['version']} for {module}. "
             'Shared playback, music queues, lyrics and HUD improvements.\n\n')
     if module in ('fabric', 'neoforge'):
-        lumen = row.get('properties', {}).get('modernui_fork_version', '').endswith(('-3.13.0.10', '-3.13.0.11', '-3.13.0.12'))
+        lumen = release.lumen_dependency_version(row.get('properties', {}).get('modernui_fork_version', ''))
         modern = ('https://github.com/MOPELotus/ModernUI-MC/releases/tag/' + MODERNUI_FORKS[row['branch']]
                   if not lumen and uses_modernui_fork(row) else
                   'https://modrinth.com/mod/modernui-mc-mvus' if row['branch'] in ('1.21.9-1.21.10', '1.21.11')

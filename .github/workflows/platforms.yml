@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   dispatch:
-    if: github.ref == 'refs/heads/26.3' && inputs.mode != 'inspect'
+    if: github.ref == 'refs/heads/26.4' && inputs.mode != 'inspect'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.validate.outputs.matrix }}
@@ -56,7 +56,7 @@ jobs:
         run: python .github/scripts/platform_release.py validate-dispatch --tag "$RELEASE_TAG" --target "$PLATFORM_TARGET" --prepared-run "$PREPARED_RUN" --release-scope "$RELEASE_SCOPE"
 
   inspect:
-    if: github.ref == 'refs/heads/26.3' && inputs.mode == 'inspect'
+    if: github.ref == 'refs/heads/26.4' && inputs.mode == 'inspect'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
