@@ -20,7 +20,7 @@ class FabricDependencyMetadataTest {
     @Test
     void configuredApiSatisfiesManifestAndSuppliesRequiredRenderingInterface() throws Exception {
         assertTrue(apiRequirement().test(Version.parse(System.getProperty("musichud.test.fabricApiVersion"))));
-        assertTrue(apiRequirement().test(Version.parse("0.160.0+26.2")));
+        assertTrue(apiRequirement().test(Version.parse("0.161.0+26.2")));
         assertNotNull(Class.forName("net.fabricmc.fabric.api.client.rendering.v1.FabricOrderedSubmitNodeCollector",
                 false, getClass().getClassLoader()));
     }
@@ -28,7 +28,7 @@ class FabricDependencyMetadataTest {
     @Test
     void unsupportedAndMalformedApiVersionsCannotPassTheManifestGate() throws Exception {
         var requirement = apiRequirement();
-        for (String version : new String[]{"0.152.1+26.2", "0.159.9+26.2", "0.160.0-beta.1+26.2", "not-a-version"}) {
+        for (String version : new String[]{"0.160.0+26.2", "0.160.999+26.2", "0.161.0-beta.1+26.2", "not-a-version"}) {
             assertFalse(requirement.test(Version.parse(version)), version);
         }
     }

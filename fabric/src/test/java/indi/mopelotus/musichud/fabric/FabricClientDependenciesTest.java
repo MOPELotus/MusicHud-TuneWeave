@@ -33,8 +33,8 @@ class FabricClientDependenciesTest {
                 Path.of(System.getProperty("musichud.test.fabricMetadata")))).getAsJsonObject();
         assertFalse(metadata.getAsJsonObject("depends").has("modernui"));
         var loaderRange = VersionPredicate.parse(metadata.getAsJsonObject("depends").get("fabricloader").getAsString());
-        assertFalse(loaderRange.test(Version.parse("0.18.3")), "Java 25 hosts need the verified loader baseline");
-        assertTrue(loaderRange.test(Version.parse("0.18.4")));
+        assertFalse(loaderRange.test(Version.parse("0.20.0")), "Java 25 hosts need the verified loader baseline");
+        assertTrue(loaderRange.test(Version.parse("0.20.1")));
         assertEquals("*", metadata.get("environment").getAsString());
         assertEquals(FabricClientDependencies.class.getName(), metadata.getAsJsonObject("entrypoints").getAsJsonArray("preLaunch").get(0).getAsString());
         String constraint = metadata.getAsJsonObject("custom").get("musichud_tuneweave_client_modernui").getAsString();
@@ -43,4 +43,20 @@ class FabricClientDependenciesTest {
             assertThrows(net.fabricmc.loader.api.VersionParsingException.class, () -> FabricClientDependencies.parseModernUiRequirement(malformed));
         }
     }
+
+    @Test void fabricRuntimeFloorsMatchLumenWithoutAnUpperBound() throws Exception {
+        var metadata = JsonParser.parseString(Files.readString(
+                Path.of(System.getProperty("musichud.test.fabricMetadata")))).getAsJsonObject();
+        var depends = metadata.getAsJsonObject("depends");
+        var loader = VersionPredicate.parse(depends.get("fabricloader").getAsString());
+        assertFalse(loader.test(Version.parse("0.20.0")));
+        assertTrue(loader.test(Version.parse("0.20.1")));
+        assertTrue(loader.test(Version.parse("0.21.0")));
+        var api = VersionPredicate.parse(depends.get("fabric-api").getAsString());
+        assertFalse(api.test(Version.parse("0.160.999")));
+        assertFalse(api.test(Version.parse("0.161.0-beta.1")));
+        assertTrue(api.test(Version.parse("0.161.0")));
+        assertTrue(api.test(Version.parse("0.999.0")));
+    }
+
 }
