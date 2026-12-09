@@ -74,6 +74,8 @@
 
 **NeoForge 26.2 与原生 Vulkan：** 受早期加载窗口（ELS）冲突影响的实例可能无法启动，已记录的案例包括 `26.2.0.0-beta`。受影响实例可在 `config/fml.toml` 中设置 `earlyWindowControl=false` 后重启。上游已在 **26.3.0.26-beta** 修复，维护者说明该修复不能回移到 26.2；不要将旧版绕过措施套用于已修复的 26.3。参见[原问题](https://github.com/neoforged/NeoForge/issues/3230)、[重复报告](https://github.com/neoforged/NeoForge/issues/3257)及[修复与回移说明](https://github.com/neoforged/NeoForge/pull/3493)。
 
+**NeoForge 26.4 与 OpenGL：** 本机 Linux、RTX A4000、NVIDIA `580.196.07` 联测中，`26.4.0.0-beta` 开启 FML 早期加载窗口时会在显卡驱动中崩溃，空模组控制组也能复现。在同样受影响的环境中，可将 `config/fml.toml` 的 `earlyWindowControl` 设为 `false` 后重启；关闭后双模组合包的 OpenGL 界面和 HUD 已通过实测。此结论仅针对上述加载器与驱动组合，其他环境按实际情况排查。
+
 **Linux 日志：** 部分 NeoForge、Log4J 与 KQueue 组合可能出现 `DebugFile Appender` 或 KQueue 初始化错误，[上游问题 #3224](https://github.com/neoforged/NeoForge/issues/3224) 仍开放。此类日志不能一概视为无害，应结合当前实例的网络、播放和正常退出情况判断。
 
 ## 首次使用
