@@ -12,7 +12,7 @@ class FabricClientDependenciesTest {
     private static String download() {
         return "cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12";
+                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases";
     }
     @Test void dedicatedServerDoesNotRequireTheClientUiHost() throws Exception {
         FabricClientDependencies.requireModernUi(false, null, VersionPredicate.parse(">=3.13.0.12"));
@@ -23,8 +23,10 @@ class FabricClientDependenciesTest {
         var failure = assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, null, required));
         String download = "cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12";
-        assertTrue(failure.getMessage().contains(download));
+                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases";
+        assertTrue(failure.getMessage().endsWith(download));
+        assertTrue(failure.getMessage().contains("or newer"));
+        assertTrue(failure.getMessage().contains("或更新版本"));
         for (String version : new String[]{"3.12.0", "3.12.0.5-build.4+mc1.21.10", "3.12.0.5-build.4+mc1.21.11", "3.13.0.9", "3.13.0.11", "not-a-version"}) {
             assertThrows(IllegalStateException.class, () -> FabricClientDependencies.requireModernUi(true, Version.parse(version), required));
         }
