@@ -4,6 +4,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.ProjectIdentity;
 import indi.mopelotus.musichud.beans.api.AutoConnectServerFilterType;
 import indi.mopelotus.musichud.beans.music.Quality;
+import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.ScrobbleMode;
 import indi.mopelotus.musichud.beans.music.AudioOutputMode;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
@@ -40,9 +41,17 @@ public class ClientConfigDefinition implements ClientConfig {
     private boolean muted;
     private int soundVolume = getDefaultSoundVolume();
     private int soundVolumeInterval = getDefaultSoundVolumeInterval();
-    private Quality primaryChosenQuality = getDefaultPrimaryChosenQuality();
+    private volatile QualityPriority qualityPriority = QualityPriority.orderFromLegacy(getDefaultPrimaryChosenQuality());
     private volatile ScrobbleMode scrobbleMode = getDefaultScrobbleMode();
     private volatile AudioOutputMode audioOutputMode = AudioOutputMode.MULTICHANNEL;
+    private volatile int guiBackgroundBlurRadius = getDefaultGuiBackgroundBlurRadius();
+    private volatile int hudBackgroundBlurRadius = getDefaultHudBackgroundBlurRadius();
+    private volatile double guiBackgroundFluidOpacity = getDefaultGuiBackgroundFluidOpacity();
+    private volatile double hudBackgroundFluidOpacity = getDefaultHudBackgroundFluidOpacity();
+    private volatile double guiBackgroundSamplingBlackOverlay = getDefaultGuiBackgroundSamplingBlackOverlay();
+    private volatile double hudBackgroundSamplingBlackOverlay = getDefaultHudBackgroundSamplingBlackOverlay();
+    private volatile double panelOpacity = getDefaultPanelOpacity();
+    private volatile double panelBrightness = getDefaultPanelBrightness();
     private double mainScreenAdditionalBackgroundDarken = getDefaultMainScreenAdditionalBackgroundDarken();
     private double hudBackgroundMixAlpha = getDefaultHudBackgroundMixAlpha();
     private String hudVerticalPosition = getDefaultHudVerticalPosition();
@@ -110,9 +119,19 @@ public class ClientConfigDefinition implements ClientConfig {
         muted = SimpleTomlConfig.getBoolean(values, "muted", SimpleTomlConfig.getBoolean(values, "Muted", muted));
         soundVolume = SimpleTomlConfig.getInt(values, "soundVolume", soundVolume);
         soundVolumeInterval = SimpleTomlConfig.getInt(values, "soundVolumeInterval", soundVolumeInterval);
-        primaryChosenQuality = SimpleTomlConfig.getEnum(values, "primaryChosenQuality", Quality.class, primaryChosenQuality);
+        Quality legacyQuality = SimpleTomlConfig.getEnum(values, "primaryChosenQuality", Quality.class, getDefaultPrimaryChosenQuality());
+        qualityPriority = QualityPriority.read(SimpleTomlConfig.getString(values, "qualityOrder", ""),
+                SimpleTomlConfig.getString(values, "qualityDisabled", ""), legacyQuality);
         scrobbleMode = ScrobbleMode.parse(SimpleTomlConfig.getString(values, "scrobbleMode", scrobbleMode.name()));
         audioOutputMode = AudioOutputMode.parse(SimpleTomlConfig.getString(values, "audioOutputMode", audioOutputMode.name()));
+        guiBackgroundBlurRadius = Math.max(0, Math.min(1024, SimpleTomlConfig.getInt(values, "guiBackgroundSamplingBlurRadius", getDefaultGuiBackgroundBlurRadius())));
+        hudBackgroundBlurRadius = Math.max(0, Math.min(1024, SimpleTomlConfig.getInt(values, "hudBackgroundSamplingBlurRadius", getDefaultHudBackgroundBlurRadius())));
+        guiBackgroundFluidOpacity = unitInterval(SimpleTomlConfig.getDouble(values, "guiBackgroundFluidOpacity", getDefaultGuiBackgroundFluidOpacity()), getDefaultGuiBackgroundFluidOpacity());
+        hudBackgroundFluidOpacity = unitInterval(SimpleTomlConfig.getDouble(values, "hudBackgroundFluidOpacity", getDefaultHudBackgroundFluidOpacity()), getDefaultHudBackgroundFluidOpacity());
+        guiBackgroundSamplingBlackOverlay = unitInterval(SimpleTomlConfig.getDouble(values, "guiBackgroundSamplingBlackOverlay", SimpleTomlConfig.getDouble(values, "mainScreenAdditionalBackgroundDarken", getDefaultGuiBackgroundSamplingBlackOverlay())), getDefaultGuiBackgroundSamplingBlackOverlay());
+        hudBackgroundSamplingBlackOverlay = unitInterval(SimpleTomlConfig.getDouble(values, "hudBackgroundSamplingBlackOverlay", getDefaultHudBackgroundSamplingBlackOverlay()), getDefaultHudBackgroundSamplingBlackOverlay());
+        panelOpacity = unitInterval(SimpleTomlConfig.getDouble(values, "panelOpacity", getDefaultPanelOpacity()), getDefaultPanelOpacity());
+        panelBrightness = unitInterval(SimpleTomlConfig.getDouble(values, "panelBrightness", getDefaultPanelBrightness()), getDefaultPanelBrightness());
         mainScreenAdditionalBackgroundDarken = SimpleTomlConfig.getDouble(values, "mainScreenAdditionalBackgroundDarken", mainScreenAdditionalBackgroundDarken);
         hudBackgroundMixAlpha = SimpleTomlConfig.getDouble(values, "hudBackgroundMixAlpha", hudBackgroundMixAlpha);
         hudVerticalPosition = SimpleTomlConfig.getString(values, "verticalPosition", hudVerticalPosition);
@@ -227,7 +246,69 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override
     public void setPrimaryChosenQuality(Quality primaryChosenQuality) {
-        this.primaryChosenQuality = primaryChosenQuality == null ? Quality.LOSSLESS : primaryChosenQuality;
+        qualityPriority = QualityPriority.orderFromLegacy(primaryChosenQuality);
+    }
+
+    @Override
+    public QualityPriority getQualityPriority() {
+        return qualityPriority;
+    }
+
+    @Override
+    public synchronized void setQualityPriority(QualityPriority priority) {
+        qualityPriority = java.util.Objects.requireNonNull(priority);
+    }
+
+    private static double unitInterval(double value, double fallback) {
+        return Double.isFinite(value) ? Math.max(0.0, Math.min(1.0, value)) : fallback;
+    }
+
+    @Override public int getGuiBackgroundBlurRadius() { return guiBackgroundBlurRadius; }
+    @Override public void setGuiBackgroundBlurRadius(int value) {
+        guiBackgroundBlurRadius = Math.max(0, Math.min(1024, value));
+        save();
+    }
+
+    @Override public int getHudBackgroundBlurRadius() { return hudBackgroundBlurRadius; }
+    @Override public void setHudBackgroundBlurRadius(int value) {
+        hudBackgroundBlurRadius = Math.max(0, Math.min(1024, value));
+        save();
+    }
+
+    @Override public double getGuiBackgroundFluidOpacity() { return guiBackgroundFluidOpacity; }
+    @Override public void setGuiBackgroundFluidOpacity(double value) {
+        guiBackgroundFluidOpacity = unitInterval(value, getDefaultGuiBackgroundFluidOpacity());
+        save();
+    }
+
+    @Override public double getHudBackgroundFluidOpacity() { return hudBackgroundFluidOpacity; }
+    @Override public void setHudBackgroundFluidOpacity(double value) {
+        hudBackgroundFluidOpacity = unitInterval(value, getDefaultHudBackgroundFluidOpacity());
+        save();
+    }
+
+    @Override public double getGuiBackgroundSamplingBlackOverlay() { return guiBackgroundSamplingBlackOverlay; }
+    @Override public void setGuiBackgroundSamplingBlackOverlay(double value) {
+        guiBackgroundSamplingBlackOverlay = unitInterval(value, getDefaultGuiBackgroundSamplingBlackOverlay());
+        save();
+    }
+
+    @Override public double getHudBackgroundSamplingBlackOverlay() { return hudBackgroundSamplingBlackOverlay; }
+    @Override public void setHudBackgroundSamplingBlackOverlay(double value) {
+        hudBackgroundSamplingBlackOverlay = unitInterval(value, getDefaultHudBackgroundSamplingBlackOverlay());
+        save();
+    }
+
+    @Override public double getPanelOpacity() { return panelOpacity; }
+    @Override public void setPanelOpacity(double value) {
+        panelOpacity = unitInterval(value, getDefaultPanelOpacity());
+        save();
+    }
+
+    @Override public double getPanelBrightness() { return panelBrightness; }
+    @Override public void setPanelBrightness(double value) {
+        panelBrightness = unitInterval(value, getDefaultPanelBrightness());
+        save();
     }
 
     @Override
@@ -382,7 +463,7 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override
     public Quality getPrimaryChosenQuality() {
-        return primaryChosenQuality;
+        return qualityPriority.first();
     }
 
     @Override public AudioOutputMode getAudioOutputMode() { return audioOutputMode; }
@@ -549,8 +630,18 @@ public class ClientConfigDefinition implements ClientConfig {
                 new SimpleTomlConfig.Entry("soundVolume", "Sound volume for MusicHud TuneWeave audio", soundVolume),
                 new SimpleTomlConfig.Entry("soundVolumeInterval", "Sound volume interval for hot key adjustment", soundVolumeInterval),
                 new SimpleTomlConfig.Entry("audioOutputMode", "Device output: MULTICHANNEL, STEREO downmix, or DISCRETE_ONLY without stereo fallback", audioOutputMode.name()),
-                new SimpleTomlConfig.Entry("primaryChosenQuality", "Primary chosen quality", primaryChosenQuality.name()),
+                new SimpleTomlConfig.Entry("primaryChosenQuality", "Primary chosen quality", qualityPriority.first().name()),
+                new SimpleTomlConfig.Entry("qualityOrder", "Quality preference order", QualityPriority.toJson(qualityPriority.order())),
+                new SimpleTomlConfig.Entry("qualityDisabled", "Disabled quality requests", QualityPriority.toJson(qualityPriority.disabled())),
                 new SimpleTomlConfig.Entry("scrobbleMode", "Listening history after 30 seconds: NONE|ONLY_SELF|ALL", scrobbleMode.name()),
+                new SimpleTomlConfig.Entry("guiBackgroundSamplingBlurRadius", "GUI background blur radius (0–1024 pixels)", guiBackgroundBlurRadius),
+                new SimpleTomlConfig.Entry("hudBackgroundSamplingBlurRadius", "HUD background blur radius (0–1024 pixels)", hudBackgroundBlurRadius),
+                new SimpleTomlConfig.Entry("guiBackgroundFluidOpacity", "GUI background fluid opacity (0–1)", guiBackgroundFluidOpacity),
+                new SimpleTomlConfig.Entry("hudBackgroundFluidOpacity", "HUD background fluid opacity (0–1)", hudBackgroundFluidOpacity),
+                new SimpleTomlConfig.Entry("guiBackgroundSamplingBlackOverlay", "GUI background sampling black overlay (0–1)", guiBackgroundSamplingBlackOverlay),
+                new SimpleTomlConfig.Entry("hudBackgroundSamplingBlackOverlay", "HUD background sampling black overlay (0–1)", hudBackgroundSamplingBlackOverlay),
+                new SimpleTomlConfig.Entry("panelOpacity", "panel opacity (0–1)", panelOpacity),
+                new SimpleTomlConfig.Entry("panelBrightness", "panel brightness (0–1)", panelBrightness),
                 new SimpleTomlConfig.Entry("mainScreenAdditionalBackgroundDarken", "Main screen additional background darken rate", mainScreenAdditionalBackgroundDarken),
                 new SimpleTomlConfig.Entry("hudBackgroundMixAlpha", "HUD background mix alpha", hudBackgroundMixAlpha),
                 new SimpleTomlConfig.Entry("verticalPosition", "Vertical position (TOP|CENTER|BOTTOM)", hudVerticalPosition),

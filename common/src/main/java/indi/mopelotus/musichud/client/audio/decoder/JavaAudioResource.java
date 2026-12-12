@@ -247,7 +247,19 @@ final class JavaAudioResource implements AutoCloseable {
     }
   }
 
-  /** Prepare only when random access is requested; ordinary playback never downloads ahead. */
+  void startReadAhead(java.util.concurrent.Executor executor) {
+    if (remote == null || icy) return;
+    CursorMediaResource.Cursor current;
+    synchronized (leases) {
+      // Multiple leases can be independent indexed reads. Never guess which
+      // parser owns the live response, and never open a new lease for prefetch.
+      if (!open.get() || leases.size() != 1) return;
+      current = leases.iterator().next().cursor;
+    }
+    current.startReadAhead(executor);
+  }
+
+  /** Prepare an independent stable view only when random access is requested. */
   StableSession newStableSession() throws IOException {
     return new StableSession(lease());
   }

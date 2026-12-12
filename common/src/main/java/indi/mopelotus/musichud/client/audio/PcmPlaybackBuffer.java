@@ -9,15 +9,26 @@ import java.util.LinkedHashMap;
 final class PcmPlaybackBuffer {
     static final long MAX_CATCHUP_LAG_MILLIS = 500;
     static final int DEVICE_CHUNK_MILLIS = 100;
+    private static final int DEVICE_QUEUE_MILLIS = 3000;
+    private static final int MAX_DEVICE_BUFFERS = 48;
+    private static final int RESYNC_THRESHOLD_MILLIS = 300;
     static final int MAX_DEVICE_CHUNK_BYTES = 256 * 1024;
     record Token(long generation, long decoder) {}
     record Chunk(byte[] bytes, int format, int sampleRate, long startFrame) {
         Chunk {
             if (bytes == null || bytes.length == 0 || bytes.length % OpenAlFormatSelector.frameSize(format) != 0
-                    || sampleRate < 8000 || sampleRate > 384000 || startFrame < 0)
+                    || sampleRate < 7350 || sampleRate > 384000 || startFrame < 0)
                 throw new IllegalArgumentException("Invalid PCM chunk");
         }
         long frames() { return bytes.length / OpenAlFormatSelector.frameSize(format); }
+        int deviceFrames() {
+            return Math.min(sampleRate * DEVICE_CHUNK_MILLIS / 1000,
+                    MAX_DEVICE_CHUNK_BYTES / OpenAlFormatSelector.frameSize(format));
+        }
+        int deviceSlots() {
+            long targetFrames = frameAt(DEVICE_QUEUE_MILLIS, sampleRate);
+            return (int) Math.min(MAX_DEVICE_BUFFERS, (targetFrames + deviceFrames() - 1) / deviceFrames());
+        }
         Chunk trimBefore(long millis) {
             long target = frameAt(millis, sampleRate);
             long skip = Math.max(0, target - startFrame);
@@ -56,6 +67,9 @@ final class PcmPlaybackBuffer {
         return true;
     }
     synchronized Chunk peek(Token expected) { return current(expected) ? pending.peekFirst() : null; }
+    synchronized Chunk deviceHead(Token expected) {
+        return current(expected) && !device.isEmpty() ? device.sequencedValues().getFirst() : null;
+    }
     synchronized Chunk claim(Token expected, int bufferId) {
         if (!current(expected)) return null;
         Chunk chunk = takeDeviceChunk();
@@ -67,8 +81,7 @@ final class PcmPlaybackBuffer {
         Chunk first = pending.pollFirst();
         if (first == null) return null;
         int frameSize = OpenAlFormatSelector.frameSize(first.format());
-        long limit = Math.min((long) first.sampleRate() * DEVICE_CHUNK_MILLIS / 1000,
-                MAX_DEVICE_CHUNK_BYTES / frameSize);
+        long limit = first.deviceFrames();
         var pieces = new ArrayList<Chunk>();
         long frames = 0;
         Chunk next = first;
@@ -107,6 +120,23 @@ final class PcmPlaybackBuffer {
         pending.clear(); pending.addAll(combined); device.clear();
         notifyAll();
     }
+    /**
+     * AL_SEC_OFFSET counts from the remaining queue head, not the start of the song.
+     * Only rebuild when the decoder already has audio at the target. Discarding
+     * a slow stream's last audible frames cannot make the network catch up.
+     */
+    synchronized boolean needsRealignment(Token expected, long millis, float offsetSeconds) {
+        if (!current(expected) || device.isEmpty() || !Float.isFinite(offsetSeconds) || offsetSeconds < 0)
+            return false;
+        Chunk head = device.firstEntry().getValue();
+        long target = frameAt(millis, head.sampleRate());
+        long lag = target - head.startFrame();
+        if (lag <= Math.round((double) offsetSeconds * head.sampleRate())
+                + frameAt(RESYNC_THRESHOLD_MILLIS, head.sampleRate())) return false;
+        Chunk tail = pending.isEmpty() ? device.lastEntry().getValue() : pending.getLast();
+        return tail.sampleRate() == head.sampleRate() && target - tail.startFrame() < tail.frames();
+    }
+
     synchronized void align(Token expected, long millis) {
         if (!current(expected)) return;
         while (!pending.isEmpty()) {

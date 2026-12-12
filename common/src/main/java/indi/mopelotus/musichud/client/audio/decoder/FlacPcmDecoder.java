@@ -17,8 +17,11 @@ final class FlacPcmDecoder implements AudioDecoder {
     private final PcmOutput output;
     private final long totalSamples;
     private long deliveredFrames, decodedFrames;
-    private byte[] pending = new byte[0];
-    private int pendingOffset;
+    // Keep only the unconsumed range of the planar block. Convert directly
+    // into the caller-owned result, without allocating a second PCM block.
+    private final int[] samples;
+    private final double[] scratch;
+    private int nextSample, blockSamples;
     private volatile boolean closed;
 
     FlacPcmDecoder(InputStream input, boolean floatSupported) throws IOException {
@@ -65,6 +68,8 @@ final class FlacPcmDecoder implements AudioDecoder {
         decoder = new FrameDecoder(bitInput, sampleDepth);
         // Header validation in FrameDecoder occurs before writing; allocate at its advertised maximum.
         channels = new int[channelCount][65536];
+        samples = new int[channelCount];
+        scratch = new double[channelCount];
     }
 
     @Override public byte[] readChunk(long maxSize) {
@@ -72,11 +77,10 @@ final class FlacPcmDecoder implements AudioDecoder {
         int size = (int) Math.min(maxSize, 1_048_576);
         size -= size % output.frameSize();
         if (size == 0) throw new IllegalArgumentException("Chunk smaller than one PCM frame");
-        byte[] result = new byte[size];
-        int written = 0;
+        ByteBuffer result = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         try {
-            while (written < size) {
-                if (pendingOffset == pending.length) {
+            while (result.hasRemaining()) {
+                if (nextSample == blockSamples) {
                     // STREAMINFO bounds the audio payload. CDN files can contain trailing
                     // tags/padding, which must not be interpreted as another audio frame.
                     if (totalSamples != 0 && decodedFrames == totalSamples) break;
@@ -95,23 +99,21 @@ final class FlacPcmDecoder implements AudioDecoder {
                     frameIndex++;
                     decodedFrames += header.blockSize;
                     if (totalSamples != 0 && decodedFrames > totalSamples) throw new IOException("FLAC exceeds declared samples");
-                    ByteBuffer data = ByteBuffer.allocate(header.blockSize * output.frameSize()).order(ByteOrder.LITTLE_ENDIAN);
-                    int[] samples = new int[output.channels];
-                    double[] scratch = new double[output.channels];
-                    for (int sample = 0; sample < header.blockSize; sample++) {
-                        for (int channel = 0; channel < output.channels; channel++) samples[channel] = channels[channel][sample];
-                        output.putFrame(data, samples, scratch);
-                    }
-                    pending = data.array(); pendingOffset = 0;
+                    nextSample = 0;
+                    blockSamples = header.blockSize;
                 }
-                int copy = Math.min(size - written, pending.length - pendingOffset);
-                System.arraycopy(pending, pendingOffset, result, written, copy);
-                pendingOffset += copy; written += copy;
+                int end = Math.min(blockSamples, nextSample + result.remaining() / output.frameSize());
+                for (; nextSample < end; nextSample++) {
+                    for (int channel = 0; channel < output.channels; channel++)
+                        samples[channel] = channels[channel][nextSample];
+                    output.putFrame(result, samples, scratch);
+                }
             }
         } catch (IOException error) { throw new UncheckedIOException(error); }
         catch (RuntimeException error) { throw new UncheckedIOException(new IOException("Invalid FLAC frame", error)); }
-        deliveredFrames += written / output.frameSize();
-        return written == 0 ? null : Arrays.copyOf(result, written);
+        deliveredFrames += result.position() / output.frameSize();
+        if (result.position() == 0) return null;
+        return result.hasRemaining() ? Arrays.copyOf(result.array(), result.position()) : result.array();
     }
 
     private static int metadataLength(byte[] header) { return (header[1] & 255) << 16 | (header[2] & 255) << 8 | header[3] & 255; }
