@@ -75,6 +75,26 @@ class PcmPlaybackChunkTimingTest {
         }
     }
 
+    @Test void deviceKeepsPlayingThroughTwoSecondWorkerHitchWithoutRestartOrDoubleCredit() throws Exception {
+        var pcm = new PcmPlaybackBuffer(60);
+        var token = pcm.reset(1);
+        var driver = new ClockedDriver();
+        var ledger = new PlaybackListeningLedger();
+        ledger.begin(1, UUID.randomUUID());
+        for (int index = 0; index < 40; index++) {
+            pcm.offer(token, new PcmPlaybackBuffer.Chunk(new byte[4410 * 4], AL10.AL_FORMAT_STEREO16,
+                    44100, index * 4410L));
+        }
+        try (var controller = new PcmPlaybackController(pcm, driver, ledger, 1)) {
+            controller.tick(0, AudioOutputMode.STEREO, 1);
+            driver.advance(2 * 44100);
+            assertEquals(0, driver.underruns);
+            assertEquals(PcmPlaybackController.Result.PLAYING, controller.tick(2000, AudioOutputMode.STEREO, 1));
+            assertEquals(1, driver.playCalls);
+            assertEquals(2000, ledger.playedMillis(1), 1);
+        }
+    }
+
     static final class ClockedDriver extends PcmPlaybackControllerTest.FakeDriver {
         long offsetFrames;
         int underruns;

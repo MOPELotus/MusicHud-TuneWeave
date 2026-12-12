@@ -13,14 +13,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PcmPlaybackControllerTest {
     @Test void reloadReusesDecoderPcmAndTrimsInterleavedFramesWithoutDeletingReusedNames() throws Exception {
-        PcmPlaybackBuffer pcm = new PcmPlaybackBuffer(16);
+        PcmPlaybackBuffer pcm = new PcmPlaybackBuffer(32);
         var token = pcm.reset(1);
-        for (int i = 0; i < 10; i++) pcm.offer(token, stereo(i * 800, 800));
+        for (int i = 0; i < 32; i++) pcm.offer(token, stereo(i * 800, 800));
         pcm.finish(token, null);
         FakeDriver driver = new FakeDriver();
         try (var controller = controller(pcm, driver)) {
             assertEquals(PcmPlaybackController.Result.PLAYING, controller.tick(0, AudioOutputMode.MULTICHANNEL, 1));
-            assertEquals(8, driver.queue.size());
+            assertEquals(30, driver.queue.size());
             driver.reload();
             driver.uploads.clear();
             assertEquals(PcmPlaybackController.Result.PLAYING, controller.tick(150, AudioOutputMode.MULTICHANNEL, 1));
@@ -30,7 +30,7 @@ class PcmPlaybackControllerTest {
             assertEquals(800 * 4, first.bytes.length, "Trimmed tail joins the next contiguous chunk up to 100ms");
             var samples = ByteBuffer.wrap(first.bytes).order(ByteOrder.LITTLE_ENDIAN);
             assertEquals(1200, samples.getShort()); assertEquals(-1200, samples.getShort());
-            assertEquals(10, pcm.queuedChunks() + 1, "Elapsed frames are removed without losing the retained tail");
+            assertEquals(32, pcm.queuedChunks() + 1, "Elapsed frames are removed without losing the retained tail");
         }
         assertEquals(1, driver.deletions);
     }

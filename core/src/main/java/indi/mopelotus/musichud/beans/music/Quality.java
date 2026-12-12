@@ -25,6 +25,14 @@ public enum Quality implements AliasEnum {
 
     public static final ByteBufCodec<Quality> CODEC = Codecs.ofEnum(Quality.class);
 
+    public Quality canonical() {
+        return this == HIGHER ? EX_HIGH : this;
+    }
+
+    public static java.util.List<Quality> selectable() {
+        return java.util.List.of(STANDARD, EX_HIGH, LOSSLESS, HIRES, JY_EFFECT, JY_MASTER, SKY, DOLBY, VIVID);
+    }
+
     @Override
     public String toString() {
         Environment.Side side = MusicHud.getCurrentEnvironment().getSide();

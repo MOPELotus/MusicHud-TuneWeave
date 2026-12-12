@@ -9,6 +9,7 @@ import indi.mopelotus.musichud.beans.music.LyricInfo;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.MusicResourceInfo;
 import indi.mopelotus.musichud.beans.music.Quality;
+import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.UserCategoryPlaylists;
 import indi.mopelotus.musichud.client.services.music.AccountScope;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
@@ -646,6 +647,10 @@ public final class TuneWeaveClientService {
 
     public TuneWeaveUniPlaylist importUniPlaylistDocument(JsonObject document) {
         return scoped(() -> uniPlaylists.importDocument(document));
+    }
+
+    public MusicResourceInfo getPreferredMusicResource(MusicDetail musicDetail, QualityPriority priority) {
+        return scoped(() -> playback.resolvePreferred(musicDetail, priority));
     }
 
     public MusicResourceInfo getMusicResourceInfo(MusicDetail musicDetail, Quality quality) {

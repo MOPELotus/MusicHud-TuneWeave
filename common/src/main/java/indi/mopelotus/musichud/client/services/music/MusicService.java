@@ -630,8 +630,8 @@ public class MusicService implements IClientMusicService {
         } catch (RuntimeException ignored) {
             canonical.setLyricInfo(LyricInfo.NONE);
         }
-        MusicResourceInfo resource = tuneWeave.getMusicResourceInfo(
-                canonical, clientConfig.getPrimaryChosenQuality());
+        MusicResourceInfo resource = tuneWeave.getPreferredMusicResource(
+                canonical, clientConfig.getQualityPriority());
         if (resource == null || resource == MusicResourceInfo.NONE || resource.getUrl().isBlank()) {
             throw new IllegalStateException("TuneWeave returned no playable resource");
         }

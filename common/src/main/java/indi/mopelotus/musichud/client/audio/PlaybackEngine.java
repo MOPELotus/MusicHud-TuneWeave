@@ -46,7 +46,8 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
     }
     private static final int BUFFER_COUNT = 8;
     private static final int BUFFER_SIZE = 65536;
-    private static final int AUDIO_BUFFER_CAPACITY = 60;
+    // Bounded per playback lane, independent of the compressed media cache.
+    private static final int AUDIO_BUFFER_CAPACITY = 16 * 1024 * 1024 / BUFFER_SIZE;
     private static final long PLAY_LOOP_SLEEP_MS = 40;// 主循环轮询间隔
     private static final Logger LOGGER = MusicHud.getLogger(PlaybackEngine.class);
     private final ClientConfig clientConfig;
@@ -63,10 +64,18 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
     private volatile CompletableFuture<?> downloadFuture;
     private MusicDetail currentMusicDetail;
     private volatile AudioDecoder currentDecoder;
+    private volatile AudioPlaybackInfo audioInfo;
+
+    AudioPlaybackInfo audioInfo() { return audioInfo; }
     private final PlaybackDecoderSlot decoderSlot = new PlaybackDecoderSlot();
     private final PlaybackStartGate startGate = new PlaybackStartGate();
     private final PcmPlaybackBuffer pcm = new PcmPlaybackBuffer(AUDIO_BUFFER_CAPACITY);
-    private PcmPlaybackController playbackController;
+    private volatile PcmPlaybackController playbackController;
+
+    float energy(PlaybackEnergy.Band band) {
+        var controller = playbackController;
+        return controller != null && status.get() == Status.PLAYING ? controller.energy(band) : 0f;
+    }
     private long playedBytes;
     private float lastGain = Float.NaN;
     private volatile ZonedDateTime serverStartTime;
@@ -323,6 +332,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     if (downloadThreadFuture != null) downloadThreadFuture.cancel(true);
                     decoderSlot.advance(generation);
                     currentDecoder = null;
+                    audioInfo = null;
                 }
                 playing.complete(null);
             }
@@ -392,6 +402,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                             TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - decoderStartedAt),
                             decoder.getSampleRate(), decoder.getFrameSize());
                     currentDecoder = decoder;
+                    audioInfo = AudioPlaybackInfo.capture(currentMusicDetail, musicResourceInfo, decoder);
                     playedBytes = 0;
                     decoderToken = pcm.reset(generation);
                     downloadInitializedFuture.complete(null);
@@ -403,6 +414,8 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     syncPlaying(currentDownloadFuture, decoder, generation, progress, decoderToken);
                 }
 
+                // Finish any initial seek before handing the current response to the disk producer.
+                decoder.startReadAhead(MusicHud.EXECUTOR);
                 int initialBuffers = 0;
                 while (!currentDownloadFuture.isDone() && currentDownloadFuture == downloadFuture && initialBuffers < BUFFER_COUNT * 2) {
                     progress.beforeRead(pcm.empty(decoderToken));
@@ -601,6 +614,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         if (playThreadFuture != null) { playThreadFuture.cancel(true); playThreadFuture = null; }
         decoderSlot.advance(playbackGeneration.get());
         currentDecoder = null;
+        audioInfo = null;
         if (playbackController != null) { playbackController.close(); playbackController = null; }
         playedBytes = 0;
         serverStartTime = null;
