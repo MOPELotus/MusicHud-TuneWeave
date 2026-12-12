@@ -55,6 +55,8 @@ public class PusherWidget extends LinearLayout {
         addView(pusherText, textParams);
         var transition = new LayoutTransition();
         transition.enableTransitionType(LayoutTransition.CHANGING);
+        // Animating a recycled ancestor pulls the next song back to the previous row.
+        transition.setAnimateParentHierarchy(false);
         setLayoutTransition(transition);
         clear();
     }
