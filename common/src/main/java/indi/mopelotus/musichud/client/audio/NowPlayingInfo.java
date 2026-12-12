@@ -364,21 +364,7 @@ public class NowPlayingInfo {
     }
 
     public Duration getPlayedDuration() {
-        PlaybackSnapshot state = snapshot();
-        Duration musicDuration = state.duration();
-        ZonedDateTime musicStartTime = state.startedAt();
-        if (musicStartTime == null) {
-            return Duration.ZERO;
-        }
-        Duration startedPlayingDuration = Duration.between(musicStartTime, ZonedDateTime.now());
-        if (startedPlayingDuration.isNegative()) {
-            return Duration.ZERO;
-        }
-        if (musicDuration != null && startedPlayingDuration.compareTo(musicDuration) > 0) {
-            return musicDuration;
-        } else {
-            return startedPlayingDuration;
-        }
+        return snapshot().playedAt(ZonedDateTime.now());
     }
 
     public boolean isCompleted() {
@@ -429,6 +415,16 @@ public class NowPlayingInfo {
                                    ZonedDateTime startedAt) {
         public PlaybackSnapshot {
             lyrics = lyrics == null ? List.of() : List.copyOf(lyrics);
+        }
+
+        /** Use this snapshot's own timeline even if another track has since been published. */
+        public Duration playedAt(ZonedDateTime now) {
+            if (startedAt == null) return Duration.ZERO;
+            Duration elapsed = Duration.between(startedAt, now);
+            if (elapsed.isNegative()) return Duration.ZERO;
+            if (duration == null) return elapsed;
+            if (duration.isNegative()) return Duration.ZERO;
+            return elapsed.compareTo(duration) > 0 ? duration : elapsed;
         }
     }
 }
