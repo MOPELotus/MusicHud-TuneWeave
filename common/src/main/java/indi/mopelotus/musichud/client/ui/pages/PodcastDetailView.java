@@ -1,36 +1,35 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
-
-import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
-import indi.mopelotus.musichud.client.ui.ClientViewTasks;
-
 import icyllis.modernui.core.Context;
-import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
+import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
-import icyllis.modernui.view.ViewGroup;
-import icyllis.modernui.mc.ui.ClampingScrollView;
-import indi.mopelotus.musichud.client.ui.components.MusicListItem;
-import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
-import indi.mopelotus.musichud.beans.music.*;
-import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
-import java.util.*;
+
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePodcast;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePodcastEpisode;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.Modal;
-import indi.mopelotus.musichud.client.ui.components.RouterContainer;
-import indi.mopelotus.musichud.client.ui.components.UrlImageView;
+import indi.mopelotus.musichud.client.ui.components.MusicListItem;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
+import indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout;
+import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
+
 import net.minecraft.client.resources.language.I18n;
 
+import java.util.*;
 import java.util.List;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -41,10 +40,9 @@ public final class PodcastDetailView extends LinearLayout {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final TuneWeavePodcast source;
+    private final PodcastMediaHeader header;
     private final TextView status;
-    private final TextView description;
     private final VirtualizedListLayout<TuneWeavePodcastEpisode, EpisodeRow> episodes;
-    private final ClampingScrollView scroll;
     private final Map<String, Long> rowIds = new HashMap<>();
     private long nextRowId = 1;
     private final Button subscriptionButton;
@@ -56,57 +54,15 @@ public final class PodcastDetailView extends LinearLayout {
         this.source = source;
         this.podcast = source;
         setOrientation(VERTICAL);
-        setPadding(dp(16), dp(24), dp(16), dp(24));
+        subscriptionButton = PodcastMediaHeader.action(context,
+                source.subscribed() ? ".button.unsubscribe" : ".button.subscribe", v -> toggleSubscription());
+        header = new PodcastMediaHeader(context, ".text.programs.podcasts", false, subscriptionButton, this::refresh);
+        header.bind(source.name(), source.coverUrl(), metaText(source), source.description());
+        addView(header, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        status = PodcastMediaHeader.status(context);
+        header.content.addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        LinearLayout toolbar = new LinearLayout(context);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.addView(action(".button.back", v -> RouterContainer.getInstance().popNavigate()),
-                new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        TextView title = new TextView(context);
-        title.setText(source.name());
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setMaxLines(2);
-        toolbar.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
-        subscriptionButton = action(source.subscribed() ? ".button.unsubscribe" : ".button.subscribe",
-                v -> toggleSubscription());
-        toolbar.addView(subscriptionButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        toolbar.addView(action(".button.refresh", v -> refresh()), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-        LinearLayout summary = new LinearLayout(context);
-        summary.setGravity(Gravity.CENTER_VERTICAL);
-        UrlImageView cover = new UrlImageView(context);
-        cover.setCornerRadius(dp(8));
-        cover.loadUrl(source.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : source.coverUrl());
-        summary.addView(cover, new LayoutParams(dp(128), dp(128)));
-        LinearLayout info = new LinearLayout(context);
-        info.setOrientation(VERTICAL);
-        TextView meta = new TextView(context);
-        meta.setTextSize(Theme.TEXT_SIZE_SMALL);
-        meta.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        meta.setText(metaText(source));
-        info.addView(meta, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        description = new TextView(context);
-        description.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        description.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        description.setMaxLines(5);
-        description.setText(source.description());
-        info.addView(description, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        LayoutParams infoParams = new LayoutParams(0, WRAP_CONTENT, 1);
-        infoParams.setMargins(dp(14), 0, 0, 0);
-        summary.addView(info, infoParams);
-        LayoutParams summaryParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        summaryParams.setMargins(0, dp(14), 0, dp(8));
-        addView(summary, summaryParams);
-
-        status = new TextView(context);
-        status.setTextSize(Theme.TEXT_SIZE_SMALL);
-        status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-        scroll = new ClampingScrollView(context);
-        episodes = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
+        episodes = new ViewportListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
             public long idOf(TuneWeavePodcastEpisode value) { return rowIds.computeIfAbsent(value.reference(), ignored -> nextRowId++); }
             public EpisodeRow createItem(ViewGroup parent) { return new EpisodeRow(); }
             public void clearItem(EpisodeRow row) { row.episode = null; row.binding = null; row.clearData(); }
@@ -116,14 +72,11 @@ public final class PodcastDetailView extends LinearLayout {
                 row.binding = tasks.capture();
                 row.bindData(preview(value, idOf(value)));
                 row.publication.setText((value.serialNumber() > 0 ? value.serialNumber() + " · " : "") + value.publishedAt());
-                row.setTooltipText(value.description());
+                Tooltip.attach(row, value.description());
             }
         });
         episodes.setDefaultItemHeight(dp(64));
-        scroll.addView(episodes, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> episodes.updateWindow(y, v.getHeight()));
-        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> episodes.updateWindow(v.getScrollY(), b - t));
-        addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        header.content.addView(episodes, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
             @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
@@ -147,11 +100,9 @@ public final class PodcastDetailView extends LinearLayout {
         episodeList = List.copyOf(loadedEpisodes);
         subscriptionButton.setText(I18n.get(MusicHud.MOD_ID
                 + (loaded.subscribed() ? ".button.unsubscribe" : ".button.subscribe")));
-        description.setText(loaded.description());
-        status.setText(metaText(loaded));
-        if (episodeList.isEmpty()) status.setText(I18n.get(MusicHud.MOD_ID + ".text.programs.emptyEpisodes"));
+        header.bind(loaded.name(), loaded.coverUrl(), metaText(loaded), loaded.description());
+        showStatus(episodeList.isEmpty() ? I18n.get(MusicHud.MOD_ID + ".text.programs.emptyEpisodes") : "");
         episodes.updateItems(episodeList);
-        episodes.updateWindow(scroll.getScrollY(), scroll.getHeight());
     }
 
     private MusicDetail preview(TuneWeavePodcastEpisode episode, long id) {
@@ -175,8 +126,8 @@ public final class PodcastDetailView extends LinearLayout {
                     .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4)))
                     .build().applyBackgroundTo(this);
             setOnClickListener(v -> { if (current()) play(episode); });
-            Button details = action(".button.details", ignored -> {});
-            details.setOnClickListener(v -> { if (current()) loadEpisodeDetails(episode); });
+            Button details = PodcastMediaHeader.action(getContext(), ".button.details",
+                    v -> { if (current()) loadEpisodeDetails(episode); });
             getButtonsLayout().addView(details, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(40)));
             publication = new TextView(getContext());
             publication.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -189,6 +140,7 @@ public final class PodcastDetailView extends LinearLayout {
 
     private record EpisodeContent(TuneWeavePodcastEpisode episode, indi.mopelotus.musichud.beans.music.LyricInfo lyrics) {}
     private void loadEpisodeDetails(TuneWeavePodcastEpisode episode) {
+        showStatus(I18n.get(MusicHud.MOD_ID + ".text.programs.loadingEpisode"));
         var parent = podcast;
         tasks.<EpisodeContent>read(() -> {
             var detail = tuneWeave.loadPodcastEpisodeDetail(episode.reference());
@@ -205,7 +157,6 @@ public final class PodcastDetailView extends LinearLayout {
         body.setText(episode.description().isBlank() ? I18n.get(MusicHud.MOD_ID + ".text.programs.noDescription") : episode.description());
         body.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         body.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        body.setMaxLines(12);
         content.addView(body, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (lyrics != null) {
             String advanced = lyrics.getWordByWordLyric().getLyric();
@@ -220,8 +171,15 @@ public final class PodcastDetailView extends LinearLayout {
             }
         }
         var binding = tasks.capture();
+        ScrollView details = new ScrollView(getContext()) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int limit = Math.max(dp(80), PodcastDetailView.this.getHeight() / 2);
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+        details.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         new Modal(getContext(),
-                title(episode.name()), content,
+                title(episode.name()), details,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.close"), (b, modal) -> modal.dismiss()),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.play"), (b, modal) -> {
                     if (tasks.isCurrent(binding)) play(episode);
@@ -250,21 +208,6 @@ public final class PodcastDetailView extends LinearLayout {
         return title;
     }
 
-    private Button action(String key, View.OnClickListener listener) {
-        Button button = new Button(getContext());
-        button.setText(I18n.get(MusicHud.MOD_ID + key));
-        button.setTextSize(Theme.TEXT_SIZE_SMALL);
-        button.setTextColor(Theme.PRIMARY_COLOR);
-        InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(1))
-                .build().applyBackgroundTo(button);
-        var binding = tasks.capture();
-        button.setOnClickListener(view -> {
-            if (key.endsWith(".back") || key.endsWith(".refresh")
-                    || (binding == null ? tasks.isCurrent() : tasks.isCurrent(binding))) listener.onClick(view);
-        });
-        return button;
-    }
-
     private static String metaText(TuneWeavePodcast value) {
         List<String> parts = new java.util.ArrayList<>();
         if (!value.creatorName().isBlank()) parts.add(value.creatorName());
@@ -274,12 +217,7 @@ public final class PodcastDetailView extends LinearLayout {
         return String.join("  ·  ", parts);
     }
 
-    private void showStatus(String value) { status.setText(value == null ? "" : value); }
-
-    private static String formatDuration(int millis) {
-        int seconds = Math.max(0, millis / 1000);
-        return String.format("%d:%02d", seconds / 60, seconds % 60);
-    }
+    private void showStatus(String value) { PodcastMediaHeader.status(status, value); }
 
     private static String message(RuntimeException error) {
         return error.getMessage() == null || error.getMessage().isBlank()

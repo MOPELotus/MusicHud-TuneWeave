@@ -13,7 +13,7 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 
-public class ArtistCard extends LinearLayout {//TODO
+public class ArtistCard extends LinearLayout {
     public static final int imageSize = 100;
     private UrlImageView albumImage;
     private TextView artistName;
@@ -27,7 +27,7 @@ public class ArtistCard extends LinearLayout {//TODO
 
     private void initView(Context context) {
         setOrientation(VERTICAL);
-        setGravity(Gravity.CENTER_VERTICAL);
+        setGravity(Gravity.CENTER_HORIZONTAL);
         LayoutParams layoutParams = new LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
         setLayoutParams(layoutParams);
 
@@ -42,7 +42,9 @@ public class ArtistCard extends LinearLayout {//TODO
 
         artistName = new TextView(context);
         artistName.setSingleLine(false);
-        artistName.setMaxLines(4);
+        artistName.setMaxLines(2);
+        artistName.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
+        artistName.setPadding(0, dp(6), 0, dp(2));
         artistName.setMaxWidth(dp(100));
         artistName.setTextSize(Theme.TEXT_SIZE_LARGE);
         artistName.setTextColor(Theme.NORMAL_TEXT_COLOR);
@@ -51,7 +53,7 @@ public class ArtistCard extends LinearLayout {//TODO
 
         productionsCounts = new TextView(context);
         productionsCounts.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        productionsCounts.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        productionsCounts.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         productionsCounts.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         texts.addView(productionsCounts);
 

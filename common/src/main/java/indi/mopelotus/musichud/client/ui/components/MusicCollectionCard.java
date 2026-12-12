@@ -53,7 +53,17 @@ public class MusicCollectionCard extends LinearLayout {
     private TextView playedCountView;
     private TextView albumTypeView;
 
+    private final LinearLayout content;
+    private final int albumSize;
+    private final boolean isPrivatePlaylistToUser;
+    private int backgroundPadding = dp(6);
+    private int imageCornerRadius = dp(8);
+
     public MusicCollectionCard(Context context, MusicCollection musicCollection) {
+        this(context, musicCollection, musicCollection.getPusherInfo(), 0);
+    }
+
+    public MusicCollectionCard(Context context, MusicCollection musicCollection, PusherInfo pusherInfo, int albumSize) {
         super(context);
         this.musicCollection = musicCollection;
 
@@ -63,8 +73,8 @@ public class MusicCollectionCard extends LinearLayout {
         setLayoutParams(params);
 
         imageView = new UrlImageView(context);
-        int dp160 = dp(160);
-        LayoutParams imageParams = new LinearLayout.LayoutParams(dp160, dp160, 1);
+        this.albumSize = albumSize > 0 ? albumSize : dp(160);
+        LayoutParams imageParams = new LinearLayout.LayoutParams(this.albumSize, this.albumSize);
         imageParams.setMargins(0, 0, 0, dp(4));
         imageView.setAspectRatio(1);
         addView(imageView, imageParams);
@@ -88,18 +98,20 @@ public class MusicCollectionCard extends LinearLayout {
                 unregisterUpdateNotifier();
             }
         });
-        imageView.loadUrl(musicCollection.getImageThumbnailUrl(dp160));
+        content = new LinearLayout(context);
+        content.setOrientation(VERTICAL);
+        addView(content);
         imageView.setCornerRadius(dp(8));
 
         FlexWrapLayout row1 = new FlexWrapLayout(context);
         row1.setLineGravity(Gravity.TOP);
-        addView(row1, new LayoutParams(dp160, WRAP_CONTENT));
+        content.addView(row1, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         LinearLayout row2 = new LinearLayout(context);
         row2.setOrientation(HORIZONTAL);
         row2.setBaselineAligned(false);
         row2.setGravity(Gravity.TOP);
-        addView(row2, new LayoutParams(dp160, WRAP_CONTENT));
+        content.addView(row2, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(HORIZONTAL);
@@ -176,19 +188,16 @@ public class MusicCollectionCard extends LinearLayout {
         nameView.setTextColor(Theme.NORMAL_TEXT_COLOR);
         nameView.setSingleLine(false);
         nameView.setMaxLines(4);
-        nameView.setMaxWidth(dp(120));
-        boolean isPrivatePlaylistToUser =
+        isPrivatePlaylistToUser =
                 musicCollection instanceof Playlist playlist && playlist.getPrivacy() == Privacy.PRIVATE
                         && !playlist.getCreator().equals(ProfileConfigData.getInstance().getProfile());
         LayoutParams params1 = new LayoutParams(0, WRAP_CONTENT, 1);
         params1.setMargins(dp(2), 0, dp(2), 0);
         row2.addView(nameView, params1);
 
-        PusherInfo pusherInfo = musicCollection.getPusherInfo();
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (pusherInfo == null || pusherInfo.equals(PusherInfo.EMPTY)
                 || (localPlayer != null && pusherInfo.getPlayerUUID().equals(localPlayer.getUUID()))) {
-            nameView.setMinLines(2);
             buttons.addView(new IdlePlaySourceWidget(context, musicCollection, dp(22)),
                     new LayoutParams(WRAP_CONTENT, dp(22)));
 
@@ -206,7 +215,7 @@ public class MusicCollectionCard extends LinearLayout {
 
             LayoutParams pusherParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             pusherParams.setMargins(dp(4), dp(4), 0, dp(4));
-            addView(pusherRow, pusherParams);
+            content.addView(pusherRow, pusherParams);
         }
 
         if (!isPrivatePlaylistToUser) {
@@ -221,18 +230,60 @@ public class MusicCollectionCard extends LinearLayout {
                 }
             });
 
-            InsetBackgroundFactory background = InsetBackgroundFactory.builder().inset(dp(1))
-                    .cornerRadius(dp(12))
-                    .padding(new InsetBackgroundFactory.Padding(dp(6), dp(6), dp(6), dp(6)))
-                    .build();
-            background.applyBackgroundTo(this);
-        } else {
-            ShapeDrawable background = new ShapeDrawable();
-            background.setPadding(dp(6), dp(6), dp(6), dp(6));
-            setBackground(background);
         }
-
+        applyCorner();
+        applyContentMetrics();
         refreshCollectionInfo();
+    }
+
+    public void setBackgroundPadding(int padding) {
+        backgroundPadding = Math.max(0, padding);
+        applyCorner();
+    }
+
+    public void setImageCornerRadius(int radius) {
+        imageCornerRadius = Math.max(0, radius);
+        applyCorner();
+    }
+
+    private void applyCorner() {
+        imageView.setCornerRadius(imageCornerRadius);
+        int gap = backgroundPadding;
+        if (isPrivatePlaylistToUser) {
+            ShapeDrawable background = new ShapeDrawable();
+            background.setPadding(gap, gap, gap, gap);
+            setBackground(background);
+        } else {
+            InsetBackgroundFactory.builder().inset(dp(1))
+                    .cornerRadius(Math.max(0, imageCornerRadius + gap - dp(1)))
+                    .padding(new InsetBackgroundFactory.Padding(gap, gap, gap, gap))
+                    .build().applyBackgroundTo(this);
+        }
+    }
+
+    @Override
+    public void setOrientation(int orientation) {
+        super.setOrientation(orientation);
+        if (content != null) applyContentMetrics();
+    }
+
+    private void applyContentMetrics() {
+        boolean horizontal = getOrientation() == HORIZONTAL;
+        var imageParams = new LayoutParams(albumSize, albumSize);
+        imageParams.setMargins(0, 0, horizontal ? dp(8) : 0, horizontal ? 0 : dp(4));
+        imageParams.gravity = Gravity.CENTER_VERTICAL;
+        imageView.setLayoutParams(imageParams);
+        content.setMinimumHeight(horizontal ? albumSize : dp(54));
+        content.setLayoutParams(new LayoutParams(horizontal ? 0 : albumSize, WRAP_CONTENT, horizontal ? 1 : 0));
+        nameView.setMaxWidth(horizontal ? Integer.MAX_VALUE : albumSize);
+        nameView.setMinLines(horizontal ? 1 : 2);
+        nameView.setMaxLines(horizontal ? 2 : 4);
+        nameView.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
+        if (horizontal != (content.getChildAt(0) == nameView.getParent())) {
+            View first = content.getChildAt(0);
+            content.removeViewAt(0);
+            content.addView(first, 1);
+        }
     }
 
     private static String playlistIcon(Playlist playlist) {
@@ -262,7 +313,7 @@ public class MusicCollectionCard extends LinearLayout {
     private void refreshCollectionInfo() {
         MusicCollection collection = musicCollection;
         if (collection == null) return;
-        imageView.loadUrl(collection.getImageThumbnailUrl(dp(160)));
+        imageView.loadUrl(collection.getImageThumbnailUrl(albumSize));
         if (collection instanceof Playlist playlist) {
             musicTrackCountView.setText(buildCountText(String.valueOf(playlist.getMusicTrackCount()), playlistIcon(playlist)));
             if (playedCountView != null) {

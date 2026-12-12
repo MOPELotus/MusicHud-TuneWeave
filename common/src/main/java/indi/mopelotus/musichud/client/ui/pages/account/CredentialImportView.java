@@ -31,11 +31,15 @@ final class CredentialImportView extends LinearLayout implements ILoginView {
         description.setTextColor(Theme.SECONDARY_TEXT_COLOR); description.setMaxWidth(dp(360)); addView(description);
         platforms = new PlatformSelector(context, TuneWeavePlatform.SODA, TuneWeavePlatform.MIGU);
         platforms.setSelectedPlatform(service.defaultPlatform()); addView(platforms);
-        input = new EditText(context); input.setSingleLine();
+        input = new EditText(context, null, icyllis.modernui.R.attr.editTextOutlinedStyle); input.setSingleLine();
         input.setTransformationMethod(PasswordTransformationMethod.getInstance());
-        input.setHint("Cookie"); addView(input, new LayoutParams(dp(320), LayoutParams.WRAP_CONTENT));
+        input.setHint("Cookie"); addView(input, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         submit = new Button(context); submit.setText(I18n.get(MusicHud.MOD_ID + ".button.login"));
-        submit.setOnClickListener(v -> importCookie()); addView(submit);
+        AccountChrome.styleButton(submit, true);
+        submit.setOnClickListener(v -> importCookie());
+        var submitParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        submitParams.topMargin = dp(12);
+        addView(submit, submitParams);
         message = new TextView(context); message.setTextColor(Theme.ERROR_TEXT_COLOR); addView(message);
         platforms.setOnPlatformSelectedListener(platform -> reset());
     }

@@ -1,5 +1,9 @@
 #version 150
 
+uniform sampler2D Sampler0; // world snapshot
+uniform sampler2D Sampler1; // outgoing cover
+uniform sampler2D Sampler2; // incoming cover
+
 // u_Style: (halfWidth, halfHeight, cornerRadius)
 layout(std140) uniform MHBasePosition {
     mat4 u_Translation;
@@ -10,6 +14,8 @@ layout(std140) uniform MHNowPlayingThemeColor {
     vec4 u_Secondary;
     vec4 u_Bright;
     vec4 u_Dark;
+    vec4 u_Backdrop; // scene radius, fluid opacity, black overlay, scene available
+    vec4 u_Artwork;  // real cover available, theme strength, audio scale, reserved
 };
 // u_Dynamic1: (timestamp, playedProgress, switchProgress)
 layout(std140) uniform MHDynamicStatus {
@@ -62,33 +68,57 @@ float fbm(vec2 uv) {
     return value * 0.5 + 0.5;
 }
 
-const float SPLIT_C0 = 0.2;
-const float SPLIT_C1 = 0.36;
-const float SPLIT_C2 = 0.64;
-const float SPLIT_C3 = 0.8;
-
-vec4 mix4Colors(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float t) {
-    t = clamp(t, SPLIT_C0, SPLIT_C3);
-    float s0 = SPLIT_C0; float s1 = SPLIT_C1; float s2 = SPLIT_C2; float s3 = SPLIT_C3;
-    s1 = clamp(s1, s0, s3); s2 = clamp(s2, s1, s3);
-    if (t <= s1) {
-        float f = (t - s0) / (s1 - s0); f = f * f * (3.0 - 2.0 * f); return mix(c0, c1, f);
-    } else if (t <= s2) {
-        float f = (t - s1) / (s2 - s1); f = f * f * (3.0 - 2.0 * f); return mix(c1, c2, f);
-    } else {
-        float f = (t - s2) / (s3 - s2); f = f * f * (3.0 - 2.0 * f); return mix(c2, c3, f);
-    }
-}
-
-vec4 mix4ColorsDirectional(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float t, float direction) {
-    if (direction < 0.0) { t = 1.0 - t; vec4 tmp = c0; c0 = c3; c3 = tmp; tmp = c1; c1 = c2; c2 = tmp; }
-    return mix4Colors(c0, c1, c2, c3, t);
-}
-
 float aastep(float x) {
     vec2 grad = vec2(dFdx(x), dFdy(x));
     float afwidth = 0.7 * length(grad);
     return smoothstep(-afwidth, afwidth, x);
+}
+
+// Golden-angle disk samples keep the work bounded even at the largest configured radius.
+vec3 blurredScene() {
+    vec2 dimensions = vec2(textureSize(Sampler0, 0));
+    vec2 uv = gl_FragCoord.xy / dimensions;
+    vec2 edge = 0.5 / dimensions;
+    float radius = u_Backdrop.x;
+    vec3 color = texture(Sampler0, uv).rgb;
+    if (radius <= 0.0) return color;
+    vec2 dir = vec2(1.0, 0.0);
+    const mat2 turn = mat2(-0.737369, 0.675490, -0.675490, -0.737369);
+    float total = 1.0;
+    for (int i = 1; i <= 24; ++i) {
+        float t = float(i) / 24.0;
+        float weight = exp(-3.0 * t);
+        vec2 offset = radius * sqrt(t) * dir / dimensions;
+        color += weight * texture(Sampler0, clamp(uv + offset, edge, 1.0 - edge)).rgb;
+        total += weight;
+        dir = turn * dir;
+    }
+    return color / total;
+}
+
+vec3 coverSample(vec2 uv, float phase) {
+    vec3 current = texture(Sampler1, uv).rgb;
+    if (phase <= 0.0) return current;
+    return mix(current, texture(Sampler2, uv).rgb, phase);
+}
+
+vec3 fluidCover(vec2 uv, float t) {
+    float angle = t * 0.20943951;
+    vec2 drift = vec2(0.25 * sin(t * 0.5), 0.15 * cos(t * 0.5));
+    mat2 rotate = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    vec2 center = rotate * (uv / max(1.0, u_Artwork.z) + drift) + 0.5;
+    float phase = smoothstep(0.0, 1.0, u_Dynamic1.z);
+    vec3 result = vec3(0.0);
+    vec2 dir = vec2(1.0, 0.0);
+    for (int i = 0; i < 16; ++i) {
+        vec2 pos = center + dir * (0.34 * sqrt((float(i) + 0.5) / 16.0));
+        result += coverSample(1.0 - abs(mod(pos, 2.0) - 1.0), phase);
+        dir = mat2(-0.737369, 0.675490, -0.675490, -0.737369) * dir;
+    }
+    result /= 16.0;
+    float luminance = dot(result, vec3(0.2126, 0.7152, 0.0722));
+    return clamp(mix(vec3(luminance), result, 2.0), 0.0, 1.0)
+            * (0.65 * (1.0 - 0.3 * smoothstep(0.0, 0.75, luminance)));
 }
 
 void main() {
@@ -134,22 +164,30 @@ void main() {
     vec3 r2 = u_Secondary.rgb;
     vec3 r3 = u_Bright.rgb;
 
-    float dir = snoise(noiseUv * 0.02 + noiseUv.yx * 0.01 + timestamp * 0.01);
-    float reverse = step(dir, 0.0);
-
-    vec3 c0 = mix(r0, r3, reverse); vec3 c3 = mix(r3, r0, reverse);
-    vec3 c1 = mix(r1, r2, reverse); vec3 c2 = mix(r2, r1, reverse);
-    float rw0 = mix(w0, w3, reverse);
-    float rw1 = mix(w1, w2, reverse);
-    float rw2 = mix(w2, w1, reverse);
-    float rw3 = mix(w3, w0, reverse);
-
-    vec3 rgb = c0 * rw0 + c1 * rw1 + c2 * rw2 + c3 * rw3;
+    vec3 rgb = r0 * w0 + r1 * w1 + r2 * w2 + r3 * w3;
+    bool hasScene = u_Backdrop.w > 0.5;
+    bool hasCover = u_Artwork.x > 0.5;
+    float fluid = hasCover || !hasScene ? u_Backdrop.y : 0.0;
+    if (hasCover && fluid > 0.0) {
+        vec2 uv = f_Position / (2.0 * max(halfWidth, halfHeight));
+        vec3 cover = fluidCover(uv + 0.10 * vec2(wx, wy), timestamp);
+        rgb = mix(rgb, cover, u_Artwork.y);
+    }
+    if (hasScene && fluid < 1.0) {
+        rgb = mix(blurredScene() * (1.0 - u_Backdrop.z), rgb, fluid);
+    }
 
     vec2 halfSize = vec2(halfWidth, halfHeight);
     vec2 d = abs(f_Position) - halfSize + radius;
     float dis = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
     float mask = 1.0 - aastep(dis);
 
+    // Desktop exports have no scene behind the HUD. Composite black as translucent
+    // instead of baking in the game's world or sampling the fallback artwork as scenery.
+    if (!hasScene && fluid < 1.0) {
+        float coverage = mix(u_Backdrop.z, 1.0, fluid);
+        rgb *= fluid / max(coverage, 0.0001);
+        mask *= coverage;
+    }
     fragColor = vec4(rgb, mask * u_Style.a);
 }

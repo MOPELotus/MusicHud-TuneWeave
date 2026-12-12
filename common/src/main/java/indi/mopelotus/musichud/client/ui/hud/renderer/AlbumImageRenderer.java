@@ -11,7 +11,7 @@ import indi.mopelotus.musichud.client.utils.image.ImageTextureData;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import org.jetbrains.annotations.NotNull;
+import indi.mopelotus.musichud.client.utils.ui.Transitionable;
 
 public class AlbumImageRenderer implements HudRenderer {
     private static volatile AlbumImageRenderer instance;
@@ -50,24 +50,27 @@ public class AlbumImageRenderer implements HudRenderer {
         context.submitHudRenderState(hudRenderState);
     }
 
-    private @NotNull TextureSetup getMixedTextureSetup() {
-        var background = currentData.getTransitionableBackground();
-        BackgroundData next = background.getNext();
-        BackgroundData current = background.getCurrent();
-        DynamicTexture currentTexture = current == null || current.image() == null || current.image().current == null ? getIconTexture() : current.image().current.getTexture();
-        DynamicTexture nextTexture = next == null || next.image() == null || next.image().current == null ? getIconTexture() : next.image().current.getTexture();
-        DynamicTexture transitionTexture = background.isTransitioning() ? nextTexture : currentTexture;
-        TextureSetup textureSetup;
-        if (currentTexture != null) {
-            textureSetup = transitionTexture != null ?
-                    TextureSetup.doubleTexture(
-                            currentTexture.getTextureView(),
-                            transitionTexture.getTextureView()
-                    ) : TextureSetup.singleTexture(currentTexture.getTextureView());
-        } else {
-            textureSetup = TextureSetup.noTexture();
-        }
-        return textureSetup;
+    record Artwork(DynamicTexture current, DynamicTexture next, boolean available) {}
+
+    Artwork artwork(Transitionable<BackgroundData> background) {
+        DynamicTexture current = texture(background.getCurrent());
+        DynamicTexture next = background.isTransitioning() ? texture(background.getNext()) : current;
+        boolean available = current != null || next != null;
+        if (current == null) current = getIconTexture();
+        if (next == null) next = getIconTexture();
+        return new Artwork(current, next, available);
+    }
+
+    private static DynamicTexture texture(BackgroundData data) {
+        if (data == null || data.image() == null) return null;
+        ImageTextureData image = data.image().current;
+        return image == null ? null : image.getTexture();
+    }
+
+    private TextureSetup getMixedTextureSetup() {
+        var art = artwork(currentData.getTransitionableBackground());
+        return TextureSetup.doubleTexture(art.current().getTextureView(),
+                art.next().getTextureView());
     }
 
     private DynamicTexture getIconTexture() {

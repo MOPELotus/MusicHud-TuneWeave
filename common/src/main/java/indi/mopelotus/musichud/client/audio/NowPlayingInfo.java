@@ -290,6 +290,9 @@ public class NowPlayingInfo {
             cancelLyricsUpdaterLocked();
             PlaybackSnapshot state = snapshot();
             if (state.startedAt() == null || state.lyrics().isEmpty()) return;
+            // Plain lyrics have no active row, even when the file contains timed credits.
+            if (state.lyrics().stream().noneMatch(line -> line.getType() == LyricLine.Type.NORMAL
+                    || line.getType() == LyricLine.Type.RHYTHM)) return;
             long generation = lyricGeneration;
             MusicHud.EXECUTOR.execute(() -> runLyricsUpdater(state, generation));
         }
