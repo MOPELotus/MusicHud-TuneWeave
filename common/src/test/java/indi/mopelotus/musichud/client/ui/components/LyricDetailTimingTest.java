@@ -66,7 +66,7 @@ class LyricDetailTimingTest {
         }
     }
 
-    @Test void recenterWaveUsesZeroTargetDelayBeforeReturningToFollowMode() throws Exception {
+    @Test void recenterShortensLeadAndReversesWaveOnLargeBackwardsScroll() throws Exception {
         try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, context)) {
             var lines = new ArrayDeque<LyricLine>();
             for (int i = 0; i < 5; i++) lines.add(LyricLine.builder().text("row"+i).type(LyricLine.Type.NORMAL).build());
@@ -78,23 +78,28 @@ class LyricDetailTimingTest {
             var state = type.getDeclaredField("scrollStatus"); state.setAccessible(true);
             @SuppressWarnings({"rawtypes", "unchecked"}) Object recenter = Enum.valueOf((Class)state.getType(), "RECENTER");
             @SuppressWarnings({"rawtypes", "unchecked"}) Object follow = Enum.valueOf((Class)state.getType(), "FOLLOW_LYRICS");
-            Method calc = type.getDeclaredMethod("calcLoggedDelay", int.class, LyricLine.class); calc.setAccessible(true);
-            state.set(e.view, follow); calc.invoke(e.view, 2, null);
+            Method calc = type.getDeclaredMethod("calcDelays", int.class, LyricLine.class, int.class); calc.setAccessible(true);
+            state.set(e.view, follow); calc.invoke(e.view, 2, null, 0);
             float[] ordinary = ((float[])e.field("delayMillis")).clone();
-            state.set(e.view, recenter); calc.invoke(e.view, 2, null);
+            state.set(e.view, recenter); calc.invoke(e.view, 2, null, 0);
             float[] recentered = (float[])e.field("delayMillis");
-            assertEquals(0, recentered[2]);
-            assertTrue(ordinary[2] > 0);
-            assertEquals(ordinary[2]/2, recentered[3], .0001);
+            assertTrue(ordinary[1] < ordinary[2] && ordinary[2] < ordinary[3]);
+            assertTrue(recentered[2] > 0 && recentered[2] < ordinary[2]);
+            var spring = (indi.mopelotus.musichud.client.utils.ui.SpringValue) e.field("scrollSpring");
+            spring.jumpTo(10000);
+            calc.invoke(e.view, 2, null, 0);
+            float[] backwards = (float[]) e.field("delayMillis");
+            assertTrue(backwards[1] > backwards[2] && backwards[2] > backwards[3]);
+            spring.jumpTo(0);
             assertEquals(550, constant(type, "SCROLL_RESPONSE_MILLIS"));
-            assertEquals(.95f, (float)constant(type, "SCROLL_DAMPING"));
+            assertEquals(1f, (float)constant(type, "SCROLL_DAMPING"));
             ((icyllis.modernui.view.View)e.view).setBottom(200);
             ((icyllis.modernui.view.View)e.field("container")).setBottom(1000);
             state.set(e.view, recenter);
             Method scroll = type.getDeclaredMethod("scrollToLyric", row); scroll.setAccessible(true);
             scroll.invoke(e.view, rows.get(2));
             assertEquals(follow, state.get(e.view));
-            assertEquals(0, ((float[])e.field("delayMillis"))[2], "Actual scroll must compute delays before leaving RECENTER");
+            assertEquals(recentered[2], ((float[])e.field("delayMillis"))[2], "Actual scroll must compute delays before leaving RECENTER");
             var highlight = type.getDeclaredField("justHighlightedLyricLine"); highlight.setAccessible(true);
             highlight.set(e.view, lines.stream().skip(2).findFirst().orElseThrow());
             @SuppressWarnings("unchecked") var byLine = (java.util.Map<LyricLine,Object>) e.field("lyricLines");
@@ -107,6 +112,15 @@ class LyricDetailTimingTest {
             assertEquals(0, ((icyllis.modernui.view.View)e.view).getScrollY(), "Style refresh must jump even during an existing recenter");
         }
     }
+    @Test void longNoteBloomStaggersCharactersAndFadesBeforeTheNextPhrase() {
+        assertEquals(0f, LyricHighlightTextView.bloomEnvelope(-1, 2000, 0, 3));
+        assertTrue(LyricHighlightTextView.bloomEnvelope(320, 2000, 0, 3) > 0);
+        assertEquals(0f, LyricHighlightTextView.bloomEnvelope(320, 2000, 2, 3));
+        assertEquals(1f, LyricHighlightTextView.bloomEnvelope(900, 2000, 0, 3));
+        assertTrue(LyricHighlightTextView.bloomEnvelope(1900, 2000, 2, 3) < .1f);
+        assertEquals(0f, LyricHighlightTextView.bloomEnvelope(2000, 2000, 2, 3));
+    }
+
     private Object constant(Class<?> type, String name) throws Exception {
         var field = type.getDeclaredField(name); field.setAccessible(true); return field.get(null);
     }

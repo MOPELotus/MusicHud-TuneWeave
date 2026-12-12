@@ -22,7 +22,11 @@ public class MetaInfoLine {
     }
 
     public String getText() {
-        return metaInfoStrings == null ? "" : metaInfoStrings.stream().map(metaInfoStringWrapper -> metaInfoStringWrapper.string).reduce((s1, s2) -> s1 + " " + s2).orElse(null);
+        return metaInfoStrings == null ? "" : metaInfoStrings.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(item -> item.string)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     public static class MetaInfoStringWrapper {

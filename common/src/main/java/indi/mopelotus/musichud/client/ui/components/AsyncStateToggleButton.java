@@ -42,7 +42,7 @@ abstract class AsyncStateToggleButton extends ToggleIconButton {
         scope = MusicEntityCache.captureGeneration();
         if (reader == null || !LoginService.getInstance().isLogined()) {
             setChecked(false); setEnabled(false);
-            setTooltipText(I18n.get(MusicHud.MOD_ID + ".text.loginRequired"));
+            applyTooltip(I18n.get(MusicHud.MOD_ID + ".text.loginRequired"));
             return;
         }
         Object expected = scope;
@@ -59,7 +59,7 @@ abstract class AsyncStateToggleButton extends ToggleIconButton {
                 (selected, enabled) -> {
                     if (MusicEntityCache.captureGeneration() != expected) { refreshBinding(); return; }
                     setChecked(selected); setEnabled(enabled);
-                    setTooltipText(selected ? getTooltipTextOn() : getTooltipTextOff());
+                    applyTooltip();
                     if (controller.initialized() && subscription == null && isAttachedToWindow()) {
                         long binding = controller.binding();
                         subscription = observe.apply(value -> controller.external(binding, value));
@@ -69,7 +69,7 @@ abstract class AsyncStateToggleButton extends ToggleIconButton {
                     Throwable cause = error;
                     while (cause instanceof java.util.concurrent.CompletionException && cause.getCause() != null) cause = cause.getCause();
                     if (cause instanceof UnsupportedToggle) { hiddenUnsupported = true; setVisibility(GONE); return; }
-                    setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.retry"));
+                    applyTooltip(I18n.get(MusicHud.MOD_ID + ".button.retry"));
                     // A passive state lookup is not a user mutation. Keep its retry
                     // affordance on the button instead of flooding the screen with toasts.
                     if (controller.initialized())

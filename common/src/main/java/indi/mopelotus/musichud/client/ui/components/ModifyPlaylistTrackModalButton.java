@@ -55,7 +55,7 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
         super(context);
         setScaleType(ScaleType.CENTER);
         normalTooltip = I18n.get(MusicHud.MOD_ID + ".button.modifyMusicTrackPlaylist");
-        setTooltipText(normalTooltip);
+        Tooltip.attach(this, normalTooltip);
         Image icon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/list_plus.png");
         if (icon != null) {
             var resources = getContext().getResources();
@@ -74,10 +74,10 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
     private void updateLoginState(boolean loggedIn) {
         if (loggedIn) {
             setEnabled(true);
-            setTooltipText(normalTooltip);
+            Tooltip.attach(this, normalTooltip);
         } else {
             setEnabled(false);
-            setTooltipText(I18n.get(MusicHud.MOD_ID + ".text.loginRequired"));
+            Tooltip.attach(this, I18n.get(MusicHud.MOD_ID + ".text.loginRequired"));
         }
     }
 
@@ -88,6 +88,12 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
             loginStateUnregister.unregister();
             loginStateUnregister = null;
         }
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(icyllis.modernui.view.MotionEvent event) {
+        Tooltip.handleHover(this, event);
+        return super.dispatchHoverEvent(event);
     }
 
     public void bindMusicDetail(MusicDetail musicDetail) {

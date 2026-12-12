@@ -7,6 +7,9 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import indi.mopelotus.musichud.client.ui.hud.metadata.ThemedColors;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderPipelines;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.TextureSetup;
 
@@ -61,20 +64,31 @@ public class BackgroundRenderer implements HudRenderer {
         if (currentData == null) return;
 
         Layout layout = currentData.getLayout();
-        dynamicStatusUniform.setTransitionable(currentData.getTransitionableBackground());
+        var transition = currentData.getTransitionableBackground();
+        dynamicStatusUniform.setTransitionable(transition);
+        var mixed = transition.getMixed();
+        var art = AlbumImageRenderer.getInstance().artwork(transition);
+        var scene = HudSceneCapture.reserve(hudRenderContext.isDesktopOrigin(),
+                !art.available() || ClientConfig.getInstance().getHudBackgroundFluidOpacity() < 1.0);
+        mixed.setCoverAvailable(art.available());
+        mixed.setCaptureAvailable(scene != null);
+        var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        // All declared samplers must be bound on Vulkan, even when their branch is inactive.
+        var textures = new TextureSetup(scene != null ? scene : art.current().getTextureView(),
+                art.current().getTextureView(), art.next().getTextureView(), linear, linear, linear);
 
         HudRenderState hudRenderState = new HudRenderState(
                 HudRenderPipelines.BACKGROUND,
-                TextureSetup.noTexture(),
+                textures,
                 hudRenderContext.currentPose(),
                 layout,
                 layout,
-                currentData.getTransitionableBackground().getMixed(),
+                mixed,
                 dynamicStatusUniform
         );
 
         if (ModernUIMod.isDeveloperMode()) {
-            drawColorDebug(hudRenderContext, currentData.getTransitionableBackground().getMixed().color());
+            drawColorDebug(hudRenderContext, mixed.color());
         }
 
         hudRenderContext.submitHudRenderState(hudRenderState);

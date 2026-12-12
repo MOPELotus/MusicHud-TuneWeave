@@ -14,8 +14,8 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Runs the real card constructor, bind and clear methods with resource-free image/service endpoints. */
-class MusicInfoCardPusherTest {
+/** Runs the real 1.4 media controls and pusher lifecycle with resource-free image/service endpoints. */
+class MediaControlBarPusherTest {
     private static final String ROOT = "indi.mopelotus.musichud.";
     private static final String COMPONENT = ROOT + "client.ui.components.";
     @TempDir Path fixtures;
@@ -33,7 +33,7 @@ class MusicInfoCardPusherTest {
             assertEquals("player", ((TextView) call(card, "getPusherText")).getText().toString());
             bind(card, MusicDetail.NONE); assertHidden(card);
             bind(card, music(new PusherInfo(UUID.randomUUID(), "again")));
-            call(card, "clear"); assertHidden(card);
+            bind(card, null); assertHidden(card);
         }
     }
 
@@ -50,7 +50,7 @@ class MusicInfoCardPusherTest {
             assertNull(old.get());
             assertNotNull(supplier(card).get());
             assertEquals(second, e.loadClass(ROOT + "client.utils.PlayerInfoUtil").getField("last").get(null));
-            call(card, "clear"); assertNull(old.get()); assertHidden(card);
+            bind(card, null); assertNull(old.get()); assertHidden(card);
         }
     }
 
@@ -92,10 +92,18 @@ class MusicInfoCardPusherTest {
         detail.setPusherInfo(info); return detail;
     }
     private Object card(StaggeredLyricLifecycleTest.Environment e) throws Exception {
-        return e.loadClass(COMPONENT + "MusicInfoCard").getConstructor(Context.class, int.class).newInstance(context, 160);
+        return e.productionClass(COMPONENT + "MediaControlBar").getConstructor(Context.class).newInstance(context);
     }
-    private void bind(Object card, MusicDetail detail) throws Exception { card.getClass().getMethod("bind", MusicDetail.class, int.class).invoke(card, detail, 160); }
-    private Object call(Object card, String name) throws Exception { return card.getClass().getMethod(name).invoke(card); }
+    private void bind(Object card, MusicDetail detail) throws Exception { card.getClass().getMethod("bind", MusicDetail.class).invoke(card, detail); }
+    private Object call(Object card, String name) throws Exception {
+        if (card.getClass().getName().equals(COMPONENT + "MediaControlBar")) {
+            var field = card.getClass().getDeclaredField("pusherWidget");
+            field.setAccessible(true);
+            card = field.get(card);
+            if (name.equals("getPusherRow")) return card;
+        }
+        return card.getClass().getMethod(name).invoke(card);
+    }
     private View view(Object card, String getter) throws Exception { return (View) call(card, getter); }
     private Supplier<?> supplier(Object card) throws Exception { return (Supplier<?>) call(call(card, "getPusherHeadView"), "getPlayerSkinSupplier"); }
     private void assertHidden(Object card) throws Exception {
@@ -128,17 +136,19 @@ class MusicInfoCardPusherTest {
                     public java.util.function.Supplier<net.minecraft.resources.Identifier> getPlayerSkinSupplier() { return supplier; }
                 }
                 """);
-        s.put(COMPONENT + "UrlImageView", "public class UrlImageView extends icyllis.modernui.widget.FrameLayout { public UrlImageView(icyllis.modernui.core.Context c) { super(c); } public void loadUrl(String s) {} public void loadUrl(String s,int w,int h) {} public void clear() {} public void setCornerRadius(int r) {} }");
+        s.put(COMPONENT + "volume.VolumeIconButton", "public class VolumeIconButton extends icyllis.modernui.widget.Button { public VolumeIconButton(icyllis.modernui.core.Context c) { super(c); } }");
+        s.put(COMPONENT + "volume.VolumeUiController", "public class VolumeUiController { public static VolumeUiController getInstance() { return new VolumeUiController(); } public void dismiss() {} }");
+        s.put(COMPONENT + "Tooltip", "public class Tooltip { public static Tooltip attach(icyllis.modernui.view.View anchor, CharSequence text) { return null; } }");
+        s.put(ROOT + "client.utils.image.ImageUtils", "public class ImageUtils { public static icyllis.modernui.graphics.Image getImageFromResource(String path) { return null; } }");
         s.put(COMPONENT + "PlaybackSourceLink", "public class PlaybackSourceLink extends icyllis.modernui.widget.Button { public PlaybackSourceLink(icyllis.modernui.core.Context c) { super(c); } public void bind(indi.mopelotus.musichud.beans.music.PlaybackSource s) {} }");
         s.put(COMPONENT + "ToggleTrackLikeStateButton", "public class ToggleTrackLikeStateButton extends icyllis.modernui.widget.Button { public ToggleTrackLikeStateButton(icyllis.modernui.core.Context c) { super(c); } public void bindMusicList(indi.mopelotus.musichud.beans.state.IMusicTrackState.IPlaylistSubState s) {} }");
         s.put(COMPONENT + "ModifyPlaylistTrackModalButton", "public class ModifyPlaylistTrackModalButton extends icyllis.modernui.widget.Button { public ModifyPlaylistTrackModalButton(icyllis.modernui.core.Context c) { super(c); } public void bindMusicDetail(indi.mopelotus.musichud.beans.music.MusicDetail s) {} }");
         s.put(COMPONENT + "VoteSkipButton", "public class VoteSkipButton extends icyllis.modernui.widget.Button { public VoteSkipButton(icyllis.modernui.core.Context c) { super(c); } public void reset() {} }");
-        s.put(ROOT + "client.utils.image.PlatformIconUtils", "public class PlatformIconUtils { public static indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform platform(indi.mopelotus.musichud.beans.music.MusicDetail d) { return null; } public static icyllis.modernui.graphics.Image image(indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform p,int size) { return null; } }");
         s.put(ROOT + "client.utils.ui.InsetBackgroundFactory", """
                 public class InsetBackgroundFactory {
                     public record Padding(int left,int top,int right,int bottom) {}
                     public static InsetBackgroundFactoryBuilder builder() { return new InsetBackgroundFactoryBuilder(); }
-                    public void applyBackgroundTo(icyllis.modernui.view.View view) { view.setStateListAnimator(null); }
+                    public icyllis.modernui.graphics.drawable.ShapeDrawable applyBackgroundTo(icyllis.modernui.view.View view) { view.setStateListAnimator(null); return null; }
                     public static class InsetBackgroundFactoryBuilder {
                         public InsetBackgroundFactoryBuilder backgroundColor(icyllis.modernui.util.ColorStateList c) { return this; }
                         public InsetBackgroundFactoryBuilder padding(Padding p) { return this; }
@@ -148,18 +158,16 @@ class MusicInfoCardPusherTest {
                     }
                 }
                 """);
-        s.put(ROOT + "client.audio.NowPlayingInfo", """
-                public class NowPlayingInfo {
-                    static final NowPlayingInfo INSTANCE=new NowPlayingInfo();
-                    public indi.mopelotus.musichud.beans.music.MusicDetail detail=indi.mopelotus.musichud.beans.music.MusicDetail.NONE;
-                    public static NowPlayingInfo getInstance() { return INSTANCE; }
-                    public indi.mopelotus.musichud.beans.music.MusicDetail getCurrentlyPlayingMusicDetail() { return detail; }
-                    public indi.mopelotus.musichud.client.ui.dto.LyricLine getCurrentLyricLine() { return null; }
-                    public java.util.Set<java.util.function.Consumer<indi.mopelotus.musichud.client.ui.dto.LyricLine>> getLyricLineUpdateListener() { return java.util.Set.of(); }
-                    public record PlaybackSnapshot(indi.mopelotus.musichud.beans.music.MusicDetail musicDetail,java.time.Duration duration,java.time.ZonedDateTime startedAt) {}
-                    public PlaybackSnapshot snapshot() { return new PlaybackSnapshot(detail,java.time.Duration.ZERO,null); }
-                }
-                """);
-        return new StaggeredLyricLifecycleTest.Environment(fixtures, context, s);
+        // The resource identifier was renamed after 1.21.10. Read the real endpoint's
+        // signature without initializing Minecraft, so these environment fixtures follow
+        // production bytecode on both sides of that API change.
+        ClassLoader loader = getClass().getClassLoader();
+        Class<?> playerInfo = Class.forName("net.minecraft.client.multiplayer.PlayerInfo", false, loader);
+        String skinType = Class.forName(ROOT + "client.utils.PlayerInfoUtil", false, loader)
+                .getDeclaredMethod("getPlayerSkin", playerInfo).getReturnType().getSimpleName();
+        Map<String, String> versioned = new LinkedHashMap<>();
+        s.forEach((name, source) -> versioned.put(name.replace("Identifier", skinType),
+                source.replace("Identifier", skinType)));
+        return new StaggeredLyricLifecycleTest.Environment(fixtures, context, versioned);
     }
 }

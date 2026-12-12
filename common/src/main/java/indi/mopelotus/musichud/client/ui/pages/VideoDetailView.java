@@ -1,32 +1,25 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
-
-import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
-import indi.mopelotus.musichud.client.ui.ClientViewTasks;
-
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
-import icyllis.modernui.widget.ImageButton;
-import icyllis.modernui.widget.ImageView;
+import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
+
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideo;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideoCreator;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideoPart;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.ui.components.RouterContainer;
-import indi.mopelotus.musichud.client.ui.components.UrlImageView;
-import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.List;
@@ -40,6 +33,8 @@ public final class VideoDetailView extends LinearLayout {
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final MusicDetail source;
     private final LinearLayout partsLayout;
+    private final Button playAllButton;
+    private final PodcastMediaHeader header;
     private final TextView status;
     private TuneWeaveVideo video;
     private List<TuneWeaveVideoPart> parts = List.of();
@@ -48,53 +43,19 @@ public final class VideoDetailView extends LinearLayout {
         super(context);
         this.source = source;
         setOrientation(VERTICAL);
-        setPadding(dp(16), dp(24), dp(16), dp(24));
+        playAllButton = PodcastMediaHeader.action(context, ".button.playAll", v -> {
+            if (tasks.isCurrent()) playAll();
+        });
+        playAllButton.setEnabled(false);
+        header = new PodcastMediaHeader(context, ".uniPlaylist.item.video", true, playAllButton, this::refresh);
+        header.bind(source.getName(), source.getAlbum().getThumbnailPicUrl(dp(160)), "", "");
+        addView(header, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        status = PodcastMediaHeader.status(context);
+        header.content.addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        LinearLayout toolbar = new LinearLayout(context);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.addView(action(".button.back", v -> {
-            if (RouterContainer.getInstance() != null) RouterContainer.getInstance().popNavigate();
-        }), actionParams());
-        TextView title = new TextView(context);
-        title.setText(source.getName());
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setMaxLines(2);
-        toolbar.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
-        toolbar.addView(action(".button.refresh", v -> refresh()), actionParams());
-        toolbar.addView(action(".button.playAll", v -> playAll()), actionParams());
-        addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-        LinearLayout summary = new LinearLayout(context);
-        summary.setGravity(Gravity.CENTER_VERTICAL);
-        UrlImageView cover = new UrlImageView(context);
-        cover.setCornerRadius(dp(8));
-        cover.loadUrl(source.getAlbum().getThumbnailPicUrl(dp(80)));
-        summary.addView(cover, new LayoutParams(dp(80), dp(80)));
-        ScrollView statusScroll = new ScrollView(context);
-        statusScroll.setFillViewport(true);
-        statusScroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-        status = new TextView(context);
-        status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        status.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        status.setGravity(Gravity.CENTER);
-        status.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-        status.setMinimumHeight(dp(128));
-        status.setPadding(dp(8), dp(8), dp(8), dp(8));
-        statusScroll.addView(status, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        LayoutParams statusParams = new LayoutParams(0, dp(128), 1);
-        statusParams.setMargins(dp(16), 0, dp(16), 0);
-        summary.addView(statusScroll, statusParams);
-        LayoutParams summaryParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        summaryParams.setMargins(0, dp(16), 0, dp(16));
-        addView(summary, summaryParams);
-
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
         partsLayout = new LinearLayout(context);
         partsLayout.setOrientation(VERTICAL);
-        scroll.addView(partsLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        header.content.addView(partsLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
             @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
@@ -103,6 +64,8 @@ public final class VideoDetailView extends LinearLayout {
 
     private record Content(TuneWeaveVideo video, List<TuneWeaveVideoPart> parts) {}
     private void refresh() {
+        playAllButton.setEnabled(false);
+        showStatus(I18n.get(MusicHud.MOD_ID + ".text.video.loading"));
         boolean refresh = !tasks.failed();
         tasks.<Content>load(progress -> {
             var loaded = tuneWeave.loadVideoDetail(source);
@@ -118,23 +81,29 @@ public final class VideoDetailView extends LinearLayout {
         String creators = loadedVideo.creators().stream()
                 .map(TuneWeaveVideoCreator::name)
                 .reduce((left, right) -> left + " / " + right).orElse("");
-        status.setText((creators.isEmpty() ? "" : creators + "\n")
-                + (loadedVideo.description().isBlank() ? "" : loadedVideo.description() + "\n")
-                + I18n.get(MusicHud.MOD_ID + ".text.video.parts").replace("{}", Integer.toString(loadedParts.size())));
+        String count = I18n.get(MusicHud.MOD_ID + ".text.video.parts").replace("{}", Integer.toString(loadedParts.size()));
+        String metadata = creators.isBlank() ? count : creators + "  ·  " + count;
+        String cover = loadedVideo.coverUrl().isBlank() ? source.getAlbum().getThumbnailPicUrl(dp(160)) : loadedVideo.coverUrl();
+        header.bind(loadedVideo.title().isBlank() ? source.getName() : loadedVideo.title(), cover,
+                metadata, loadedVideo.description());
+        playAllButton.setEnabled(!parts.isEmpty());
+        showStatus(parts.isEmpty() ? I18n.get(MusicHud.MOD_ID + ".text.programs.empty") : "");
+        var binding = tasks.capture();
         partsLayout.removeAllViews();
         for (TuneWeaveVideoPart part : loadedParts) {
             LinearLayout row = new LinearLayout(getContext());
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
-            InsetBackgroundFactory.builder().cornerRadius(dp(6)).inset(dp(1))
+            InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(1))
+                    .padding(new InsetBackgroundFactory.Padding(dp(10), dp(6), dp(6), dp(6)))
                     .build().applyBackgroundTo(row);
             TextView number = new TextView(getContext());
-            number.setText(part.page() + ".");
-            number.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+            number.setText(Integer.toString(part.page()));
+            number.setTextColor(Theme.PRIMARY_COLOR);
             row.addView(number, new LayoutParams(dp(40), WRAP_CONTENT));
             TextView partTitle = new TextView(getContext());
             partTitle.setText(part.title());
-            partTitle.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            partTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
+            Tooltip.attach(partTitle, part.title());
             partTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             partTitle.setMaxLines(2);
             row.addView(partTitle, new LayoutParams(0, WRAP_CONTENT, 1));
@@ -142,7 +111,12 @@ public final class VideoDetailView extends LinearLayout {
             duration.setText(formatDuration(part.durationMillis()));
             duration.setTextColor(Theme.SECONDARY_TEXT_COLOR);
             row.addView(duration, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            row.addView(action(".button.play", v -> play(part)), actionParams());
+            View.OnClickListener choose = v -> {
+                if (tasks.isCurrent(binding)) play(part);
+            };
+            row.setOnClickListener(choose);
+            row.addView(PodcastMediaHeader.icon(getContext(), ".button.play", "skip_forward_filled", choose),
+                    new LayoutParams(dp(40), dp(40)));
             LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             params.setMargins(0, 0, 0, dp(6));
             partsLayout.addView(row, params);
@@ -170,39 +144,7 @@ public final class VideoDetailView extends LinearLayout {
         return false;
     }
 
-    private ImageButton action(String key, View.OnClickListener listener) {
-        ImageButton button = new ImageButton(getContext());
-        String label = I18n.get(MusicHud.MOD_ID + key);
-        String icon = key.endsWith(".back") ? "arrow_left.png"
-                : key.endsWith(".refresh") ? "rotate_cw.png" : "skip_forward_filled.png";
-        button.setTooltipText(label);
-        button.setContentDescription(label);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + icon);
-        if (image != null) {
-            button.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(
-                    getContext().getResources(), image, dp(16), dp(16)), dp(5)));
-        }
-        InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(1))
-                .build().applyBackgroundTo(button);
-        var binding = tasks.capture();
-        button.setOnClickListener(view -> {
-            if (key.endsWith(".back") || key.endsWith(".refresh")
-                    || (binding == null ? tasks.isCurrent() : tasks.isCurrent(binding))) listener.onClick(view);
-        });
-        return button;
-    }
-
-    private LayoutParams actionParams() {
-        LayoutParams params = new LayoutParams(dp(32), dp(32));
-        params.setMargins(dp(1), 0, dp(1), 0);
-        return params;
-    }
-
-    private void showStatus(String text) {
-        status.setText(text == null ? "" : text);
-        status.setVisibility(VISIBLE);
-    }
+    private void showStatus(String value) { PodcastMediaHeader.status(status, value); }
 
     private static String formatDuration(int millis) {
         int seconds = Math.max(0, millis / 1000);

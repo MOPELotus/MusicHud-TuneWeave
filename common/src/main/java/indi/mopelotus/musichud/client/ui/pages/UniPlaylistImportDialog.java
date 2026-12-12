@@ -1,19 +1,16 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
 import icyllis.modernui.R;
-import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
-import indi.mopelotus.musichud.client.ui.ClientViewTasks;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
-import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.ArrayAdapter;
 import icyllis.modernui.widget.CheckBox;
 import icyllis.modernui.widget.EditText;
+import icyllis.modernui.widget.HorizontalScrollView;
 import icyllis.modernui.widget.ImageButton;
-import icyllis.modernui.widget.ImageView;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.Spinner;
@@ -24,9 +21,13 @@ import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniImportSource;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniPlaylist;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
+import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -37,7 +38,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static icyllis.modernui.view.View.GONE;
@@ -48,6 +48,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 /** Selects multiple collections across platforms and materializes them into a local Uni Playlist. */
 final class UniPlaylistImportDialog {
     private static final TuneWeaveClientService TUNE_WEAVE = TuneWeaveClientService.getInstance();
+    private static final int MAX_SOURCES = 50;
     private static final String[] SOURCE_TYPES = {"playlist", "favorite_tracks", "season", "favorite_folder"};
 
     private UniPlaylistImportDialog() {
@@ -73,7 +74,9 @@ final class UniPlaylistImportDialog {
         private final LinearLayout form;
         private final EditText name;
         private final EditText description;
-        private final Spinner sourceMode;
+        private final SegmentedBar sourceMode;
+        private final ScrollView choicesScroll;
+        private boolean importing;
         private final PlatformSelector platform;
         private final Spinner type;
         private final LinearLayout inputRow;
@@ -97,13 +100,16 @@ final class UniPlaylistImportDialog {
             description = new EditText(context, null, R.attr.editTextOutlinedStyle);
             if (target == null) addMetadataInputs();
 
-            sourceMode = new Spinner(context);
-            sourceMode.setAdapter(new ArrayAdapter<>(context, new String[]{
-                    text(".text.uniPlaylist.source.account"),
-                    text(".text.uniPlaylist.source.search"),
-                    text(".text.uniPlaylist.source.manual")
-            }));
-            form.addView(sourceMode, fullWidth());
+            sourceMode = new SegmentedBar(context);
+            for (String key : List.of("account", "search", "manual", "selected")) {
+                String label = text(".text.uniPlaylist.tab." + key);
+                sourceMode.addItem(new SegmentedBar.Item(key, label, null, label));
+            }
+            // Long labels at large font scales remain accessible without squeezing the picker.
+            HorizontalScrollView modes = new HorizontalScrollView(context);
+            modes.setHorizontalScrollBarEnabled(false);
+            modes.addView(sourceMode, new HorizontalScrollView.LayoutParams(WRAP_CONTENT, dp(40)));
+            form.addView(modes, fullWidth());
 
             platform = new PlatformSelector(context, TuneWeavePlatform.values());
             platform.setSelectedPlatform(TUNE_WEAVE.defaultPlatform());
@@ -125,18 +131,18 @@ final class UniPlaylistImportDialog {
             input = new EditText(context, null, R.attr.editTextOutlinedStyle);
             input.setSingleLine(true);
             inputRow.addView(input, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-            inputAction = commandButton("search.png", ".button.searchMusic", view -> onInputAction());
+            inputAction = UniLibraryStyle.icon(context, ".button.searchMusic", "search.png", view -> onInputAction());
             LinearLayout.LayoutParams inputActionParams = new LinearLayout.LayoutParams(dp(36), dp(36));
             inputActionParams.setMargins(dp(6), 0, 0, 0);
             inputRow.addView(inputAction, inputActionParams);
             form.addView(inputRow, fullWidth());
 
-            ScrollView choicesScroll = new ScrollView(context);
+            choicesScroll = new ScrollView(context);
             choicesScroll.setFillViewport(true);
             choices = new LinearLayout(context);
             choices.setOrientation(LinearLayout.VERTICAL);
             choicesScroll.addView(choices, fullWidth());
-            LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(220));
+            LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(172));
             choicesParams.setMargins(0, dp(8), 0, 0);
             form.addView(choicesScroll, choicesParams);
 
@@ -157,7 +163,7 @@ final class UniPlaylistImportDialog {
             name.setHint(text(".text.uniPlaylist.nameHint"));
             form.addView(name, fullWidth());
 
-            description.setMinLines(2);
+            description.setMinLines(1);
             description.setMaxLines(4);
             description.setGravity(Gravity.TOP | Gravity.LEFT);
             description.setHint(text(".text.uniPlaylist.descriptionHint"));
@@ -167,7 +173,7 @@ final class UniPlaylistImportDialog {
         }
 
         private void show() {
-            sourceMode.setOnItemSelectedListener((parent, view, position, id) -> updateMode());
+            sourceMode.setOnItemSelectedListener((key, index) -> updateMode());
             platform.setOnPlatformSelectedListener(selected -> updatePlatform());
             form.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                 @Override public void onViewAttachedToWindow(View view) { tasks.attach(); updateMode(); }
@@ -186,10 +192,14 @@ final class UniPlaylistImportDialog {
         }
 
         private void updateMode() {
-            int mode = sourceMode.getSelectedItemPosition();
+            if (importing) return;
+            choicesScroll.scrollTo(0, 0);
+            input.setText("");
+            int mode = sourceMode.getSelectedIndex();
             if (mode != 0) tasks.<Boolean>load(progress -> true, ignored -> inputAction.setEnabled(true), error -> status.setText(message(error)));
             type.setVisibility(mode == 2 ? VISIBLE : GONE);
-            inputRow.setVisibility(mode == 0 ? GONE : VISIBLE);
+            inputRow.setVisibility(mode == 1 || mode == 2 ? VISIBLE : GONE);
+            platform.setVisibility(mode == 3 ? GONE : VISIBLE);
             if (mode == 1) {
                 input.setHint(text(".field.hint.searchMusic"));
                 setInputAction("search.png", ".button.searchMusic");
@@ -199,13 +209,17 @@ final class UniPlaylistImportDialog {
                 input.setHint(text(".text.uniPlaylist.sourceIdHint"));
                 setInputAction("list_plus.png", ".button.add");
                 renderSelectedSources();
+            } else if (mode == 3) {
+                renderSelectedSources();
             } else {
                 loadAccountPlaylists();
             }
         }
 
         private void updatePlatform() {
-            int mode = sourceMode.getSelectedItemPosition();
+            if (importing) return;
+            choicesScroll.scrollTo(0, 0);
+            int mode = sourceMode.getSelectedIndex();
             if (mode != 0) tasks.<Boolean>load(progress -> true, ignored -> inputAction.setEnabled(true), error -> status.setText(message(error)));
             if (mode == 0) loadAccountPlaylists();
             else if (mode == 1) {
@@ -215,8 +229,9 @@ final class UniPlaylistImportDialog {
         }
 
         private void onInputAction() {
-            if (sourceMode.getSelectedItemPosition() == 1) search();
-            else if (sourceMode.getSelectedItemPosition() == 2) addManualSource();
+            if (importing) return;
+            if (sourceMode.getSelectedIndex() == 1) search();
+            else if (sourceMode.getSelectedIndex() == 2) addManualSource();
         }
 
         private void loadAccountPlaylists() {
@@ -242,6 +257,8 @@ final class UniPlaylistImportDialog {
             String query = input.getText().toString().trim();
             if (query.isBlank()) return;
             TuneWeavePlatform selected = platform.getSelectedPlatform();
+            choices.removeAllViews();
+            choicesScroll.scrollTo(0, 0);
             inputAction.setEnabled(false);
             status.setText(text(".text.uniPlaylist.searching"));
             tasks.<List<Playlist>>load(progress -> (List<Playlist>) TUNE_WEAVE.search(query, SearchType.PLAYLIST, 0, selected),
@@ -252,7 +269,7 @@ final class UniPlaylistImportDialog {
         private void renderPlaylists(List<Playlist> playlists, TuneWeavePlatform selectedPlatform) {
             choices.removeAllViews();
             if (playlists.isEmpty()) {
-                status.setText(text(sourceMode.getSelectedItemPosition() == 0
+                status.setText(text(sourceMode.getSelectedIndex() == 0
                         ? ".text.platformPlaylist.empty" : ".text.searchNoMoreResult"));
                 return;
             }
@@ -263,30 +280,51 @@ final class UniPlaylistImportDialog {
                 String label = playlist.getName() + " (" + playlist.getMusicTrackCount() + ")";
                 CheckBox choice = choice(label, selectedSources.containsKey(key));
                 choice.setOnCheckedChangeListener((button, checked) -> {
-                    if (checked) selectedSources.put(key, new SelectedSource(source, label));
-                    else selectedSources.remove(key);
+                    if (checked) {
+                        if (!canSelect(key)) {
+                            choice.setChecked(false);
+                            return;
+                        }
+                        selectedSources.put(key, new SelectedSource(source,
+                                text(".platform." + selectedPlatform.apiName()) + " · " + label));
+                    } else {
+                        selectedSources.remove(key);
+                        status.setText(text(".text.uniPlaylist.selectMultiple"));
+                    }
                     updateSelectedStatus();
                 });
                 choices.addView(choice, fullWidth());
             }
         }
 
-        private void addManualSource() {
+        private boolean canSelect(String key) {
+            if (selectedSources.containsKey(key) || selectedSources.size() < MAX_SOURCES) return true;
+            status.setText(text(".text.uniPlaylist.sourceLimit").replace("{}", Integer.toString(MAX_SOURCES)));
+            return false;
+        }
+
+        private boolean addManualSource() {
             String value = input.getText().toString().trim();
-            if (value.isBlank()) return;
+            if (value.isBlank()) {
+                status.setText(text(".text.uniPlaylist.manualPrompt"));
+                return false;
+            }
             TuneWeavePlatform selectedPlatform = platform.getSelectedPlatform();
             TuneWeaveUniImportSource source = new TuneWeaveUniImportSource(
                     selectedPlatform.apiName(), SOURCE_TYPES[type.getSelectedItemPosition()], value);
+            if (!canSelect(key(source))) return false;
             selectedSources.put(key(source), new SelectedSource(source,
                     text(".platform." + selectedPlatform.apiName()) + " · " + value));
             input.setText("");
             updateSelectedStatus();
             renderSelectedSources();
+            return true;
         }
 
         private void renderSelectedSources() {
             choices.removeAllViews();
-            status.setText(selectedSources.isEmpty() ? text(".text.uniPlaylist.manualPrompt") : "");
+            status.setText(selectedSources.isEmpty() ? text(sourceMode.getSelectedIndex() == 2
+                    ? ".text.uniPlaylist.manualPrompt" : ".text.uniPlaylist.selectMultiple") : "");
             List<Map.Entry<String, SelectedSource>> values = new ArrayList<>(selectedSources.entrySet());
             for (Map.Entry<String, SelectedSource> entry : values) {
                 CheckBox choice = choice(entry.getValue().label(), true);
@@ -307,69 +345,69 @@ final class UniPlaylistImportDialog {
             choice.setTextSize(Theme.TEXT_SIZE_NORMAL);
             choice.setTextColor(Theme.NORMAL_TEXT_COLOR);
             choice.setGravity(Gravity.CENTER_VERTICAL);
-            choice.setMinHeight(dp(36));
+            choice.setMinHeight(dp(40));
+            choice.setMaxLines(2);
+            Tooltip.attach(choice, label);
+            InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(1)).build().applyBackgroundTo(choice);
             choice.setChecked(checked);
             return choice;
         }
 
         private void importSelected(Modal.ActionButton button, Modal dialog) {
-            if (sourceMode.getSelectedItemPosition() == 2
+            if (sourceMode.getSelectedIndex() == 2
                     && !input.getText().toString().trim().isBlank()) {
-                addManualSource();
+                if (!addManualSource()) return;
             }
             if (selectedSources.isEmpty()) {
-                if (sourceMode.getSelectedItemPosition() == 1) search();
+                if (sourceMode.getSelectedIndex() == 1) search();
                 else status.setText(text(".text.uniPlaylist.selectMultiple"));
                 return;
             }
             List<TuneWeaveUniImportSource> sources = selectedSources.values().stream()
-                    .map(SelectedSource::source).limit(50).toList();
+                    .map(SelectedSource::source).toList();
             String requestedName = target == null ? name.getText().toString().trim() : "";
             String requestedDescription = target == null ? description.getText().toString().trim() : "";
             if (!tasks.canMutate()) return;
+            importing = true;
             button.setEnabled(false);
             status.setText(text(".text.uniPlaylist.importing"));
-            tasks.mutate(tasks.capture(), () -> {
+            setEditable(form, false);
+            boolean started = tasks.mutate(tasks.capture(), () -> {
                 if (target == null) TUNE_WEAVE.importUniPlaylistSources(requestedName, requestedDescription, sources);
                 else TUNE_WEAVE.appendUniPlaylistSources(target.reference(), sources);
             }, () -> { dialog.dismiss(); onImported.run(); }, error -> {
-                button.setEnabled(true); status.setText(message(error)); onError.accept(message(error));
+                importing = false;
+                setEditable(form, true);
+                button.setEnabled(true);
+                status.setText(message(error));
+                onError.accept(message(error));
             });
+            if (!started) {
+                importing = false;
+                setEditable(form, true);
+                button.setEnabled(true);
+            }
+        }
+
+        private static void setEditable(View view, boolean enabled) {
+            if (view instanceof icyllis.modernui.view.ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) setEditable(group.getChildAt(i), enabled);
+            }
+            if (view.isClickable() || view instanceof EditText || view instanceof Spinner) view.setEnabled(enabled);
         }
 
         private void updateSelectedStatus() {
             selectedStatus.setText(text(".text.uniPlaylist.selectedCount")
-                    .replace("{}", Integer.toString(selectedSources.size())));
+                    .replace("{}", selectedSources.size() + " / " + MAX_SOURCES));
         }
 
         private void setInputAction(String icon, String labelKey) {
             String label = text(labelKey);
-            inputAction.setTooltipText(label);
+            Tooltip.attach(inputAction, label);
             inputAction.setContentDescription(label);
             Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + icon);
             inputAction.setImageDrawable(image == null ? null : new InsetDrawable(new ScaledImageDrawable(
                     context.getResources(), image, dp(16), dp(16)), dp(5)));
-        }
-
-        private ImageButton commandButton(String icon, String labelKey, View.OnClickListener listener) {
-            ImageButton button = new ImageButton(context);
-            button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            InsetBackgroundFactory.builder()
-                    .cornerRadius(dp(4)).inset(dp(1)).build().applyBackgroundTo(button);
-            button.setOnClickListener(listener);
-            inputActionImage(button, icon, labelKey);
-            return button;
-        }
-
-        private void inputActionImage(ImageButton button, String icon, String labelKey) {
-            String label = text(labelKey);
-            button.setTooltipText(label);
-            button.setContentDescription(label);
-            Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + icon);
-            if (image != null) {
-                button.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(
-                        context.getResources(), image, dp(16), dp(16)), dp(5)));
-            }
         }
 
         private LinearLayout.LayoutParams fullWidth() {

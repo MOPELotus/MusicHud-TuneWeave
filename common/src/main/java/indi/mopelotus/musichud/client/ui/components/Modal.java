@@ -1,35 +1,34 @@
 package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.R;
-import icyllis.modernui.animation.Animator;
-import icyllis.modernui.animation.AnimatorListener;
-import icyllis.modernui.animation.AnimatorSet;
-import icyllis.modernui.animation.ObjectAnimator;
+import icyllis.modernui.animation.*;
 import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Color;
 import icyllis.modernui.graphics.drawable.ColorDrawable;
 import icyllis.modernui.graphics.drawable.ShapeDrawable;
 import icyllis.modernui.mc.UIManager;
-import icyllis.modernui.resources.Resources;
 import icyllis.modernui.resources.TypedValue;
-import icyllis.modernui.util.ColorStateList;
-import icyllis.modernui.util.StateSet;
 import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.modals.ModalOverlay;
+import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
+import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 import lombok.Getter;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.function.BiConsumer;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
+@SuppressWarnings("UnstableApiUsage")
 public class Modal {
     private static final int MAX_WIDTH = 400;
     private static final int CORNER_RADIUS = 12;
@@ -59,7 +58,8 @@ public class Modal {
         popupWindow = new PopupWindow(context) {
             @Override
             public void dismiss() {
-                if (!isDismissing && popupWindow.isShowing() && !finishingAnimation) {
+                if (isDismissing && !finishingAnimation) return;
+                if (popupWindow.isShowing() && !finishingAnimation) {
                     Modal.this.dismiss();
                 } else {
                     super.dismiss();
@@ -67,17 +67,20 @@ public class Modal {
             }
         };
 
-        FrameLayout overlayFrame = new FrameLayout(context);
-
         dimView = new View(context);
         dimView.setBackground(new ColorDrawable(SCREEN_DIM_COLOR));
         dimView.setClickable(true);
         dimView.setOnClickListener(v -> dismiss());
-        overlayFrame.addView(dimView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         card = new LinearLayout(context) {
             {
                 setOrientation(LinearLayout.VERTICAL);
+            }
+
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(dp(MAX_WIDTH), MeasureSpec.getSize(widthSpec));
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
             }
 
             @Override
@@ -86,8 +89,8 @@ public class Modal {
                 return true;
             }
         };
-
-        applyOutlinedCardBackground(context, card);
+        PanelStyle.applyDynamically(card, card.dp(CORNER_RADIUS), null,
+                InsetBackgroundFactory.BackdropBlur.NONE);
 
         int topPadding = card.dp(CONTENT_PADDING);
         int sidePadding = card.dp(CONTENT_PADDING);
@@ -108,20 +111,21 @@ public class Modal {
             card.addView(titleView, titleParams);
         }
 
-        contentView.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        card.addView(contentView);
+        // Give long forms a bounded viewport so the action row remains reachable at high GUI scale.
+        ScrollView body;
+        if (contentView instanceof ScrollView scroll) {
+            body = scroll;
+        } else {
+            body = new ScrollView(context);
+            body.addView(contentView, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        card.addView(body, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f));
 
         View divider = new View(context);
         ShapeDrawable dividerBg = new ShapeDrawable();
         dividerBg.setShape(ShapeDrawable.HLINE);
         dividerBg.setSize(card.dp(DIVIDER_HEIGHT), card.dp(DIVIDER_HEIGHT));
-        TypedValue dividerTv = new TypedValue();
-        var theme = context.getTheme();
-        if (theme.resolveAttribute(R.ns, R.attr.colorOutlineVariant, dividerTv, true)) {
-            dividerBg.setColor(theme.getResources().loadColorStateList(dividerTv, null, theme));
-        } else {
-            dividerBg.setColor(0xFF3E3E42);
-        }
+        dividerBg.setColor(Theme.DIVIDER_COLOR);
         divider.setBackground(dividerBg);
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                 MATCH_PARENT, card.dp(DIVIDER_HEIGHT));
@@ -162,12 +166,18 @@ public class Modal {
             }
             buttonRow.addView(button, btnParams);
 
-            buttonMeta.injectView(button, buttonRow, btnParams);
+            buttonMeta.injectView(button, buttonRow);
         }
 
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
-                card.dp(MAX_WIDTH), WRAP_CONTENT);
+                MATCH_PARENT, WRAP_CONTENT);
+        int margin = card.dp(12);
+        cardParams.setMargins(margin, margin, margin, margin);
         cardParams.gravity = Gravity.CENTER;
+
+        ModalOverlay overlayFrame = new ModalOverlay(context, dimView, card, SCREEN_DIM_COLOR,
+                card.dp(CORNER_RADIUS), card.dp(PanelStyle.BACK_DROP_BLUR_RADIUS));
+        overlayFrame.addView(dimView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         overlayFrame.addView(card, cardParams);
 
         popupWindow.setContentView(overlayFrame);
@@ -178,45 +188,10 @@ public class Modal {
         popupWindow.setTouchModal(true);
     }
 
-    private void applyOutlinedCardBackground(Context context, View layout) {
-        ShapeDrawable bg = new ShapeDrawable();
-        bg.setCornerRadius(layout.dp(CORNER_RADIUS));
-        TypedValue value = new TypedValue();
-        var theme = context.getTheme();
-        if (theme.resolveAttribute(R.ns, R.attr.colorSurface, value, true)) {
-            bg.setColor(theme.getResources().loadColorStateList(value, null, theme));
-        } else {
-            bg.setColor(0xFF2D2D30);
-        }
-
-        bg.setStroke(layout.dp(1), cardStrokeColors(theme));
-        layout.setBackground(bg);
-    }
-
-    static ColorStateList cardStrokeColors(Resources.Theme theme) {
-        long enabled = resolveThemeColor(theme, R.attr.colorOutlineVariant, 1f, Color.pack(0x20FFFFFF));
-        long disabled = resolveThemeColor(theme, R.attr.colorOutline, 0.12f, Color.pack(0x08FFFFFF));
-        return new ColorStateList(new int[][]{
-                StateSet.get(StateSet.VIEW_STATE_ENABLED), StateSet.WILD_CARD
-        }, new long[]{enabled, disabled});
-    }
-
-    private static long resolveThemeColor(Resources.Theme theme, String attribute, float alpha, long fallback) {
-        TypedValue value = new TypedValue();
-        if (theme.resolveAttribute(R.ns, attribute, value, true)) {
-            ColorStateList colors = theme.getResources().loadColorStateList(value, null, theme);
-            if (colors != null) {
-                long color = colors.getDefaultColor();
-                return alpha == 1f ? color : Color.withAlpha(color, Color.alpha(color) * alpha);
-            }
-        }
-        return fallback;
-    }
-
     public void show() {
         //noinspection UnstableApiUsage
         View decorView = UIManager.getInstance().getDecorView();
-        if (decorView == null) {
+        if (decorView == null || popupWindow.isShowing()) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -243,6 +218,7 @@ public class Modal {
         popupWindow.getContentView().requestFocus();
 
         card.post(() -> {
+            if (!popupWindow.isShowing() || isDismissing || !card.isAttachedToWindow()) return;
             card.setPivotX(card.getWidth() / 2f);
             card.setPivotY(card.getHeight() / 2f);
 
@@ -255,6 +231,16 @@ public class Modal {
             currentAnimation.playTogether(dimFadeIn, cardFadeIn, cardScaleXIn, cardScaleYIn);
             currentAnimation.setDuration(SHOW_DURATION);
             currentAnimation.setInterpolator(Easing.EASE_OUT_QUAD);
+            currentAnimation.addListener(new AnimatorListener() {
+                @Override
+                public void onAnimationEnd(@NotNull Animator animation) {
+                    if (isDismissing || !card.isAttachedToWindow()) return;
+                    LayoutTransition layoutTransition = new LayoutTransition();
+                    LayoutTransitionReflow.attach(layoutTransition);
+                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
+                    card.setLayoutTransition(layoutTransition);
+                }
+            });
             currentAnimation.start();
         });
     }
@@ -264,6 +250,7 @@ public class Modal {
             return;
         }
         isDismissing = true;
+        card.setLayoutTransition(null);
 
         dimView.setClickable(false);
 
@@ -272,9 +259,12 @@ public class Modal {
         }
 
         ObjectAnimator dimFadeOut = ObjectAnimator.ofFloat(dimView, View.ALPHA, dimView.getAlpha(), 0f);
-        ObjectAnimator cardFadeOut = ObjectAnimator.ofFloat(card, View.ALPHA, card.getAlpha(), 0f);
-        ObjectAnimator cardScaleXOut = ObjectAnimator.ofFloat(card, View.SCALE_X, card.getScaleX(), 0.95f);
-        ObjectAnimator cardScaleYOut = ObjectAnimator.ofFloat(card, View.SCALE_Y, card.getScaleY(), 0.95f);
+        ObjectAnimator cardFadeOut = ObjectAnimator.ofFloat(card, View.ALPHA,
+                card.getAlpha(), 0f);
+        ObjectAnimator cardScaleXOut = ObjectAnimator.ofFloat(card, View.SCALE_X,
+                card.getScaleX(), 0.95f);
+        ObjectAnimator cardScaleYOut = ObjectAnimator.ofFloat(card, View.SCALE_Y,
+                card.getScaleY(), 0.95f);
 
         AnimatorSet set = new AnimatorSet();
         set.playTogether(dimFadeOut, cardFadeOut, cardScaleXOut, cardScaleYOut);
@@ -284,9 +274,12 @@ public class Modal {
             @Override
             public void onAnimationEnd(@NonNull Animator animation) {
                 finishingAnimation = true;
-                popupWindow.dismiss();
-                finishingAnimation = false;
-                isDismissing = false;
+                try {
+                    popupWindow.dismiss();
+                } finally {
+                    finishingAnimation = false;
+                    isDismissing = false;
+                }
             }
         });
         set.start();
@@ -302,28 +295,21 @@ public class Modal {
 
     public static final class ActionButton {
         @Getter
-        private String text;
-        @Getter
         private final BiConsumer<ActionButton, Modal> onClickListener;
-
+        @Getter
+        private String text;
         @Getter
         private Button button;
         private ViewGroup parent;
-        private ViewGroup.LayoutParams params;
-        private float originalWeight;
 
         public ActionButton(String text, BiConsumer<ActionButton, Modal> onClickListener) {
             this.text = text;
             this.onClickListener = onClickListener;
         }
 
-        void injectView(Button button, ViewGroup parent, ViewGroup.LayoutParams params) {
+        void injectView(Button button, ViewGroup parent) {
             this.button = button;
             this.parent = parent;
-            this.params = params;
-            if (params instanceof LinearLayout.LayoutParams llp) {
-                this.originalWeight = llp.weight;
-            }
         }
 
         public void setText(String text) {

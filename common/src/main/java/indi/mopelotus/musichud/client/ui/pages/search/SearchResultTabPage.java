@@ -10,13 +10,16 @@ import icyllis.modernui.view.OneShotPreDrawListener;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
+
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.api.SearchType;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
+
 import lombok.Getter;
 import lombok.NonNull;
+
 import net.minecraft.client.resources.language.I18n;
-import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -30,6 +33,7 @@ public class SearchResultTabPage extends FrameLayout {
     @Getter
     private final ViewPager pager;
     private final SearchView owner;
+    private int contentTopInset;
     private final java.util.List<SearchType> types;
 
     public SearchResultTabPage(Context context, SearchView owner, java.util.List<SearchType> types) {
@@ -52,29 +56,7 @@ public class SearchResultTabPage extends FrameLayout {
             });
         }
 
-        TabLayout tabLayout = new TabLayout(context);
-        tabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
-            @Override
-            public void onTabSelected(@NotNull TabLayout.Tab tab) {
-                if (SearchView.getInstance() == owner) owner.refreshSearch(false);
-            }
-        });
-        tabLayout.setElevation(dp(3));
-        tabLayout.setTabMode(types.size() == 1 ? TabLayout.MODE_FIXED : TabLayout.MODE_AUTO);
-        tabLayout.setTabGravity(types.size() == 1 ? TabLayout.GRAVITY_FILL : TabLayout.GRAVITY_CENTER);
-        tabLayout.setupWithViewPager(pager);
-        tabLayout.setBackground(null);
-
-        var lp = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        tabLayout.setLayoutParams(lp);
-        addView(tabLayout);
-
-        // 添加 ViewPager 到剩余空间
-        var pagerLp = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
-        pagerLp.gravity = Gravity.TOP;
-        pagerLp.topMargin = dp(48);
-        addView(pager, pagerLp);
+        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
@@ -89,6 +71,50 @@ public class SearchResultTabPage extends FrameLayout {
 
             }
         });
+    }
+
+    void bindBar(SegmentedBar bar, boolean videos) {
+        var labels = new java.util.ArrayList<CharSequence>(types.size());
+        for (int index = 0; index < types.size(); index++) {
+            SearchType type = types.get(index);
+            String icon = switch (type) {
+                case PLAYLIST -> "list_music";
+                case ALBUM -> "disc_album";
+                case ARTIST -> "square_user_round";
+                case RADIO -> "radio";
+                default -> videos ? "layout_grid" : "audio_lines";
+            };
+            CharSequence title = videos && type == SearchType.MUSIC
+                    ? I18n.get(MusicHud.MOD_ID + ".uniPlaylist.item.video")
+                    : pager.getAdapter().getPageTitle(index);
+            labels.add(title);
+            bar.addItem(new SegmentedBar.Item(type.name(), null,
+                    "/assets/" + MusicHud.MOD_ID + "/textures/gui/icons/" + icon + ".png", title));
+        }
+        owner.showSearchHint(labels.get(pager.getCurrentItem()));
+        bar.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
+        pager.addOnPageChangeListener(new ViewPager.OnPageChangeListener() {
+            @Override public void onPageSelected(int position) {
+                bar.setSelectedIndex(position, true);
+                if (isAttachedToWindow() && SearchView.getInstance() == owner) {
+                    owner.showSearchHint(labels.get(position));
+                    owner.refreshSearch(false);
+                }
+            }
+        });
+    }
+
+    void setContentTopInset(int inset) {
+        if (inset == contentTopInset) return;
+        contentTopInset = inset;
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            if (pager.getChildAt(i) instanceof ClampingScrollView scroll) applyInsets(scroll);
+        }
+    }
+
+    private void applyInsets(ClampingScrollView scroll) {
+        scroll.setPadding(dp(8), contentTopInset, dp(8), dp(12));
+        scroll.setClipToPadding(false);
     }
 
     public SearchType currentSearchType() {
@@ -135,6 +161,7 @@ public class SearchResultTabPage extends FrameLayout {
 
             ClampingScrollView sv = new ClampingScrollView(context);
             sv.setTag(position);
+            applyInsets(sv);
 
             ProgressBar loadingMoreProgressBar = new ProgressBar(context);
             loadingMoreProgressBar.setVisibility(GONE);
@@ -169,7 +196,11 @@ public class SearchResultTabPage extends FrameLayout {
                 if (searchMeta.getSearchType() == searchType) {
                     CompletableFuture<SearchView.CompletingType> pendingFuture = searchMeta.pendingFuture;
                     checkFuture(noMoreResultText, loadingMoreProgressBar, pendingFuture, searchType);
-                    if (pendingFuture == null) noMoreResultText.setVisibility(searchMeta.isMayHasMore() ? GONE : VISIBLE);
+                    if (pendingFuture == null) {
+                        String failure = searchMeta.getFailureMessage();
+                        noMoreResultText.setText(I18n.get(failure == null ? endMessage(searchType) : failure));
+                        noMoreResultText.setVisibility(failure != null || !searchMeta.isMayHasMore() ? VISIBLE : GONE);
+                    }
                 }
             };
             SearchView instance = owner;
@@ -183,7 +214,7 @@ public class SearchResultTabPage extends FrameLayout {
             LinearLayout ll = new LinearLayout(context);
             ll.setOrientation(LinearLayout.VERTICAL);
 
-            var vgParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            var vgParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             vgParams.gravity = Gravity.CENTER_HORIZONTAL;
             ll.addView(layout, vgParams);
 
@@ -192,7 +223,7 @@ public class SearchResultTabPage extends FrameLayout {
             progressParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
             ll.addView(loadingMoreProgressBar, progressParams);
 
-            var tParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(16), 0);
+            var tParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 0);
             tParams.setMargins(0, dp(32), 0, dp(32));
             tParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
             ll.addView(noMoreResultText, tParams);
@@ -207,7 +238,7 @@ public class SearchResultTabPage extends FrameLayout {
         private void checkInfiniteScroll(int scrollY, ClampingScrollView sv) {
             if (sv.getChildCount() > 0) {
                 View child = sv.getChildAt(0);
-                int contentHeight = child.getHeight();
+                int contentHeight = child.getHeight() + sv.getPaddingTop() + sv.getPaddingBottom();
                 int viewHeight = sv.getHeight();
                 int maxScroll = Math.max(0, contentHeight - viewHeight);
                 int threshold = sv.dp(100);
@@ -221,6 +252,11 @@ public class SearchResultTabPage extends FrameLayout {
             }
         }
 
+        private String endMessage(SearchType type) {
+            var meta = owner.getSearchMetas().get(type);
+            return MusicHud.MOD_ID + (meta != null && !meta.isHasResults() ? ".text.searchNoMatches" : ".text.searchNoMoreResult");
+        }
+
         private void checkFuture(TextView noMore, ProgressBar loading, CompletableFuture<SearchView.CompletingType> future, SearchType searchType) {
             loading.setTag(future);
             if (future == null) { loading.setVisibility(GONE); return; }
@@ -231,7 +267,7 @@ public class SearchResultTabPage extends FrameLayout {
                 loading.setVisibility(GONE);
                 boolean failed = error != null || result == SearchView.CompletingType.FAILED;
                 String failureText = failed ? owner.searchFailureMessage(searchType) : null;
-                noMore.setText(I18n.get(failureText == null ? MusicHud.MOD_ID + ".text.searchNoMoreResult" : failureText));
+                noMore.setText(I18n.get(failureText == null ? endMessage(searchType) : failureText));
                 noMore.setVisibility(failed || result == SearchView.CompletingType.NO_MORE_RESULT ? VISIBLE : GONE);
             }));
         }

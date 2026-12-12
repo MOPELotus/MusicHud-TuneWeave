@@ -178,7 +178,7 @@ class RenderExceptionCleanupTest {
             Class<?> result = findLoadedClass(name);
             if (result == null) {
                 boolean production = List.of("TextRenderer", "ScrollingLyricLineRenderer", "HudRenderer",
-                                "HudRenderContext$Transforming").stream()
+                                "HudRenderContext$Transforming", "text.GradientSpec", "text.TextEdgeFade").stream()
                         .anyMatch(simple -> name.equals(RENDER + simple) || name.startsWith(RENDER + simple + "$"));
                 production |= name.equals(ROOT + "client.ui.lyric.LyricHighlightCalculator")
                         || name.startsWith(ROOT + "client.ui.lyric.LyricHighlightCalculator$");
