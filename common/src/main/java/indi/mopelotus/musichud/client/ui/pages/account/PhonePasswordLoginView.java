@@ -12,7 +12,6 @@ import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.services.tuneweave.*;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient.TuneWeaveException;
 import net.minecraft.client.resources.language.I18n;
@@ -39,10 +38,9 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
         setOrientation(VERTICAL); setGravity(Gravity.CENTER_HORIZONTAL);
         if (platform != TuneWeavePlatform.KUWO && platform != TuneWeavePlatform.MIGU)
             throw new IllegalArgumentException("Password form is only available for Kuwo and Migu");
-        TextView title = new TextView(context); title.setTextSize(Theme.TEXT_SIZE_LARGE);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR); title.setText(tr("text.login.password")); title.setGravity(Gravity.CENTER); addView(title);
-        LinearLayout form = new LinearLayout(context); form.setOrientation(VERTICAL);
-        LayoutParams formParams = new LayoutParams(dp(320), WRAP_CONTENT); formParams.topMargin = dp(16); addView(form, formParams);
+        LinearLayout form = new LinearLayout(context);
+        form.setOrientation(VERTICAL);
+        addView(form, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         principalType = new Spinner(context); principalType.setAdapter(new ArrayAdapter<>(context,
                 new String[]{tr("text.login.username"), tr("field.hint.phone"), tr("text.login.email")}));
         form.addView(principalType, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -53,12 +51,17 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
         LayoutParams passwordParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT); passwordParams.topMargin = dp(8);
         form.addView(password, passwordParams);
         login = new Button(context); login.setText(tr("button.login")); login.setTextColor(Theme.PRIMARY_COLOR);
-        InsetBackgroundFactory.builder().padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8)))
-                .cornerRadius(dp(4)).build().applyBackgroundTo(login);
-        addView(login); login.setOnClickListener(v -> begin());
+        AccountChrome.styleButton(login, true);
+        LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        loginParams.topMargin = dp(16);
+        form.addView(login, loginParams);
+        login.setOnClickListener(v -> begin());
         verification = new LoginVerificationView(context, this::advance); form.addView(verification);
         message = new TextView(context); message.setMaxWidth(dp(400)); message.setTextColor(Theme.ERROR_TEXT_COLOR);
-        addView(message); message.setVisibility(GONE);
+        message.setGravity(Gravity.CENTER);
+        message.setPadding(0, dp(8), 0, 0);
+        addView(message, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        message.setVisibility(GONE);
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { generation = callbacks.next(); }
             @Override public void onViewDetachedFromWindow(View v) { reset(); }

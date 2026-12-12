@@ -1,81 +1,107 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import icyllis.modernui.animation.LayoutTransition;
-import icyllis.modernui.animation.Animator;
 import icyllis.modernui.animation.AnimatorSet;
-import icyllis.modernui.animation.AnimatorListener;
+import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.annotation.NonNull;
-import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
-import java.util.Objects;
+import icyllis.modernui.core.Choreographer;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.text.SpannableStringBuilder;
+import icyllis.modernui.text.Spanned;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.method.LinkMovementMethod;
+import icyllis.modernui.text.style.ClickableSpan;
+import icyllis.modernui.text.style.ForegroundColorSpan;
 import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.beans.music.MusicCollection;
-import indi.mopelotus.musichud.beans.music.MusicDetail;
-import indi.mopelotus.musichud.beans.music.QueueItem;
+import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
-import indi.mopelotus.musichud.client.services.music.MusicService;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.client.Minecraft;
+import indi.mopelotus.musichud.client.ui.FrameProgressUpdater;
+import indi.mopelotus.musichud.interfaces.Unregister;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideo;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideoCreator;
-import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
-import indi.mopelotus.musichud.client.ui.components.MusicCollectionCard;
-import indi.mopelotus.musichud.client.ui.components.MusicListItem;
-import indi.mopelotus.musichud.client.ui.components.StaggeredLyricScrollView;
-import indi.mopelotus.musichud.client.ui.components.UrlImageView;
-import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
-import indi.mopelotus.musichud.client.ui.dto.LyricLine;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.interfaces.ClientConfig;
-import indi.mopelotus.musichud.interfaces.Unregister;
-import lombok.Getter;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.language.I18n;
 import org.apache.logging.log4j.Logger;
+import indi.mopelotus.musichud.client.audio.StreamAudioPlayer;
+import indi.mopelotus.musichud.client.ui.dto.LyricLine;
+import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.*;
+import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
+import indi.mopelotus.musichud.client.ui.components.ArtistDetailView;
+import indi.mopelotus.musichud.client.ui.components.MusicCollectionDetailView;
+import indi.mopelotus.musichud.client.ui.shadow.BlurShadowDrawable;
+import indi.mopelotus.musichud.client.ui.shadow.BlurShadowSpec;
+import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
+import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
+import lombok.Getter;
+import net.minecraft.client.resources.language.I18n;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.time.Duration;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiConsumer;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class HomeView extends LinearLayout {
-    private record CardKey(boolean local, long id, Class<?> type) {
-        static CardKey of(boolean local, MusicCollection collection) {
-            return new CardKey(local, collection.getId(), collection.getClass());
-        }
-    }
-    private static final SpringInterpolator NEXT_TO_PLAY_INTERPOLATOR = new SpringInterpolator(0.25f, 1);
-    private static final int NEXT_TO_PLAY_ANIM_DURATION_MS = Math.round(NEXT_TO_PLAY_INTERPOLATOR.getDuration() * 1000);
-    private static final float NEXT_TO_PLAY_MIN_SCALE = 0.95f;
-    private AnimatorSet nextToPlayAnimator;
-    private MusicDetail pendingNextToPlay;
+/**
+ * Home page body: the player information column on the left and the large lyric column on the
+ * right. {@link #infoColumn} and {@link #staggeredLyricScrollView} are direct children so the
+ * layout transition can animate the visible column itself when the lyric column disappears.
+ */
+public class HomeView extends ViewGroup {
+    private static final DateTimeFormatter TIME_WITH_HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter TIME_WITHOUT_HOUR = DateTimeFormatter.ofPattern("mm:ss");
+
+    private static final int INFO_MAX_WIDTH_DP = 520;
+    private static final int INFO_MIN_WIDTH_DP = 240;
+    private static final int INFO_SAFE_LEFT_DP = 16;
+    private static final int INFO_SAFE_RIGHT_DP = 16;
+    /** Keeps the info column clear of the floating navigator bar. */
+    private static final int INFO_SAFE_TOP_DP = 64;
+    private static final int INFO_SAFE_BOTTOM_DP = 16;
+    private static final int INFO_LYRICS_GAP_DP = 32;
+    private static final int LYRICS_RIGHT_DP = 32;
+    private static final int LYRICS_TOP_DP = 64;
+    private static final int LYRICS_BOTTOM_DP = 64;
+    private static final int INFO_COVER_GAP_DP = 28;
+    /** Width and height are coupled through the content height; a few passes settle it. */
+    private static final int INFO_FIT_PASSES = 4;
+    /** The action row moves onto its own line above this share of the available width. */
+    private static final float BUTTONS_WRAP_RATIO = 0.5f;
+    private static final float COVER_MIN_SCALE = 0.8f;
+    private static final int COVER_SCALE_DURATION_MS = 350;
+    private static final int LAYOUT_TRANSITION_DURATION = 350;
+    private static final SpringInterpolator LAYOUT_TRANSITION_INTERPOLATOR =
+            new SpringInterpolator((float) LAYOUT_TRANSITION_DURATION / 1000, 1);
+    private static final SpringInterpolator COVER_SCALE_INTERPOLATOR =
+            new SpringInterpolator((float) COVER_SCALE_DURATION_MS / 1000, 1);
+
+    private final ClientConfig clientConfig = ClientConfig.getInstance();
+    private final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
     private static final Logger LOGGER = MusicHud.getLogger(HomeView.class);
-    private static final MusicService musicService = MusicService.getInstance();
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final ActiveViewReference<HomeView> ACTIVE_INSTANCE = new ActiveViewReference<>();
-    private final Set<MusicCollection> serverIdlePlaySources = musicService.getIdlePlaySourceState().external().getSources();
-    private final Set<MusicCollection> clientIdlePlaySources = musicService.getIdlePlaySourceState().local().getSources();
-    private final Map<CardKey, MusicCollectionCard> idlePlaySourceCardMap = new ConcurrentHashMap<>();
-    @Getter
-    private StaggeredLyricScrollView staggeredLyricScrollView;
-    private LinearLayout queuePane;
-    private boolean rebuildOnAttach;
+    private Unregister playbackStateRegister;
+    private NowPlayingInfo.PlaybackSnapshot renderedSnapshot;
+    private final Consumer<NowPlayingInfo.PlaybackSnapshot> playbackStateListener = snapshot ->
+            postHome(() -> {
+                if (ACTIVE_INSTANCE.isCurrent(this) && NowPlayingInfo.getInstance().snapshot() == snapshot) {
+                    applyPlaybackSnapshot(snapshot);
+                }
+            });
     private LinearLayout videoPreview;
     private UrlImageView videoPreviewImage;
     private TextView videoPreviewTitle;
@@ -83,74 +109,6 @@ public class HomeView extends LinearLayout {
     private TextView videoPreviewDescription;
     private volatile String videoPreviewKey = "";
     private long videoPreviewRequestGeneration;
-    private MusicListItem nextToPlayItem;
-    private indi.mopelotus.musichud.client.ui.components.PlaybackSourceLink currentSourceLink;
-    private TextView nextToPlayTitle;
-    private ImageButton rotateNextButton;
-    private LinearLayout nextToPlayHeader;
-    private TextView queueTitle;
-    private LinearLayout playQueueListView;
-    private LinearLayout clientIdlePlaySourceView;
-    private LinearLayout serverIdlePlaySourceView;
-    private FlexWrapLayout clientIdlePlaySourceCardsList;
-    private final Consumer<MusicCollection> localAddListener = collection -> {
-        postHome(() -> {
-            if (clientIdlePlaySources.contains(collection) && !idlePlaySourceCardMap.containsKey(CardKey.of(true, collection))) {
-                addIdlePlaySourceTo(collection, getContext(), clientIdlePlaySourceCardsList);
-                checkIdlePlaySources(clientIdlePlaySources, clientIdlePlaySourceView);
-            }
-        });
-    };
-    private final Consumer<MusicCollection> localRemoveListener = collection -> {
-        postHome(() -> {
-            if (clientIdlePlaySources.contains(collection)) return;
-            MusicCollectionCard view = idlePlaySourceCardMap.remove(CardKey.of(true, collection));
-            if (view != null) {
-                clientIdlePlaySourceCardsList.removeView(view);
-                checkIdlePlaySources(clientIdlePlaySources, clientIdlePlaySourceView);
-            }
-        });
-    };
-    private FlexWrapLayout serverIdlePlaySourceCardsList;
-    private final Consumer<MusicCollection> serverRemoveListener = collection -> {
-        postHome(() -> {
-            if (serverIdlePlaySources.contains(collection)) return;
-            MusicCollectionCard view = idlePlaySourceCardMap.remove(CardKey.of(false, collection));
-            if (view != null) {
-                serverIdlePlaySourceCardsList.removeView(view);
-                checkIdlePlaySources(serverIdlePlaySources, serverIdlePlaySourceView);
-            }
-        });
-    };
-    private Consumer<QueueItem> musicQueuePushListener;
-    private BiConsumer<Integer, QueueItem> musicQueueRemoveListener;
-    private Unregister localAddRegister;
-    private Unregister localRemoveRegister;
-    private Unregister serverAddRegister;
-    private Unregister serverRemoveRegister;
-    private Unregister playbackStateRegister;
-    private final Consumer<NowPlayingInfo.PlaybackSnapshot> playbackStateListener = snapshot ->
-            postHome(() -> {
-                if (ACTIVE_INSTANCE.isCurrent(this) && NowPlayingInfo.getInstance().snapshot() == snapshot) {
-                    applyPlaybackSnapshot(snapshot);
-                }
-            });
-    private LocalPlayer localPlayer = Minecraft.getInstance().player;
-    private final Consumer<MusicCollection> serverAddListener = collection -> {
-        postHome(() -> {
-            if ((localPlayer != null && !java.util.Objects.equals(collection.getPusherInfo().getPlayerUUID(), localPlayer.getUUID()))
-                    && serverIdlePlaySources.contains(collection) && !idlePlaySourceCardMap.containsKey(CardKey.of(false, collection))) {
-                addIdlePlaySourceTo(collection, getContext(), serverIdlePlaySourceCardsList);
-                checkIdlePlaySources(serverIdlePlaySources, serverIdlePlaySourceView);
-            }
-        });
-    };
-
-    public HomeView(Context context) {
-        super(context);
-        refresh();
-    }
-
     public static HomeView getInstance() {
         return ACTIVE_INSTANCE.get();
     }
@@ -164,538 +122,373 @@ public class HomeView extends LinearLayout {
         });
     }
 
+
+    @Getter
+    private StaggeredLyricScrollView staggeredLyricScrollView;
+
+    private View notificationView;
+    private InfoColumn infoColumn;
+    private UrlImageView albumImage;
+    private FrameLayout coverContainer;
+    private BlurShadowDrawable coverShadow;
+    private MarqueeTextView name;
+    private MarqueeTextView artistsAndAlbum;
+    private LinearProgressBar progressBar;
+    private TextView played;
+    private TextView total;
+    private AudioQualityWidget audioQualityWidget;
+    private MediaControlBar mediaControlBar;
+
+    private final FrameProgressUpdater progressUpdater = new FrameProgressUpdater(
+            frame -> Choreographer.getInstance().postFrameCallback((choreographer, nanos) -> frame.run()),
+            () -> System.nanoTime() / 1_000_000);
+    private AnimatorSet coverScaleAnimator;
+    private boolean audioListenerRegistered;
+    private final Consumer<StreamAudioPlayer.Status> statusListener =
+            status -> postHome(() -> {
+                applyAudioStatus(StreamAudioPlayer.getInstance().getStatus());
+                updateCoverScale(true);
+            });
+
+    private int laidOutInfoX;
+    private int laidOutInfoY;
+    private int laidOutInfoWidth;
+    private int laidOutInfoHeight;
+    private int laidOutLyricsX;
+    private int laidOutLyricsWidth;
+
+    public HomeView(Context context) {
+        super(context);
+        refresh();
+    }
+
     public void refresh() {
-        pendingNextToPlay = null;
-        cancelNextToPlayAnimation();
         notificationGeneration = callbackGeneration.next();
-        localPlayer = Minecraft.getInstance().player;
-        ACTIVE_INSTANCE.attach(this);
-        releaseSubscriptions();
-        Context context = getContext();
+        videoPreviewKey = "";
+        videoPreviewRequestGeneration++;
+        progressUpdater.stop();
+        cancelCoverScaleAnimator();
+        // Drop the old transition before rebuilding, otherwise removed children stay in the
+        // disappearing set and the fresh layout is dropped while isChangingLayout() is true.
+        setLayoutTransition(null);
+        clearDisappearingChildren();
         removeAllViews();
-        staggeredLyricScrollView = null;
-        nextToPlayItem = null;
-        currentSourceLink = new indi.mopelotus.musichud.client.ui.components.PlaybackSourceLink(getContext());
-        idlePlaySourceCardMap.clear();
+        clearBoundViews();
 
+        Context context = getContext();
         boolean enabled = clientConfig.getEnable();
-        if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
-            setOrientation(VERTICAL);
-            setGravity(Gravity.CENTER);
-            addView(currentSourceLink);
-            TextView textView = Theme.getNotificationTextView(context, enabled);
-            addView(textView);
+        if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED
+                && !clientConfig.getEnableIsolatedMode() || !enabled) {
+            notificationView = Theme.getNotificationTextView(context, enabled);
+            addView(notificationView, new ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             return;
         }
 
-        setOrientation(VERTICAL);
-        addView(currentSourceLink, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        LinearLayout contentRow = new LinearLayout(context);
-        contentRow.setOrientation(HORIZONTAL);
-        addView(contentRow, new LayoutParams(MATCH_PARENT, 0, 1));
+        buildInfoColumn(context);
+        staggeredLyricScrollView = new StaggeredLyricScrollView(context);
+        staggeredLyricScrollView.setLyricFollowRatio(0.3f);
+        staggeredLyricScrollView.setManualScrollFadeOffset(dp(56));
+        addView(staggeredLyricScrollView, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        buildVideoPreview(context);
+
+        LayoutTransition layoutTransition = new LayoutTransition();
+        LayoutTransitionReflow.attach(layoutTransition);
+        layoutTransition.setAnimateParentHierarchy(false);
+        layoutTransition.setInterpolator(LayoutTransition.CHANGING, LAYOUT_TRANSITION_INTERPOLATOR);
+        layoutTransition.setInterpolator(LayoutTransition.APPEARING, LAYOUT_TRANSITION_INTERPOLATOR);
+        layoutTransition.setInterpolator(LayoutTransition.DISAPPEARING, LAYOUT_TRANSITION_INTERPOLATOR);
+        layoutTransition.setInterpolator(LayoutTransition.CHANGE_APPEARING, LAYOUT_TRANSITION_INTERPOLATOR);
+        layoutTransition.setInterpolator(LayoutTransition.CHANGE_DISAPPEARING, LAYOUT_TRANSITION_INTERPOLATOR);
+        layoutTransition.setDuration(LAYOUT_TRANSITION_DURATION);
+        // Start the reflow together with the lyric fade instead of waiting a whole default cycle.
+        layoutTransition.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0);
+        // Attached only after the initial children exist so building the page does not animate.
+        setLayoutTransition(layoutTransition);
+
+        if (isAttachedToWindow()) applyPlaybackSnapshot(nowPlayingInfo.snapshot());
+    }
+
+    private void clearBoundViews() {
+        renderedSnapshot = null;
+        videoPreview = null;
+        videoPreviewImage = null;
+        videoPreviewTitle = null;
+        videoPreviewMeta = null;
+        videoPreviewDescription = null;
+        notificationView = null;
+        infoColumn = null;
+        albumImage = null;
+        coverContainer = null;
+        if (coverShadow != null) {
+            setBackground(null);
+            coverShadow.close();
+            coverShadow = null;
+        }
+        name = null;
+        artistsAndAlbum = null;
+        progressBar = null;
+        played = null;
+        total = null;
+        if (audioQualityWidget != null) {
+            audioQualityWidget.clear();
+            audioQualityWidget = null;
+        }
+        mediaControlBar = null;
+        staggeredLyricScrollView = null;
+    }
+
+    private void buildInfoColumn(Context context) {
+        LinearLayout infoView = new LinearLayout(context);
+        infoView.setOrientation(LinearLayout.VERTICAL);
+
+        FlexWrapLayout row1 = new FlexWrapLayout(context);
+        row1.setLineGravity(Gravity.CENTER_VERTICAL);
+        infoView.addView(row1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        LinearLayout texts = new LinearLayout(context);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        row1.addView(texts, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+
         {
-            LinearLayout lyricsView = new LinearLayout(context);
-            lyricsView.setOrientation(VERTICAL);
-            LayoutParams lyricsViewParams = new LayoutParams(0, MATCH_PARENT, 3);
-            contentRow.addView(lyricsView, lyricsViewParams);
-
-            FrameLayout playbackContent = new FrameLayout(context);
-            lyricsView.addView(playbackContent, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-
-            staggeredLyricScrollView = new StaggeredLyricScrollView(context);
-            playbackContent.addView(staggeredLyricScrollView,
-                    new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-
-            videoPreview = new LinearLayout(context);
-            videoPreview.setOrientation(VERTICAL);
-            videoPreview.setGravity(Gravity.CENTER);
-            videoPreview.setVisibility(GONE);
-
-            videoPreviewImage = new UrlImageView(context);
-            videoPreviewImage.setSquareCrop(false);
-            videoPreviewImage.setAspectRatio(16f / 9f);
-            videoPreviewImage.setCornerRadius(dp(8));
-            LinearLayout.LayoutParams previewImageParams = new LinearLayout.LayoutParams(dp(400), WRAP_CONTENT);
-            previewImageParams.setMargins(dp(32), dp(32), dp(32), dp(16));
-            videoPreview.addView(videoPreviewImage, previewImageParams);
-
-            videoPreviewTitle = new TextView(context);
-            videoPreviewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            videoPreviewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
-            videoPreviewTitle.setGravity(Gravity.CENTER);
-            videoPreviewTitle.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            videoPreviewTitle.setMaxLines(2);
-            LinearLayout.LayoutParams previewTitleParams = new LinearLayout.LayoutParams(dp(400), WRAP_CONTENT);
-            previewTitleParams.setMargins(dp(32), 0, dp(32), dp(4));
-            videoPreview.addView(videoPreviewTitle, previewTitleParams);
-
-            videoPreviewMeta = new TextView(context);
-            videoPreviewMeta.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            videoPreviewMeta.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            videoPreviewMeta.setGravity(Gravity.CENTER);
-            videoPreviewMeta.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            LinearLayout.LayoutParams previewMetaParams = new LinearLayout.LayoutParams(dp(400), WRAP_CONTENT);
-            previewMetaParams.setMargins(dp(32), 0, dp(32), dp(8));
-            videoPreview.addView(videoPreviewMeta, previewMetaParams);
-
-            videoPreviewDescription = new TextView(context);
-            videoPreviewDescription.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            videoPreviewDescription.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            videoPreviewDescription.setGravity(Gravity.CENTER);
-            videoPreviewDescription.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            videoPreviewDescription.setMaxLines(8);
-            LinearLayout.LayoutParams previewDescriptionParams = new LinearLayout.LayoutParams(dp(400), WRAP_CONTENT);
-            previewDescriptionParams.setMargins(dp(32), 0, dp(32), dp(32));
-            videoPreview.addView(videoPreviewDescription, previewDescriptionParams);
-
-            playbackContent.addView(videoPreview,
-                    new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            name = new MarqueeTextView(context);
+            name.setTextSize(Theme.TEXT_SIZE_LARGE);
+            name.setTextColor(Theme.NORMAL_TEXT_COLOR);
+            name.setTextStyle(TextPaint.BOLD);
+            texts.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         {
-            LinearLayout queueView = new LinearLayout(context);
-            queuePane = queueView;
-            queueView.setOrientation(VERTICAL);
-            queueView.setVisibility(videoPreview != null && videoPreview.getVisibility() == VISIBLE ? GONE : VISIBLE);
-            LayoutParams queueViewParams = new LayoutParams(0, MATCH_PARENT, 2);
-            contentRow.addView(queueView, queueViewParams);
+            artistsAndAlbum = new MarqueeTextView(context);
+            artistsAndAlbum.setTextSize(Theme.TEXT_SIZE_LARGE);
+            artistsAndAlbum.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+            artistsAndAlbum.setMovementMethod(LinkMovementMethod.getInstance());
+            texts.addView(artistsAndAlbum, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
 
-            var scrollView = new ScrollView(context);
-            scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-            scrollView.setFillViewport(true);
-            queueView.addView(scrollView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        mediaControlBar = new MediaControlBar(context);
+        row1.addView(mediaControlBar, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        row1.setWrapThresholdRatio(mediaControlBar, BUTTONS_WRAP_RATIO);
 
-            LinearLayout scrollViewContainer = new LinearLayout(context);
-            scrollViewContainer.setOrientation(VERTICAL);
-            scrollView.addView(scrollViewContainer, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-            LayoutTransition transition1 = new LayoutTransition();
-            transition1.enableTransitionType(LayoutTransition.CHANGING);
-            scrollViewContainer.setLayoutTransition(transition1);
+        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        progressBar.setProgressFraction(0f);
+        progressBar.setVisibility(GONE);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));
+        progressParams.setMargins(0, dp(12), 0, 0);
+        infoView.addView(progressBar, progressParams);
 
-            nextToPlayHeader = new LinearLayout(context);
-            nextToPlayHeader.setGravity(Gravity.CENTER_VERTICAL);
-            nextToPlayHeader.setVisibility(GONE);
-            nextToPlayTitle = new TextView(context);
-            nextToPlayTitle.setVisibility(GONE);
-            nextToPlayTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            nextToPlayTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.nextToPlay"));
-            LayoutParams nextToPlayTitleParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            nextToPlayTitleParams.setMargins(0, dp(32), 0, dp(16));
-            nextToPlayHeader.addView(nextToPlayTitle, new LayoutParams(0, WRAP_CONTENT, 1));
-            rotateNextButton = new ImageButton(context);
-            rotateNextButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            rotateNextButton.setImageDrawable(new ScaledImageDrawable(context.getResources(),
-                    ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/refresh_ccw_dot.png"), dp(16), dp(16)));
-            rotateNextButton.setContentDescription(I18n.get(MusicHud.MOD_ID + ".button.rotateNextToPlay"));
-            rotateNextButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.rotateNextToPlay"));
-            InsetBackgroundFactory.builder().inset(dp(2)).cornerRadius(dp(4)).build().applyBackgroundTo(rotateNextButton);
-            rotateNextButton.setOnClickListener(view -> rotateNextToPlay());
-            nextToPlayHeader.addView(rotateNextButton, new LayoutParams(dp(40), dp(40)));
-            nextToPlayTitleParams.width = MATCH_PARENT;
-            scrollViewContainer.addView(nextToPlayHeader, nextToPlayTitleParams);
+        LinearLayout progressTexts = new LinearLayout(context);
+        progressTexts.setOrientation(LinearLayout.HORIZONTAL);
+        LayoutTransition qualityTransition = new LayoutTransition();
+        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
+        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
+        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
+        qualityTransition.setAnimateParentHierarchy(false);
+        progressTexts.setLayoutTransition(qualityTransition);
+        infoView.addView(progressTexts, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        {
+            played = new TextView(context);
+            played.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            played.setTextColor(Theme.TERTIARY_TEXT_COLOR);
+            LinearLayout.LayoutParams playedParams =
+                    new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            playedParams.setMargins(0, dp(8), 0, dp(4));
+            progressTexts.addView(played, playedParams);
+        }
+        progressTexts.addView(new View(context), new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        {
+            audioQualityWidget = new AudioQualityWidget(context);
+            LinearLayout.LayoutParams qualityParams =
+                    new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            qualityParams.gravity = Gravity.CENTER_VERTICAL;
+            qualityParams.setMargins(0, dp(2), 0, 0);
+            progressTexts.addView(audioQualityWidget, qualityParams);
+        }
+        progressTexts.addView(new View(context), new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        {
+            total = new TextView(context);
+            total.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            total.setTextColor(Theme.TERTIARY_TEXT_COLOR);
+            LinearLayout.LayoutParams totalParams =
+                    new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            totalParams.setMargins(0, dp(8), 0, dp(4));
+            progressTexts.addView(total, totalParams);
+        }
 
-            nextToPlayItem = new MusicListItem(context);
-            nextToPlayItem.setVisibility(GONE);
-            scrollViewContainer.addView(nextToPlayItem, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout controlBar = new LinearLayout(context);
+        controlBar.setOrientation(LinearLayout.HORIZONTAL);
+        controlBar.setGravity(Gravity.CENTER);
+        infoView.addView(controlBar, new LinearLayout.LayoutParams(MATCH_PARENT, dp(48)));
 
-            queueTitle = new TextView(context);
-            queueTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            queueTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.playQueue"));
-            LayoutParams queueTitleParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            queueTitleParams.setMargins(0, dp(32), 0, dp(16));
-            scrollViewContainer.addView(queueTitle, queueTitleParams);
+        albumImage = new UrlImageView(context);
+        albumImage.setCornerRadius(dp(8));
+        albumImage.loadUrl(MusicHud.ICON_BASE64);
 
-            playQueueListView = new LinearLayout(context);
-            playQueueListView.setOrientation(VERTICAL);
-            LayoutParams queueViewParams1 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            playQueueListView.setMinimumHeight(dp(256));
-            LayoutTransition transition = new LayoutTransition();
-            transition.enableTransitionType(LayoutTransition.CHANGING);
-            playQueueListView.setLayoutTransition(transition);
-            scrollViewContainer.addView(playQueueListView, queueViewParams1);
+        coverContainer = new FrameLayout(context);
+        coverContainer.addView(albumImage, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        coverShadow = new BlurShadowDrawable(new BlurShadowSpec(
+                new BlurShadowSpec.Shape.RoundedRect(8f),
+                32f, 0f, 8f, 0x70000000, 1f,
+                BlurShadowSpec.CacheMode.STATIC), coverContainer);
+        setBackground(coverShadow);
 
+        infoColumn = new InfoColumn(context, coverContainer, infoView);
+        addView(infoColumn, new ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+    }
 
-            clientIdlePlaySourceView = new LinearLayout(context);
-            clientIdlePlaySourceView.setVisibility(GONE);
-            clientIdlePlaySourceView.setOrientation(VERTICAL);
-            clientIdlePlaySourceView.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int height = MeasureSpec.getSize(heightMeasureSpec);
+        int contentWidth = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+        int contentHeight = Math.max(0, height - getPaddingTop() - getPaddingBottom());
 
-            TextView clientIdlePlaySourceViewTitle = new TextView(context);
-            clientIdlePlaySourceViewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            clientIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
-            clientIdlePlaySourceViewTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.idlePlaySources"));
-            LayoutParams params2 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            params2.setMargins(0, dp(32), 0, 0);
-            clientIdlePlaySourceView.addView(clientIdlePlaySourceViewTitle, params2);
+        if (notificationView != null) {
+            notificationView.measure(
+                    MeasureSpec.makeMeasureSpec(contentWidth, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(contentHeight, MeasureSpec.AT_MOST));
+        } else if (infoColumn != null) {
+            View companion = companionColumn();
+            boolean lyricsVisible = companion != null;
+            int split = Math.min(contentWidth,
+                    lyricsVisible ? Math.max(dp(INFO_MIN_WIDTH_DP), contentWidth / 2) : contentWidth);
 
-            TextView idlePlaySourceViewDescription = new TextView(context);
-            idlePlaySourceViewDescription.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            idlePlaySourceViewDescription.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            idlePlaySourceViewDescription.setText(I18n.get(MusicHud.MOD_ID + ".text.idlePlaySourcesDescription"));
-            clientIdlePlaySourceView.addView(idlePlaySourceViewDescription, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            int slotLeft = getPaddingLeft() + dp(INFO_SAFE_LEFT_DP);
+            int slotRight = getPaddingLeft() + split
+                    - (lyricsVisible ? dp(INFO_LYRICS_GAP_DP) : dp(INFO_SAFE_RIGHT_DP));
+            int slotWidth = Math.max(0, slotRight - slotLeft);
+            int infoWidth = Math.min(slotWidth, dp(INFO_MAX_WIDTH_DP));
 
-            clientIdlePlaySourceCardsList = new FlexWrapLayout(context);
-            LayoutParams params4 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            params4.setMargins(0, dp(16), 0, 0);
-            clientIdlePlaySourceView.addView(clientIdlePlaySourceCardsList, params4);
-            scrollViewContainer.addView(clientIdlePlaySourceView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            int availableInfoHeight = Math.max(0,
+                    contentHeight - dp(INFO_SAFE_TOP_DP) - dp(INFO_SAFE_BOTTOM_DP));
+            infoColumn.measure(
+                    MeasureSpec.makeMeasureSpec(infoWidth, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(availableInfoHeight, MeasureSpec.AT_MOST));
+            laidOutInfoWidth = infoColumn.getMeasuredWidth();
+            laidOutInfoHeight = infoColumn.getMeasuredHeight();
+            laidOutInfoX = slotLeft + Math.max(0, (slotWidth - laidOutInfoWidth) / 2);
+            laidOutInfoY = getPaddingTop() + dp(INFO_SAFE_TOP_DP)
+                    + Math.max(0, (availableInfoHeight - laidOutInfoHeight) / 2);
 
-
-            serverIdlePlaySourceView = new LinearLayout(context);
-            serverIdlePlaySourceView.setVisibility(GONE);
-            serverIdlePlaySourceView.setOrientation(VERTICAL);
-            serverIdlePlaySourceView.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-            TextView serverIdlePlaySourceViewTitle = new TextView(context);
-            serverIdlePlaySourceViewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            serverIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
-            serverIdlePlaySourceViewTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.othersIdlePlaySources"));
-            LayoutParams params5 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            params5.setMargins(0, dp(32), 0, 0);
-            serverIdlePlaySourceView.addView(serverIdlePlaySourceViewTitle, params5);
-
-            TextView idlePlaySourceViewDescription1 = new TextView(context);
-            idlePlaySourceViewDescription1.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            idlePlaySourceViewDescription1.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            idlePlaySourceViewDescription1.setText(I18n.get(MusicHud.MOD_ID + ".text.idlePlaySourcesDescription"));
-            serverIdlePlaySourceView.addView(idlePlaySourceViewDescription1, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-            serverIdlePlaySourceCardsList = new FlexWrapLayout(context);
-            LayoutParams params6 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            params6.setMargins(0, dp(16), 0, 0);
-            serverIdlePlaySourceView.addView(serverIdlePlaySourceCardsList, params6);
-            scrollViewContainer.addView(serverIdlePlaySourceView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-            localPlayer = Minecraft.getInstance().player;
-
-            clientIdlePlaySources.forEach(collection -> {
-                if (!idlePlaySourceCardMap.containsKey(CardKey.of(true, collection)))
-                    addIdlePlaySourceTo(collection, context, clientIdlePlaySourceCardsList);
-            });
-            serverIdlePlaySources.forEach(collection -> {
-                if (localPlayer != null && !Objects.equals(collection.getPusherInfo().getPlayerUUID(), localPlayer.getUUID())
-                        && !idlePlaySourceCardMap.containsKey(CardKey.of(false, collection)))
-                    addIdlePlaySourceTo(collection, context, serverIdlePlaySourceCardsList);
-            });
-            checkIdlePlaySources(clientIdlePlaySources, clientIdlePlaySourceView);
-            checkIdlePlaySources(serverIdlePlaySources, serverIdlePlaySourceView);
-            checkQueue(musicService.getMusicQueue());
-
-            Queue<QueueItem> queue = musicService.getMusicQueue();
-
-            localAddRegister = musicService.getIdlePlaySourceState().local().onAdd(localAddListener);
-            localRemoveRegister = musicService.getIdlePlaySourceState().local().onRemove(localRemoveListener);
-            serverAddRegister = musicService.getIdlePlaySourceState().external().onAdd(serverAddListener);
-            serverRemoveRegister = musicService.getIdlePlaySourceState().external().onRemove(serverRemoveListener);
-
-            playQueueListView.removeAllViews();
-
-            for (QueueItem item : queue) {
-                addMusicQueueItem(item, playQueueListView);
+            laidOutLyricsX = getPaddingLeft() + split;
+            laidOutLyricsWidth = Math.max(0, contentWidth - split - dp(LYRICS_RIGHT_DP));
+            if (lyricsVisible) {
+                int lyricsHeight = Math.max(0,
+                        contentHeight - dp(LYRICS_TOP_DP) - dp(LYRICS_BOTTOM_DP));
+                companion.measure(
+                        MeasureSpec.makeMeasureSpec(laidOutLyricsWidth, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(lyricsHeight, MeasureSpec.EXACTLY));
             }
-
-            musicQueuePushListener = item -> {
-                postHome(() -> {
-                    if (queue.stream().anyMatch(value -> value.queueUniqueID().equals(item.queueUniqueID()))
-                            && findQueueItem(item) == null) addMusicQueueItem(item, playQueueListView);
-                    checkQueue(queue);
-                });
-            };
-            musicQueueRemoveListener = (removeIndex, item) -> {
-                postHome(() -> {
-                    View row = findQueueItem(item);
-                    if (row != null && queue.stream().noneMatch(value -> value.queueUniqueID().equals(item.queueUniqueID())))
-                        playQueueListView.removeView(row);
-                    checkQueue(queue);
-                });
-            };
-            musicService.getMusicQueuePushListeners().add(musicQueuePushListener);
-            musicService.getMusicQueueRemoveListeners().add(musicQueueRemoveListener);
         }
-        subscribePlaybackState();
-        applyPlaybackSnapshot(NowPlayingInfo.getInstance().snapshot());
+        setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec));
     }
 
-    private void subscribePlaybackState() {
-        if (playbackStateRegister == null) {
-            playbackStateRegister = NowPlayingInfo.getInstance()
-                    .addPlaybackStateListener(playbackStateListener);
-        }
-    }
-
-    private void releaseSubscriptions() {
-        if (localAddRegister != null) {
-            localAddRegister.unregister();
-            localAddRegister = null;
-        }
-        if (localRemoveRegister != null) {
-            localRemoveRegister.unregister();
-            localRemoveRegister = null;
-        }
-        if (serverAddRegister != null) {
-            serverAddRegister.unregister();
-            serverAddRegister = null;
-        }
-        if (serverRemoveRegister != null) {
-            serverRemoveRegister.unregister();
-            serverRemoveRegister = null;
-        }
-        if (musicQueuePushListener != null) {
-            musicService.getMusicQueuePushListeners().remove(musicQueuePushListener);
-            musicQueuePushListener = null;
-        }
-        if (musicQueueRemoveListener != null) {
-            musicService.getMusicQueueRemoveListeners().remove(musicQueueRemoveListener);
-            musicQueueRemoveListener = null;
-        }
-        if (playbackStateRegister != null) {
-            playbackStateRegister.unregister();
-            playbackStateRegister = null;
-        }
-    }
-
-    private void addIdlePlaySourceTo(MusicCollection idlePlaySource, Context context, FlexWrapLayout targetView) {
-        MusicCollectionCard child = new MusicCollectionCard(context, idlePlaySource);
-        targetView.addView(child);
-        idlePlaySourceCardMap.put(CardKey.of(targetView == clientIdlePlaySourceCardsList, idlePlaySource), child);
-    }
-
-    private void checkQueue(Queue<QueueItem> queue) {
-        if (queue.isEmpty()) {
-            queueTitle.setVisibility(View.GONE);
-            playQueueListView.setVisibility(View.GONE);
-            checkNextToPlay(NowPlayingInfo.getInstance().getNextToPlayIdleMusicDetail());
-        } else {
-            queueTitle.setVisibility(View.VISIBLE);
-            playQueueListView.setVisibility(View.VISIBLE);
-            checkNextToPlay(queue.peek().musicDetail());
-        }
-    }
-
-    private void checkIdlePlaySources(Set<MusicCollection> idlePlaySources, View targetView) {
-        if (idlePlaySources.isEmpty()) {
-            targetView.setVisibility(View.GONE);
-        } else {
-            targetView.setVisibility(View.VISIBLE);
-        }
-        checkQueue(MusicService.getInstance().getMusicQueue());
-    }
-
-    private void checkNextToPlay(MusicDetail nextIdle) {
-        if (nextToPlayItem == null) return;
-        MusicService musicService = MusicService.getInstance();
-        Queue<QueueItem> musicQueue = musicService.getMusicQueue();
-        boolean hasIdlePlaySources = !musicService.getIdlePlaySourceState().local().getSources().isEmpty() || !musicService.getIdlePlaySourceState().external().getSources().isEmpty();
-        MusicDetail next = hasIdlePlaySources ? nextIdle : null;
-        boolean show = musicQueue.isEmpty() && next != null && !next.equals(MusicDetail.NONE);
-        applyNextToPlay(show, show ? next : null);
-    }
-
-
-    /**
-     * Drives visibility and content of the "next to play" row. When the row is already showing a
-     * different track, the switch is animated: the old content shrinks to {@link #NEXT_TO_PLAY_MIN_SCALE}
-     * and fades out, then the new content is bound and enters in reverse.
-     */
-    private void applyNextToPlay(boolean show, MusicDetail nextIdle) {
-        if (!show) {
-            pendingNextToPlay = null;
-            cancelNextToPlayAnimation();
-            nextToPlayHeader.setVisibility(GONE);
-            nextToPlayItem.setVisibility(GONE);
-            rotateNextButton.setVisibility(GONE);
-            resetNextToPlayItemVisual();
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        if (notificationView != null) {
+            int width = getWidth() - getPaddingLeft() - getPaddingRight();
+            int height = getHeight() - getPaddingTop() - getPaddingBottom();
+            int childWidth = notificationView.getMeasuredWidth();
+            int childHeight = notificationView.getMeasuredHeight();
+            int x = getPaddingLeft() + Math.max(0, (width - childWidth) / 2);
+            int y = getPaddingTop() + Math.max(0, (height - childHeight) / 2);
+            notificationView.layout(x, y, x + childWidth, y + childHeight);
             return;
         }
-        if (nextToPlayAnimator != null) {
-            // A switch is already in flight: keep only the newest target.
-            pendingNextToPlay = nextIdle;
-            return;
+        if (infoColumn != null) {
+            infoColumn.layout(laidOutInfoX, laidOutInfoY,
+                    laidOutInfoX + laidOutInfoWidth, laidOutInfoY + laidOutInfoHeight);
         }
-        boolean itemShown = nextToPlayItem.getVisibility() == VISIBLE;
-        nextToPlayHeader.setVisibility(VISIBLE);
-        if (itemShown && sameNextTrack(nextToPlayItem.getMusicDetail(), nextIdle)) {
-            // Same track re-synced: refresh in place without replaying the switch animation.
-            if (nextToPlayItem.getMusicDetail() != nextIdle) nextToPlayItem.bindData(nextIdle);
-            updateNextToPlayRotateButton(nextIdle);
-            return;
-        }
-        if (!itemShown) {
-            // First appearance: bind in place, no outgoing content to animate.
-            nextToPlayItem.setVisibility(VISIBLE);
-            nextToPlayItem.bindData(nextIdle);
-            resetNextToPlayItemVisual();
-            updateNextToPlayRotateButton(nextIdle);
-            return;
-        }
-        startNextToPlaySwitch(nextIdle);
-    }
-
-    private void startNextToPlaySwitch(MusicDetail target) {
-        pendingNextToPlay = null;
-        ObjectAnimator outAlpha = ObjectAnimator.ofFloat(nextToPlayItem, View.ALPHA, nextToPlayItem.getAlpha(), 0f);
-        ObjectAnimator outScaleX = ObjectAnimator.ofFloat(nextToPlayItem, View.SCALE_X, nextToPlayItem.getScaleX(), NEXT_TO_PLAY_MIN_SCALE);
-        ObjectAnimator outScaleY = ObjectAnimator.ofFloat(nextToPlayItem, View.SCALE_Y, nextToPlayItem.getScaleY(), NEXT_TO_PLAY_MIN_SCALE);
-        AnimatorSet outSet = new AnimatorSet();
-        outSet.playTogether(outAlpha, outScaleX, outScaleY);
-        outSet.setDuration(NEXT_TO_PLAY_ANIM_DURATION_MS);
-        outSet.setInterpolator(NEXT_TO_PLAY_INTERPOLATOR);
-        nextToPlayAnimator = outSet;
-        outSet.addListener(new AnimatorListener() {
-            @Override
-            public void onAnimationEnd(@NonNull Animator animation) {
-                // Stale callbacks (canceled / replaced) must not settle a newer transition.
-                if (nextToPlayAnimator != outSet) {
-                    return;
-                }
-                MusicDetail bindTarget = target;
-                // A newer target may have arrived during the fade-out; skip the stale one entirely.
-                if (pendingNextToPlay != null) {
-                    bindTarget = pendingNextToPlay;
-                    pendingNextToPlay = null;
-                }
-                nextToPlayItem.clearData();
-                nextToPlayItem.bindData(bindTarget);
-                updateNextToPlayRotateButton(bindTarget);
-                long ticket = notificationGeneration;
-                post(() -> {
-                    if (nextToPlayAnimator == outSet && callbackGeneration.isCurrent(ticket)
-                            && ACTIVE_INSTANCE.isCurrent(HomeView.this) && isAttachedToWindow()) startNextToPlayEnter();
-                });
-            }
-        });
-        outSet.start();
-    }
-
-    private void startNextToPlayEnter() {
-        nextToPlayItem.setAlpha(0f);
-        nextToPlayItem.setScaleX(NEXT_TO_PLAY_MIN_SCALE);
-        nextToPlayItem.setScaleY(NEXT_TO_PLAY_MIN_SCALE);
-        ObjectAnimator inAlpha = ObjectAnimator.ofFloat(nextToPlayItem, View.ALPHA, 0f, 1f);
-        ObjectAnimator inScaleX = ObjectAnimator.ofFloat(nextToPlayItem, View.SCALE_X, NEXT_TO_PLAY_MIN_SCALE, 1f);
-        ObjectAnimator inScaleY = ObjectAnimator.ofFloat(nextToPlayItem, View.SCALE_Y, NEXT_TO_PLAY_MIN_SCALE, 1f);
-        AnimatorSet inSet = new AnimatorSet();
-        inSet.playTogether(inAlpha, inScaleX, inScaleY);
-        inSet.setDuration(NEXT_TO_PLAY_ANIM_DURATION_MS);
-        inSet.setInterpolator(NEXT_TO_PLAY_INTERPOLATOR);
-        nextToPlayAnimator = inSet;
-        inSet.addListener(new AnimatorListener() {
-            @Override
-            public void onAnimationEnd(@NonNull Animator animation) {
-                if (nextToPlayAnimator != inSet) {
-                    return;
-                }
-                nextToPlayAnimator = null;
-                resetNextToPlayItemVisual();
-                if (pendingNextToPlay != null) {
-                    MusicDetail pending = pendingNextToPlay;
-                    pendingNextToPlay = null;
-                    applyNextToPlay(true, pending);
-                }
-            }
-        });
-        inSet.start();
-    }
-
-    private void cancelNextToPlayAnimation() {
-        AnimatorSet animator = nextToPlayAnimator;
-        // Clear the field first so the cancel callback is treated as stale and does not advance.
-        nextToPlayAnimator = null;
-        if (animator != null) {
-            animator.cancel();
+        View companion = companionColumn();
+        if (companion != null) {
+            int lyricsTop = getPaddingTop() + dp(LYRICS_TOP_DP);
+            int lyricsBottom = Math.max(lyricsTop,
+                    getHeight() - getPaddingBottom() - dp(LYRICS_BOTTOM_DP));
+            companion.layout(laidOutLyricsX, lyricsTop,
+                    laidOutLyricsX + laidOutLyricsWidth, lyricsBottom);
         }
     }
 
-    private void resetNextToPlayItemVisual() {
-        nextToPlayItem.setAlpha(1f);
-        nextToPlayItem.setScaleX(1f);
-        nextToPlayItem.setScaleY(1f);
+    private View companionColumn() {
+        if (videoPreview != null && videoPreview.getVisibility() == VISIBLE) return videoPreview;
+        return staggeredLyricScrollView != null && staggeredLyricScrollView.getVisibility() == VISIBLE
+                ? staggeredLyricScrollView : null;
     }
 
-    private void updateNextToPlayRotateButton(MusicDetail nextIdle) {
-        MusicDetail next = nextIdle == null ? null : nextIdle;
-        LocalPlayer player = Minecraft.getInstance().player;
-        rotateNextButton.setVisibility(next != null && player != null
-                && Objects.equals(player.getUUID(), next.getPusherInfo().getPlayerUUID()) ? VISIBLE : GONE);
-    }
+    private void buildVideoPreview(Context context) {
+        videoPreview = new LinearLayout(context);
+        videoPreview.setOrientation(LinearLayout.VERTICAL);
+        videoPreview.setGravity(Gravity.CENTER);
+        videoPreview.setVisibility(GONE);
 
-    private static boolean sameNextTrack(MusicDetail left, MusicDetail right) {
-        return left == right || left != null && right != null && left.getId() == right.getId()
-                && Objects.equals(left.getSourceRef(), right.getSourceRef())
-                && Objects.equals(left.getSourceKind(), right.getSourceKind())
-                && Objects.equals(left.getPlaybackSource(), right.getPlaybackSource())
-                && Objects.equals(left.getPusherInfo(), right.getPusherInfo());
-    }
+        videoPreviewImage = new UrlImageView(context);
+        videoPreviewImage.setSquareCrop(false);
+        videoPreviewImage.setAspectRatio(16f / 9f);
+        videoPreviewImage.setCornerRadius(dp(8));
+        LinearLayout.LayoutParams previewImageParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        previewImageParams.setMargins(dp(16), dp(8), dp(16), dp(16));
+        videoPreview.addView(videoPreviewImage, previewImageParams);
 
-    private void rotateNextToPlay() {
-        ImageButton button = rotateNextButton;
-        long ticket = notificationGeneration;
-        button.setEnabled(false);
-        musicService.rotateNextToPlay().thenAccept(result -> callbackGeneration.post(MuiModApi::postToUiThread, ticket, () -> {
-            if (!ACTIVE_INSTANCE.isCurrent(this) || button != rotateNextButton) return;
-            button.setEnabled(true);
-            if (!Boolean.TRUE.equals(result.extraData())) {
-                indi.mopelotus.musichud.client.ui.ToastUtil.show(Toast.makeText(getContext(),
-                        I18n.get(result.message()), Toast.LENGTH_SHORT));
-            }
-        }));
-    }
+        videoPreviewTitle = new TextView(context);
+        videoPreviewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        videoPreviewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
+        videoPreviewTitle.setGravity(Gravity.CENTER);
+        videoPreviewTitle.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        videoPreviewTitle.setMaxLines(2);
+        LinearLayout.LayoutParams previewTitleParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        previewTitleParams.setMargins(dp(32), 0, dp(32), dp(4));
+        videoPreview.addView(videoPreviewTitle, previewTitleParams);
 
-    private void addMusicQueueItem(QueueItem item, LinearLayout playQueueView) {
-        MusicDetail musicDetail = item.musicDetail();
-        var musicListItem = new MusicListItem(getContext());
-        musicListItem.bindData(musicDetail);
-        musicListItem.setTag(item.queueUniqueID());
-        LayoutParams layoutParams = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP_CONTENT);
-        layoutParams.setMargins(0, 0, 0, dp(16));
+        videoPreviewMeta = new TextView(context);
+        videoPreviewMeta.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        videoPreviewMeta.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        videoPreviewMeta.setGravity(Gravity.CENTER);
+        videoPreviewMeta.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        LinearLayout.LayoutParams previewMetaParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        previewMetaParams.setMargins(dp(32), 0, dp(32), dp(8));
+        videoPreview.addView(videoPreviewMeta, previewMetaParams);
 
-        if (Minecraft.getInstance().player != null && musicDetail.getPusherInfo().getPlayerUUID().equals(Minecraft.getInstance().player.getUUID())) {
-            ImageButton removeButton = new ImageButton(getContext());
-            Image removeIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/trash_2.png");
-            removeButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            removeButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), removeIcon, dp(16), dp(16)));
-            InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                    .inset(dp(2))
-                    .cornerRadius(dp(4))
-                    .build();
-            background.applyBackgroundTo(removeButton);
-            removeButton.setOnClickListener(v -> {
-                MusicService.getInstance().sendRemoveMusicFromQueue(playQueueView.indexOfChild(musicListItem), item);
-            });
-            musicListItem.getButtonsLayout().addView(removeButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
-        }
-        musicListItem.setLayoutParams(layoutParams);
-        playQueueView.addView(musicListItem, layoutParams);
+        videoPreviewDescription = new TextView(context);
+        videoPreviewDescription.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        videoPreviewDescription.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        videoPreviewDescription.setGravity(Gravity.CENTER);
+        videoPreviewDescription.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        videoPreviewDescription.setMaxLines(5);
+        LinearLayout.LayoutParams previewDescriptionParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        previewDescriptionParams.setMargins(dp(32), 0, dp(32), dp(32));
+        videoPreview.addView(videoPreviewDescription, previewDescriptionParams);
+
+        addView(videoPreview, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
     }
 
     private void applyPlaybackSnapshot(NowPlayingInfo.PlaybackSnapshot snapshot) {
-        if (currentSourceLink != null) currentSourceLink.bind(snapshot.musicDetail() == null
-                ? indi.mopelotus.musichud.beans.music.PlaybackSource.NONE : snapshot.musicDetail().getPlaybackSource());
-        if (staggeredLyricScrollView == null) {
+        if (staggeredLyricScrollView == null) return;
+        MusicDetail detail = snapshot.musicDetail();
+        // Idle rerolls publish a new snapshot while the playing track and its artwork stay put.
+        var previous = renderedSnapshot;
+        renderedSnapshot = snapshot;
+        if (previous != null && previous.musicDetail() == detail && previous.lyrics().equals(snapshot.lyrics())) {
+            restartProgressUpdater();
             return;
         }
-        updatePlaybackContent(snapshot.musicDetail(), snapshot.lyrics());
-        staggeredLyricScrollView.switchLyrics(snapshot.musicDetail(), snapshot.lyrics());
-        checkNextToPlay(snapshot.nextToPlay());
-    }
-
-    private View findQueueItem(QueueItem item) {
-        if (playQueueListView == null) return null;
-        for (int i = 0; i < playQueueListView.getChildCount(); i++) {
-            View row = playQueueListView.getChildAt(i);
-            if (item.queueUniqueID().equals(row.getTag())) return row;
+        bindMusic(detail);
+        updatePlaybackContent(detail, snapshot.lyrics());
+        if (hasNormalLyrics(snapshot.lyrics())) {
+            if (!staggeredLyricScrollView.isShowing(detail, snapshot.lyrics())) {
+                staggeredLyricScrollView.switchLyrics(detail, snapshot.lyrics());
+            }
+        } else {
+            staggeredLyricScrollView.clearLyrics();
         }
-        return null;
     }
 
     private void updatePlaybackContent(MusicDetail musicDetail, Collection<LyricLine> lyricLines) {
         if (staggeredLyricScrollView == null || videoPreview == null) return;
         boolean video = musicDetail != null && musicDetail != MusicDetail.NONE
                 && "video".equals(musicDetail.getSourceKind());
-        boolean hasVideoLyrics = lyricLines != null && !lyricLines.isEmpty();
+        boolean hasVideoLyrics = hasNormalLyrics(lyricLines);
         boolean showVideoPreview = video && !hasVideoLyrics;
-        staggeredLyricScrollView.setVisibility(showVideoPreview ? GONE : VISIBLE);
+        staggeredLyricScrollView.setVisibility(hasVideoLyrics ? VISIBLE : GONE);
         videoPreview.setVisibility(showVideoPreview ? VISIBLE : GONE);
-        if (queuePane != null) queuePane.setVisibility(showVideoPreview ? GONE : VISIBLE);
+        if (showVideoPreview && videoPreviewKey.equals(videoPreviewKey(musicDetail))) return;
         long requestGeneration = ++videoPreviewRequestGeneration;
         if (!showVideoPreview) {
             videoPreviewKey = "";
@@ -714,6 +507,10 @@ public class HomeView extends LinearLayout {
                 .orElse("Bilibili");
         videoPreviewMeta.setText(artists);
         videoPreviewDescription.setText(I18n.get(MusicHud.MOD_ID + ".text.video.loading"));
+        if (!isAttachedToWindow()) {
+            videoPreviewKey = "";
+            return;
+        }
         MusicHud.EXECUTOR.execute(() -> {
             try {
                 TuneWeaveVideo videoInfo = TuneWeaveClientService.getInstance()
@@ -765,28 +562,339 @@ public class HomeView extends LinearLayout {
         return timeSeparator > 0 ? publishedAt.substring(0, timeSeparator) : publishedAt;
     }
 
+    private static boolean hasNormalLyrics(@Nullable Collection<LyricLine> lines) {
+        return StaggeredLyricScrollView.hasDisplayableLyrics(lines);
+    }
+
+    private void bindMusic(@Nullable MusicDetail detail) {
+        if (infoColumn == null) {
+            return;
+        }
+        if (detail == null || detail.equals(MusicDetail.NONE)) {
+            bindIdle();
+            return;
+        }
+
+        Album album = detail.getAlbum();
+        int coverTarget = albumImage.getWidth();
+        if (coverTarget <= 0) {
+            coverTarget = dp(INFO_MAX_WIDTH_DP);
+        }
+        albumImage.loadUrl(album.getPicUrl(), coverTarget, coverTarget);
+        updateCoverScale(false);
+
+        name.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        name.setText(detail.getName());
+        artistsAndAlbum.setText(buildMetaText(detail));
+
+        Duration duration = Duration.of(detail.getDurationMillis(), ChronoUnit.MILLIS);
+        DateTimeFormatter formatter = formatterFor(duration);
+        total.setText(formatter.format(LocalTime.MIDNIGHT.plusSeconds(duration.toSeconds())));
+
+        progressBar.setVisibility(VISIBLE);
+        progressBar.setProgressFraction(nowPlayingInfo.getProgressRate());
+        applyAudioStatus(StreamAudioPlayer.getInstance().getStatus());
+
+        audioQualityWidget.bind(detail.getId());
+        mediaControlBar.bind(detail);
+        startProgressUpdater(detail, formatter, duration);
+    }
+
+    private void bindIdle() {
+        albumImage.loadUrl(MusicHud.ICON_BASE64);
+        updateCoverScale(false);
+        name.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        name.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
+        artistsAndAlbum.setText("");
+        mediaControlBar.bind(null);
+        progressBar.setIndeterminate(false);
+        progressBar.setProgressFraction(0f);
+        progressBar.setVisibility(GONE);
+        played.setText("");
+        total.setText("");
+        audioQualityWidget.clear();
+        progressUpdater.stop();
+    }
+
+    private CharSequence buildMetaText(MusicDetail detail) {
+        Context context = getContext();
+        SpannableStringBuilder builder = new SpannableStringBuilder();
+        boolean track = !"video".equals(detail.getSourceKind()) && !"podcast_episode".equals(detail.getSourceKind())
+                && !"radio_station".equals(detail.getSourceKind());
+        List<Artist> artists = detail.getArtists();
+        for (int i = 0; i < artists.size(); i++) {
+            Artist artist = artists.get(i);
+            if (i > 0) {
+                builder.append(" / ");
+            }
+            int start = builder.length();
+            builder.append(artist.getName());
+            int end = builder.length();
+            if (track && !artist.getSourceRef().isBlank()) {
+                builder.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NotNull View widget) {
+                        RouterContainer routerContainer = RouterContainer.getInstance();
+                        if (routerContainer != null) {
+                            routerContainer.pushNavigate(new ArtistDetailView(context, artist));
+                        }
+                    }
+
+                    @Override
+                    public void updateDrawState(@NotNull TextPaint ds) {
+                        ds.setColor(Theme.SECONDARY_TEXT_COLOR);
+                        ds.setUnderline(false);
+                    }
+                }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                builder.setSpan(new ForegroundColorSpan(Theme.TERTIARY_TEXT_COLOR),
+                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+
+        Album album = detail.getAlbum();
+        String albumName = album.getName() == null ? "" : album.getName();
+        if (!Album.NONE.equals(album) && !albumName.isBlank()) {
+            if (!builder.isEmpty()) {
+                builder.append(" - ");
+            }
+            int start = builder.length();
+            builder.append(albumName);
+            int end = builder.length();
+            if (track && !album.getSourceRef().isBlank()) {
+                builder.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NotNull View widget) {
+                        RouterContainer routerContainer = RouterContainer.getInstance();
+                        if (routerContainer != null) {
+                            routerContainer.pushNavigate(new MusicCollectionDetailView(context, album));
+                        }
+                    }
+
+                    @Override
+                    public void updateDrawState(@NotNull TextPaint ds) {
+                        ds.setColor(Theme.SECONDARY_TEXT_COLOR);
+                        ds.setUnderline(false);
+                    }
+                }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                builder.setSpan(new ForegroundColorSpan(Theme.TERTIARY_TEXT_COLOR),
+                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return builder;
+    }
+
+    private static DateTimeFormatter formatterFor(Duration duration) {
+        return duration.toHoursPart() >= 1 ? TIME_WITH_HOUR : TIME_WITHOUT_HOUR;
+    }
+
+    private void startProgressUpdater(MusicDetail detail, DateTimeFormatter formatter, Duration duration) {
+        NowPlayingInfo.PlaybackSnapshot snapshot = nowPlayingInfo.snapshot();
+        if (snapshot.musicDetail() != detail) return;
+        progressUpdater.start(() -> ACTIVE_INSTANCE.isCurrent(this) && isShown()
+                        && nowPlayingInfo.snapshot() == snapshot && progressBar != null,
+                () -> nowPlayingInfo.getPlayedDuration().toMillis(), duration.toMillis(), refreshText -> {
+                    if (refreshText) {
+                        played.setText(formatter.format(LocalTime.MIDNIGHT.plusSeconds(
+                                nowPlayingInfo.getPlayedDuration().toSeconds())));
+                    }
+                    progressBar.setProgressFraction(nowPlayingInfo.getProgressRate());
+                });
+    }
+
+    private void applyAudioStatus(StreamAudioPlayer.Status status) {
+        if (progressBar == null) {
+            return;
+        }
+        progressBar.setIndeterminate(status == StreamAudioPlayer.Status.BUFFERING
+                || status == StreamAudioPlayer.Status.RETRYING);
+    }
+
+    private boolean isCoverExpanded() {
+        MusicDetail detail = NowPlayingInfo.getInstance().getCurrentlyPlayingMusicDetail();
+        // Match playback: use slider values rather than Dynamic FPS focus/idle multipliers.
+        float targetGain = indi.mopelotus.musichud.client.audio.PlaybackGain.calculate(
+                (float)clientConfig.getSoundVolume(), clientConfig.getMixWithVanillaSoundVolume(),
+                clientConfig.getMuted(), Minecraft.getInstance().options.getSoundSourceOptionInstance(SoundSource.MASTER).get().floatValue(),
+                Minecraft.getInstance().options.getSoundSourceOptionInstance(SoundSource.MUSIC).get().floatValue(), 1);
+        if (detail == null || detail.equals(MusicDetail.NONE) || targetGain == 0) {
+            return false;
+        }
+        StreamAudioPlayer.Status status = StreamAudioPlayer.getInstance().getStatus();
+        return status == StreamAudioPlayer.Status.PLAYING;
+    }
+
+    public void updateCoverScale(boolean animate) {
+        View cover = coverContainer != null ? coverContainer : albumImage;
+        if (cover == null) {
+            return;
+        }
+        float target = isCoverExpanded() ? 1f : COVER_MIN_SCALE;
+        cancelCoverScaleAnimator();
+        if (!animate) {
+            cover.setScaleX(target);
+            cover.setScaleY(target);
+            return;
+        }
+        ObjectAnimator scaleX = ObjectAnimator.ofFloat(cover, View.SCALE_X, target);
+        ObjectAnimator scaleY = ObjectAnimator.ofFloat(cover, View.SCALE_Y, target);
+        for (ObjectAnimator animator : new ObjectAnimator[]{scaleX, scaleY}) {
+            animator.setInterpolator(COVER_SCALE_INTERPOLATOR);
+            animator.setDuration(COVER_SCALE_DURATION_MS);
+        }
+        AnimatorSet set = new AnimatorSet();
+        set.playTogether(scaleX, scaleY);
+        coverScaleAnimator = set;
+        set.start();
+    }
+
+    private void cancelCoverScaleAnimator() {
+        if (coverScaleAnimator != null) {
+            coverScaleAnimator.cancel();
+            coverScaleAnimator = null;
+        }
+    }
+
+    @Override
+    protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) {
+            restartProgressUpdater();
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            restartProgressUpdater();
+        }
+    }
+
+    private void restartProgressUpdater() {
+        if (progressBar == null) {
+            return;
+        }
+        MusicDetail detail = nowPlayingInfo.getCurrentlyPlayingMusicDetail();
+        if (detail == null || detail.equals(MusicDetail.NONE)) {
+            return;
+        }
+        Duration duration = Duration.of(detail.getDurationMillis(), ChronoUnit.MILLIS);
+        startProgressUpdater(detail, formatterFor(duration), duration);
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         ACTIVE_INSTANCE.attach(this);
-        if (rebuildOnAttach) {
-            rebuildOnAttach = false;
-            refresh();
-            return;
-        }
-        if (rotateNextButton != null) rotateNextButton.setEnabled(true);
+        renderedSnapshot = null;
+        notificationGeneration = callbackGeneration.next();
         subscribePlaybackState();
-        applyPlaybackSnapshot(NowPlayingInfo.getInstance().snapshot());
+        applyPlaybackSnapshot(nowPlayingInfo.snapshot());
+        if (!audioListenerRegistered) {
+            StreamAudioPlayer.getInstance().getStatusChangeListener().add(statusListener);
+            audioListenerRegistered = true;
+        }
+        applyAudioStatus(StreamAudioPlayer.getInstance().getStatus());
+        updateCoverScale(false);
+    }
+
+    private void subscribePlaybackState() {
+        if (playbackStateRegister == null) {
+            playbackStateRegister = NowPlayingInfo.getInstance()
+                    .addPlaybackStateListener(playbackStateListener);
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        rebuildOnAttach = true;
-        pendingNextToPlay = null;
-        cancelNextToPlayAnimation();
+        progressUpdater.stop();
+        cancelCoverScaleAnimator();
+        if (audioQualityWidget != null) {
+            audioQualityWidget.clear();
+        }
+        if (audioListenerRegistered) {
+            StreamAudioPlayer.getInstance().getStatusChangeListener().remove(statusListener);
+            audioListenerRegistered = false;
+        }
         notificationGeneration = callbackGeneration.next();
-        super.onDetachedFromWindow();
-        releaseSubscriptions();
+        videoPreviewKey = "";
+        videoPreviewRequestGeneration++;
+        if (playbackStateRegister != null) {
+            playbackStateRegister.unregister();
+            playbackStateRegister = null;
+        }
+        renderedSnapshot = null;
         ACTIVE_INSTANCE.detach(this);
+        super.onDetachedFromWindow();
+    }
+
+    /**
+     * Cover and everything below it share one width. The cover is square, so its height is also
+     * that width; the content height depends on it too, hence the small settling loop.
+     */
+    private static final class InfoColumn extends ViewGroup {
+        private final View cover;
+        private final LinearLayout content;
+
+        InfoColumn(Context context, View cover, LinearLayout content) {
+            super(context);
+            this.cover = cover;
+            this.content = content;
+            // The layout frame lags behind the final child sizes while HomeView animates a
+            // column resize, so clipping here would cut the cover mid-transition.
+            setClipChildren(false);
+            addView(cover, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            addView(content, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int maxWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                    ? Math.max(getWidth(), 0) : MeasureSpec.getSize(widthMeasureSpec);
+            int maxHeight = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+                    ? Integer.MAX_VALUE : MeasureSpec.getSize(heightMeasureSpec);
+            // The cover is square with the column width as its side, so the column may never be
+            // wider than the height the page grants it.
+            int heightCap = maxHeight == Integer.MAX_VALUE
+                    ? maxWidth : Math.min(maxWidth, maxHeight);
+            int minWidth = Math.min(dp(INFO_MIN_WIDTH_DP), heightCap);
+
+            // Content height is non-increasing in width, so shrinking from the widest candidate
+            // only moves one way and settles in a couple of passes.
+            //noinspection SuspiciousNameCombination
+            int columnWidth = heightCap;
+            int contentHeight = measureContent(columnWidth);
+            for (int i = 0; i < INFO_FIT_PASSES; i++) {
+                int fit = maxHeight == Integer.MAX_VALUE
+                        ? maxWidth : maxHeight - dp(INFO_COVER_GAP_DP) - contentHeight;
+                int next = Math.clamp(fit, minWidth, heightCap);
+                if (next == columnWidth) {
+                    break;
+                }
+                columnWidth = next;
+                contentHeight = measureContent(columnWidth);
+            }
+
+            cover.measure(MeasureSpec.makeMeasureSpec(columnWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(columnWidth, MeasureSpec.EXACTLY));
+            int totalHeight = columnWidth + dp(INFO_COVER_GAP_DP) + contentHeight;
+            setMeasuredDimension(columnWidth, Math.min(totalHeight, maxHeight));
+        }
+
+        private int measureContent(int width) {
+            content.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            return content.getMeasuredHeight();
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int width = right - left;
+            cover.layout(0, 0, width, width);
+            int contentTop = width + dp(INFO_COVER_GAP_DP);
+            content.layout(0, contentTop, width, contentTop + content.getMeasuredHeight());
+        }
     }
 }

@@ -10,15 +10,14 @@ import icyllis.modernui.util.StateSet;
 import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.Button;
-import icyllis.modernui.widget.ImageButton;
 import icyllis.modernui.widget.ImageView;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
-import icyllis.modernui.graphics.drawable.InsetDrawable;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.TextUtils;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.HorizontalScrollView;
 import indi.mopelotus.musichud.client.ui.layouts.VirtualizedCardGrid;
 import java.util.List;
 import java.util.ArrayList;
@@ -53,10 +52,7 @@ import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -99,7 +95,6 @@ public class AccountView extends LinearLayout {
                 }
             }
         }
-//        refresh(false);
         instance = this;
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override
@@ -120,7 +115,6 @@ public class AccountView extends LinearLayout {
     private Button buildCard(Context context, InsetBackgroundFactory background, ViewGroup target,
                            String key, String icon, View.OnClickListener onClick) {
         Button button = new Button(context);
-        button.setTextSize(Theme.TEXT_SIZE_LARGE);
         SpannableString label = new SpannableString("  " + I18n.get(MusicHud.MOD_ID + key));
         Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + icon);
         if (image != null) label.setSpan(ImageUtils.getIconSpan(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -128,25 +122,10 @@ public class AccountView extends LinearLayout {
         button.setSingleLine(true);
         button.setGravity(Gravity.CENTER);
         background.applyBackgroundTo(button);
-        button.setOnClickListener(onClick);
-        // Capability-dependent text actions can arrive after refresh/logout were added.
-        int index = 0;
-        while (index < target.getChildCount() && !(target.getChildAt(index) instanceof ImageButton)) index++;
-        target.addView(button, index, new LayoutParams(WRAP_CONTENT, dp(40)));
-        return button;
-    }
-
-    private void buildIcon(Context context, InsetBackgroundFactory background, ViewGroup target,
-                           String key, String icon, View.OnClickListener onClick) {
-        ImageButton button = new ImageButton(context);
-        background.applyBackgroundTo(button);
-        button.setTooltipText(I18n.get(MusicHud.MOD_ID + key));
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + icon);
-        if (image != null) button.setImageDrawable(new InsetDrawable(
-                new ScaledImageDrawable(context.getResources(), image, dp(12), dp(16)), dp(3)));
-        button.setOnClickListener(onClick);
+        if (onClick != null) button.setOnClickListener(onClick);
+        button.setTextSize(Theme.TEXT_SIZE_NORMAL);
         target.addView(button, new LayoutParams(WRAP_CONTENT, dp(40)));
+        return button;
     }
 
     private void unregisterCollectionListeners() {
@@ -184,7 +163,7 @@ public class AccountView extends LinearLayout {
         unregisterCollectionListeners();
         removeAllViews();
         setOrientation(LinearLayout.VERTICAL);
-        setLayoutParams(new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         Context context = getContext();
 
         TuneWeavePlatform activePlatform = tuneWeave.defaultPlatform();
@@ -192,9 +171,6 @@ public class AccountView extends LinearLayout {
             selectedPlatform = activePlatform;
         }
 
-        LinearLayout platformTabs = new LinearLayout(context);
-        platformTabs.setOrientation(LinearLayout.HORIZONTAL);
-        platformTabs.setGravity(Gravity.CENTER);
         PlatformSelector platformSelector = new PlatformSelector(context, TuneWeavePlatform.values());
         platformSelector.setSelectedPlatform(selectedPlatform);
         platformSelector.setOnPlatformSelectedListener(platform -> {
@@ -212,13 +188,10 @@ public class AccountView extends LinearLayout {
                     showingUniPlaylists = true;
                     refresh(false);
                 });
-        platformTabs.addView(platformSelector, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        LayoutParams platformTabsParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        platformTabsParams.setMargins(0, dp(16), 0, dp(8));
-        HorizontalScrollView tabsScroll = new HorizontalScrollView(context);
-        tabsScroll.setFillViewport(true);
-        tabsScroll.addView(platformTabs, new ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        addView(tabsScroll, platformTabsParams);
+        LayoutParams platformTabsParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        platformTabsParams.gravity = Gravity.CENTER_HORIZONTAL;
+        platformTabsParams.setMargins(0, dp(12), 0, dp(16));
+        addView(AccountChrome.platformRail(platformSelector), platformTabsParams);
 
         tuneWeave.setDefaultPlatform(selectedPlatform);
         if (showingUniPlaylists) {
@@ -233,6 +206,7 @@ public class AccountView extends LinearLayout {
             if (!tuneWeave.savedAccounts(selectedPlatform).isEmpty() || addingAccount) {
                 Button accounts = new Button(context);
                 accounts.setText(I18n.get(MusicHud.MOD_ID + ".button.switchAccount"));
+                AccountChrome.styleButton(accounts, false);
                 accounts.setOnClickListener(v -> {
                     tuneWeave.cancelLogins();
                     addingAccount = false;
@@ -242,7 +216,9 @@ public class AccountView extends LinearLayout {
                 addView(accounts, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             }
             LoginView loginView = new LoginView(context, false);
-            addView(loginView, new LayoutParams(MATCH_PARENT, 0, 1));
+            LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            loginParams.gravity = Gravity.CENTER_HORIZONTAL;
+            addView(loginView, loginParams);
             return;
         }
 
@@ -260,17 +236,17 @@ public class AccountView extends LinearLayout {
         setGravity(Gravity.TOP);
         LinearLayout topPanel = new LinearLayout(context);
         topPanel.setOrientation(LinearLayout.HORIZONTAL);
-        topPanel.setGravity(Gravity.LEFT);
+        topPanel.setGravity(Gravity.CENTER_VERTICAL);
 
         UrlImageView avatar = new UrlImageView(context);
         avatar.setCircular(true);
-        LayoutParams layoutParams = new LayoutParams(dp(80), dp(80));
+        LayoutParams layoutParams = new LayoutParams(dp(68), dp(68));
         avatar.setLayoutParams(layoutParams);
         topPanel.addView(avatar);
         avatar.loadUrl(avatarUrl == null || avatarUrl.isBlank() ? MusicHud.ICON_BASE64 : avatarUrl);
 
         LayoutParams infoLp1 = new LayoutParams(0, WRAP_CONTENT, 1);
-        infoLp1.setMargins(dp(8), 0, 0, 0);
+        infoLp1.setMargins(dp(16), 0, dp(8), 0);
         LinearLayout infoLayout = new LinearLayout(context);
         infoLayout.setOrientation(VERTICAL);
         infoLayout.setGravity(Gravity.CENTER_VERTICAL);
@@ -279,6 +255,9 @@ public class AccountView extends LinearLayout {
         LayoutParams nameLayoutParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         TextView nickName = new TextView(context);
         nickName.setSingleLine(true);
+        nickName.setTextStyle(TextPaint.BOLD);
+        nickName.setEllipsize(TextUtils.TruncateAt.END);
+        nickName.setTooltipText(displayName);
         nickName.setTextSize(Theme.TEXT_SIZE_LARGER);
         nickName.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         nickName.setText(displayName);
@@ -289,7 +268,10 @@ public class AccountView extends LinearLayout {
         id.setSingleLine(true);
         id.setTextSize(Theme.TEXT_SIZE_NORMAL);
         id.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        id.setText(displayId);
+        String platformName = I18n.get(MusicHud.MOD_ID + ".platform." + selectedPlatform.apiName());
+        id.setText(displayId.isBlank() ? platformName : platformName + " · " + displayId);
+        id.setEllipsize(TextUtils.TruncateAt.END);
+        id.setVisibility(displayId.isBlank() && displayName.equals(platformName) ? GONE : VISIBLE);
         infoLayout.addView(id, idLayoutParams);
 
         LinearLayout membership = new LinearLayout(context);
@@ -324,23 +306,28 @@ public class AccountView extends LinearLayout {
         } catch (RuntimeException unavailable) { /* Optional metadata must not block account collections. */ }
 
 
+        AccountChrome.icon(topPanel, "rotate_cw.png", ".button.refresh", () -> refresh(true));
+        AccountChrome.icon(topPanel, "log_out.png", ".button.logout", () -> clientLoginService.logout());
+        LayoutParams topPanelLayoutParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        topPanelLayoutParams.setMargins(dp(6), dp(4), dp(6), dp(12));
+        addView(topPanel, topPanelLayoutParams);
+
         InsetBackgroundFactory cardBackground = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(4))
+                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(12))
                 .padding(new InsetBackgroundFactory.Padding(dp(8), dp(6), dp(8), dp(6))).build();
         FlexWrapLayout buttons = new FlexWrapLayout(context);
         buttons.setAnimationsEnabled(false);
         buttons.setLineGravity(Gravity.CENTER_VERTICAL);
-        infoLayout.addView(buttons, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        buildCard(context, cardBackground, buttons, ".button.switchAccount", "square_user_round.png", view -> {
+        LayoutParams buttonsParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        buttonsParams.setMargins(0, 0, 0, dp(24));
+        addView(buttons, buttonsParams);
+        Button switchAccount = buildCard(context, cardBackground, buttons, ".button.switchAccount", "square_user_round.png", view -> {
             if (!callbacks.isCurrent(generation)) return;
             choosingAccount = true;
             refresh(false);
         });
-        Button historyButton = buildCard(context, cardBackground, buttons, ".button.history", "rotate_ccw_clock.png", view -> {
-            if (!callbacks.isCurrent(generation)) return;
-            RouterContainer router = RouterContainer.getInstance();
-            if (router != null) router.pushNavigate(new RecentHistoryView(context, selectedPlatform));
-        });
+        AccountChrome.styleButton(switchAccount, true);
+        Button historyButton = buildCard(context, cardBackground, buttons, ".button.history", "rotate_ccw_clock.png", null);
         if (selectedPlatform == TuneWeavePlatform.NETEASE) {
             buildCard(context, cardBackground, buttons, ".button.cloud", "cloud.png", view ->
                     RouterContainer.getInstance().pushNavigate(new CloudView(context)));
@@ -351,16 +338,6 @@ public class AccountView extends LinearLayout {
                 RouterContainer.getInstance().pushNavigate(new PlatformPlaylistManagerView(context)));
         historyButton.setVisibility(GONE);
         managerButton.setVisibility(GONE);
-        InsetBackgroundFactory iconBackground = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(6), dp(6), dp(6), dp(6))).build();
-        buildIcon(context, iconBackground, buttons, ".button.refresh", "rotate_cw.png", view -> refresh(true));
-        buildIcon(context, iconBackground, buttons, ".button.logout", "log_out.png", view -> clientLoginService.logout());
-
-        LayoutParams topPanelLayoutParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        topPanelLayoutParams.setMargins(0, dp(32), 0, dp(32));
-        addView(topPanel, topPanelLayoutParams);
-
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(VERTICAL);
         content.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -377,6 +354,7 @@ public class AccountView extends LinearLayout {
             TextView myPlaylistsText = new TextView(context);
             myPlaylistsText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             myPlaylistsText.setTextSize(Theme.TEXT_SIZE_LARGE);
+            myPlaylistsText.setTextStyle(TextPaint.BOLD);
             myPlaylistsText.setText(I18n.get(MusicHud.MOD_ID + (tuneWeave.defaultPlatform() == TuneWeavePlatform.BILIBILI ? ".text.myBilibiliCollections" : ".text.myPlaylists")));
             LayoutParams titleParam = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             titleParam.setMargins(0, 0, 0, dp(16));
@@ -396,6 +374,7 @@ public class AccountView extends LinearLayout {
             TextView subscribedPlaylistsText = new TextView(context);
             subscribedPlaylistsText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             subscribedPlaylistsText.setTextSize(Theme.TEXT_SIZE_LARGE);
+            subscribedPlaylistsText.setTextStyle(TextPaint.BOLD);
             subscribedPlaylistsText.setText(I18n.get(MusicHud.MOD_ID + (tuneWeave.defaultPlatform() == TuneWeavePlatform.BILIBILI ? ".text.myCollectedBilibiliCollections" : ".text.mySubscribedPlaylists")));
             LayoutParams titleParam = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             titleParam.setMargins(0, 0, 0, dp(16));
@@ -415,6 +394,7 @@ public class AccountView extends LinearLayout {
             TextView subscribedAlbumsText = new TextView(context);
             subscribedAlbumsText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             subscribedAlbumsText.setTextSize(Theme.TEXT_SIZE_LARGE);
+            subscribedAlbumsText.setTextStyle(TextPaint.BOLD);
             subscribedAlbumsText.setText(I18n.get(MusicHud.MOD_ID + ".text.myAlbums"));
             LayoutParams titleParam = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             titleParam.setMargins(0, 0, 0, dp(16));
@@ -434,6 +414,7 @@ public class AccountView extends LinearLayout {
             TextView artistText = new TextView(context);
             artistText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             artistText.setTextSize(Theme.TEXT_SIZE_LARGE);
+            artistText.setTextStyle(TextPaint.BOLD);
             artistText.setText(I18n.get(MusicHud.MOD_ID + ".text.myArtists"));
             LayoutParams titleParam = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             titleParam.setMargins(0, 0, 0, dp(16));
@@ -448,11 +429,21 @@ public class AccountView extends LinearLayout {
         TuneWeavePlatform platform = selectedPlatform;
         this.<java.util.Set<String>>loadModule((refresh, partial) -> CompletableFuture.supplyAsync(
                 tuneWeave.prepareViewRequest(() -> tuneWeave.capabilities(platform)), MusicHud.EXECUTOR), content, capabilities -> {
-            historyButton.setVisibility(capabilities.stream().anyMatch(c -> c.startsWith("recent_") && c.endsWith("_history")) ? VISIBLE : GONE);
+            var historyKinds = RecentHistoryView.supportedKinds(capabilities);
+            historyButton.setVisibility(historyKinds.isEmpty() ? GONE : VISIBLE);
+            historyButton.setOnClickListener(v -> {
+                if (!callbacks.isCurrent(generation)) return;
+                RouterContainer router = RouterContainer.getInstance();
+                if (router != null) router.pushNavigate(new RecentHistoryView(context, platform, historyKinds));
+            });
             managerButton.setVisibility(capabilities.contains("playlist_write") ? VISIBLE : GONE);
             for (var kind : indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePersonalLibrary.Kind.values()) {
                 if (capabilities.contains(kind.capability))
-                    buildCard(context, cardBackground, buttons, ".library." + kind.key(), "list_music.png", view -> {
+                    buildCard(context, cardBackground, buttons, ".library." + kind.key(), switch (kind) {
+                        case PURCHASED_TRACKS -> "audio_lines.png";
+                        case DIGITAL_ALBUMS, PURCHASED_ALBUMS -> "disc_album.png";
+                        case SUBMISSIONS -> "upload.png";
+                    }, view -> {
                         if (!callbacks.isCurrent(generation)) return;
                         var router = RouterContainer.getInstance();
                         if (router != null) router.pushNavigate(new PersonalLibraryView(context, platform, kind));
@@ -485,7 +476,7 @@ public class AccountView extends LinearLayout {
             }
         };
         panel.setOrientation(VERTICAL);
-        panel.setPadding(dp(24), dp(24), dp(24), dp(24));
+        AccountChrome.panel(panel, 20);
         LayoutParams panelParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         panelParams.gravity = Gravity.CENTER_HORIZONTAL;
         addView(panel, panelParams);
@@ -493,6 +484,7 @@ public class AccountView extends LinearLayout {
         TextView title = new TextView(context);
         title.setText(I18n.get(MusicHud.MOD_ID + ".button.switchAccount"));
         title.setTextSize(Theme.TEXT_SIZE_LARGER);
+        title.setTextStyle(TextPaint.BOLD);
         title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         panel.addView(title, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView platformName = new TextView(context);
@@ -516,7 +508,7 @@ public class AccountView extends LinearLayout {
             LinearLayout card = new LinearLayout(context);
             card.setOrientation(HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setMinimumHeight(dp(88));
+            card.setMinimumHeight(dp(72));
             card.setFocusable(true);
             ColorStateList colors = new ColorStateList(new int[][]{
                     new int[]{icyllis.modernui.R.attr.state_pressed},
@@ -524,7 +516,7 @@ public class AccountView extends LinearLayout {
                     new int[]{icyllis.modernui.R.attr.state_focused}, StateSet.WILD_CARD},
                     new int[]{0x38E0BFB7, 0x28E0BFB7, 0x28E0BFB7, account.selected() ? 0x25E0BFB7 : 0x18FFFFFF});
             InsetBackgroundFactory.builder().cornerRadius(dp(12)).backgroundColor(colors)
-                    .padding(new InsetBackgroundFactory.Padding(dp(16), dp(16), dp(16), dp(16))).build()
+                    .padding(new InsetBackgroundFactory.Padding(dp(12), dp(10), dp(12), dp(10))).build()
                     .applyBackgroundTo(card);
 
             FrameLayout avatarContainer = new FrameLayout(context);
@@ -595,13 +587,14 @@ public class AccountView extends LinearLayout {
         panel.addView(actions, actionsParams);
         var background = InsetBackgroundFactory.builder().cornerRadius(dp(8)).backgroundColor(Theme.GHOST_BUTTON_STATES)
                 .padding(new InsetBackgroundFactory.Padding(dp(12), dp(8), dp(12), dp(8))).build();
-        buildCard(context, background, actions, ".button.addAccount", "list_plus.png", v -> {
+        Button addAccount = buildCard(context, background, actions, ".button.addAccount", "list_plus.png", v -> {
             if (!callbacks.isCurrent(generation)) return;
             tuneWeave.cancelLogins();
             choosingAccount = false;
             addingAccount = true;
             refresh(false);
         });
+        AccountChrome.styleButton(addAccount, true);
         buildCard(context, background, actions, ".button.back", "arrow_left.png", v -> {
             if (!callbacks.isCurrent(generation)) return;
             finishAccountFlow();
@@ -660,6 +653,7 @@ public class AccountView extends LinearLayout {
                     status.addView(message);
                     Button retry = new Button(getContext());
                     retry.setText(I18n.get(MusicHud.MOD_ID + ".button.retry"));
+                    AccountChrome.styleButton(retry, true);
                     retry.setOnClickListener(view -> {
                         if (!callbacks.isCurrent(generation)) return;
                         section.removeView(status);

@@ -3,17 +3,16 @@ package indi.mopelotus.musichud.client.ui.pages;
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.View;
 import icyllis.modernui.widget.EditText;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.function.BiConsumer;
-
-import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
-import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Edits the client-owned name and description of a local Uni Playlist. */
 final class UniPlaylistMetadataDialog {
@@ -29,7 +28,11 @@ final class UniPlaylistMetadataDialog {
         name.setSingleLine(true);
         name.setHint(text(".text.uniPlaylist.metadataNameHint"));
         name.setText(initialName == null ? "" : initialName);
-        form.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        form.addView(name, UniLibraryStyle.field(form));
+        TextView validation = UniLibraryStyle.caption(context, text(".text.uniPlaylist.nameRequired"));
+        validation.setTextColor(Theme.ERROR_TEXT_COLOR);
+        validation.setVisibility(View.GONE);
+        form.addView(validation, UniLibraryStyle.field(form));
 
         EditText description = new EditText(context, null, R.attr.editTextOutlinedStyle);
         description.setMinLines(3);
@@ -37,16 +40,18 @@ final class UniPlaylistMetadataDialog {
         description.setGravity(Gravity.TOP | Gravity.LEFT);
         description.setHint(text(".text.uniPlaylist.descriptionHint"));
         description.setText(initialDescription == null ? "" : initialDescription);
-        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        descriptionParams.setMargins(0, form.dp(8), 0, 0);
-        form.addView(description, descriptionParams);
+        form.addView(description, UniLibraryStyle.field(form));
 
         TextView title = new TextView(context);
         title.setText(text(titleKey));
         new Modal(context, title, form,
                 new Modal.ActionButton(text(".button.confirm"), (button, dialog) -> {
                     String playlistName = name.getText().toString().trim();
-                    if (playlistName.isBlank()) return;
+                    if (playlistName.isBlank()) {
+                        validation.setVisibility(View.VISIBLE);
+                        name.requestFocus();
+                        return;
+                    }
                     dialog.dismiss();
                     onConfirm.accept(playlistName, description.getText().toString().trim());
                 }),

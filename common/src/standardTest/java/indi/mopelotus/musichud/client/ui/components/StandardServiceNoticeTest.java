@@ -47,6 +47,41 @@ class StandardServiceNoticeTest {
         }
     }
 
+    @Test void invalidDestinationCannotStartAnotherDownloadOrModifyAnExistingFile() throws Exception {
+        Path occupied = Files.writeString(temp.resolve("not-a-directory"), "keep");
+        try (var e = new Environment(temp)) {
+            e.openDownload();
+            e.drain();
+            Object dialog = e.last();
+            e.click(dialog, 0); // cancel the onboarding transfer and edit its destination
+            e.drain();
+            assertEquals("IDLE", e.page());
+            View body = (View) dialog.getClass().getMethod("body").invoke(dialog);
+            var destination = findDirectoryField(body);
+            assertNotNull(destination);
+            for (String invalid : List.of("  ", occupied.toString())) {
+                destination.setText(invalid);
+                e.click(dialog, 0);
+                e.drain();
+                assertEquals("IDLE", e.page());
+                assertEquals(1, e.downloads());
+                assertTrue(e.texts(dialog).contains(".invalidDirectory"));
+            }
+            assertEquals("keep", Files.readString(occupied));
+        }
+    }
+
+    private static icyllis.modernui.widget.EditText findDirectoryField(View view) {
+        if (view instanceof icyllis.modernui.widget.EditText input) return input;
+        if (view instanceof icyllis.modernui.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                var field = findDirectoryField(group.getChildAt(i));
+                if (field != null) return field;
+            }
+        }
+        return null;
+    }
+
     @Test void theFirstExplicitChoiceWinsDuringDismissAnimation() throws Exception {
         try (var e = new Environment(temp)) {
             e.attach(); e.drain(); Object notice = e.last();
@@ -280,7 +315,7 @@ class StandardServiceNoticeTest {
             s.put(ROOT + "MusicHud", "public class MusicHud { public static final String MOD_ID=\"musichud_tuneweave\";public static java.nio.file.Path config;public static java.nio.file.Path getConfigDirectory(){return config;}public static final org.apache.logging.log4j.Logger LOGGER=org.apache.logging.log4j.LogManager.getLogger(); }");
             s.put("net.minecraft.client.resources.language.I18n", "public class I18n {public static String get(String key,Object...args){return key.endsWith(\".description.url\")?\"{url}\":key;} }");
             s.put(ROOT + "client.ui.ToastUtil", "public class ToastUtil {public static void show(CharSequence s){} }");
-            s.put(ROOT + "client.utils.ui.InsetBackgroundFactory", "public class InsetBackgroundFactory {public void applyBackgroundTo(icyllis.modernui.view.View v){} public static InsetBackgroundFactoryBuilder builder(){return new InsetBackgroundFactoryBuilder();}public static class InsetBackgroundFactoryBuilder {public InsetBackgroundFactory build(){return new InsetBackgroundFactory();}} }");
+            s.put(ROOT + "client.utils.ui.InsetBackgroundFactory", "public class InsetBackgroundFactory {public icyllis.modernui.graphics.drawable.ShapeDrawable applyBackgroundTo(icyllis.modernui.view.View v){return null;} public static InsetBackgroundFactoryBuilder builder(){return new InsetBackgroundFactoryBuilder();}public static class InsetBackgroundFactoryBuilder {public InsetBackgroundFactory build(){return new InsetBackgroundFactory();}} }");
             s.put(ROOT + "interfaces.ServerConfig", "public interface ServerConfig {static ServerConfig getInstance(){return new Impl();}String getServerApiBinaryExecutablePath();void setServerApiBinaryExecutablePath(String s);void save();class Impl implements ServerConfig {public static String path;public String getServerApiBinaryExecutablePath(){return path;}public void setServerApiBinaryExecutablePath(String s){path=s;}public void save(){}} }");
             s.put(ROOT + "server.api.ApiServerManager", "public class ApiServerManager {public static ApiServerManager getInstance(){return null;}public void restartApiServer(){throw new AssertionError(\"external process started\");} }");
             s.put(ROOT + "server.api.ApiServerFetcher", "public class ApiServerFetcher {public static final String TUNEWEAVE_MANIFEST_URL=\"https://example.invalid/manifest\";public enum DownloadProxy{AUTO,DIRECT,PROXY}public record ReleaseSummary(String tag,String title,String htmlUrl,String publishedAt){} }");
@@ -341,6 +376,7 @@ class StandardServiceNoticeTest {
                     public void setOnDismissListener(icyllis.modernui.widget.PopupWindow.OnDismissListener l){listener=l;}
                     public void dismiss(){if(!showing)return;showing=false;var captured=listener;if(captured!=null)indi.mopelotus.musichud.test.Scheduler.work.add(captured::onDismiss);}
                     public void click(int i){buttons[i].action.accept(buttons[i],this);}
+                    public icyllis.modernui.view.View body(){return content;}
                     public String texts(){return text(title)+text(content);} private String text(icyllis.modernui.view.View v){String s=v instanceof icyllis.modernui.widget.TextView t?t.getText().toString():"";if(v instanceof icyllis.modernui.view.ViewGroup g)for(int i=0;i<g.getChildCount();i++)s+=text(g.getChildAt(i));return s;}
                     public static class ActionButton {String text;final java.util.function.BiConsumer<ActionButton,Modal> action;icyllis.modernui.widget.Button button;
                         public ActionButton(String t,java.util.function.BiConsumer<ActionButton,Modal>a){text=t;action=a;}
