@@ -18,6 +18,7 @@ import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ProgressBar;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrite;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.music.Privacy;
@@ -25,6 +26,8 @@ import indi.mopelotus.musichud.beans.state.IMusicTrackState;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
 import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.services.music.MusicService;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
+import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
@@ -184,11 +187,13 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
                         Boolean current = currentStates.get(pid);
                         if (original != null && current != null && !Objects.equals(original, current)) {
                             IMusicTrackState.IPlaylistSubState subState = subStates.get(pid);
-                            if (current) {
-                                subState.add();
-                            } else {
-                                subState.remove();
-                            }
+                            Object scope = MusicEntityCache.captureGeneration();
+                            (current ? subState.add() : subState.remove()).whenComplete((ignored, failure) -> {
+                                if (UnconfirmedFavoriteWrite.matches(failure)) MuiModApi.postToUiThread(() -> {
+                                    if (scope == MusicEntityCache.captureGeneration())
+                                        ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.favoriteUnconfirmed"));
+                                });
+                            });
                         }
                     });
                     modal.dismiss();
