@@ -11,6 +11,42 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConfigIdentityMigrationTest {
     @TempDir Path directory;
 
+    @Test void appearanceSettingsMigrateClampAndRoundTrip() throws Exception {
+        Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml");
+        Path previous = MusicHud.getConfigDirectory();
+        MusicHud.setConfigDirectory(directory);
+        try {
+            Files.writeString(active, """
+                    mainScreenAdditionalBackgroundDarken = 0.38
+                    panelBrightness = NaN
+                    panelOpacity = Infinity
+                    guiBackgroundSamplingBlurRadius = -3
+                    hudBackgroundSamplingBlurRadius = 4096
+                    hudBackgroundFluidOpacity = 2.0
+                    """);
+            var config = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
+            config.load();
+            assertEquals(0.38, config.getGuiBackgroundSamplingBlackOverlay());
+            assertEquals(config.getDefaultPanelBrightness(), config.getPanelBrightness());
+            assertEquals(config.getDefaultPanelOpacity(), config.getPanelOpacity());
+            assertEquals(0, config.getGuiBackgroundBlurRadius());
+            assertEquals(1024, config.getHudBackgroundBlurRadius());
+            assertEquals(1.0, config.getHudBackgroundFluidOpacity());
+            config.setGuiBackgroundSamplingBlackOverlay(0.61);
+            config.setHudBackgroundSamplingBlackOverlay(0.23);
+            config.setPanelBrightness(0.52);
+            config.setGuiBackgroundFluidOpacity(Double.NEGATIVE_INFINITY);
+            var restored = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
+            restored.load();
+            assertEquals(0.61, restored.getGuiBackgroundSamplingBlackOverlay());
+            assertEquals(0.23, restored.getHudBackgroundSamplingBlackOverlay());
+            assertEquals(0.52, restored.getPanelBrightness());
+            assertEquals(config.getDefaultGuiBackgroundFluidOpacity(), restored.getGuiBackgroundFluidOpacity());
+        } finally {
+            MusicHud.setConfigDirectory(previous);
+        }
+    }
+
     @Test void configLoadAndSaveUsesOnlyProjectOwnedName() throws Exception {
         String original = "soundVolume = 37\nscrobbleMode = \"ALL\"\n";
         Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml"); Files.writeString(active, original);

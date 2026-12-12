@@ -8,6 +8,11 @@ import java.util.function.LongSupplier;
 final class PcmPlaybackController implements AutoCloseable {
     enum Result { BUFFERING, PLAYING, RECOVERING, COMPLETED }
     private final PcmPlaybackBuffer pcm;
+    private final PlaybackEnergy energy = new PlaybackEnergy();
+
+    float energy(PlaybackEnergy.Band band) {
+        return energy.read(band, nanoTime.getAsLong());
+    }
     private final OpenAlPlaybackDevice.Driver driver;
     private final PlaybackListeningLedger listening;
     private final long generation;
@@ -22,6 +27,8 @@ final class PcmPlaybackController implements AutoCloseable {
     private boolean closed;
     private boolean hasPlayed;
     private long underrunStarted = Long.MIN_VALUE;
+    private static final long RESYNC_FADE_NANOS = 150_000_000L;
+    private long fadeStarted = Long.MIN_VALUE;
     private int operationFailures;
 
     PcmPlaybackController(PcmPlaybackBuffer pcm, OpenAlPlaybackDevice.Driver driver,
@@ -38,7 +45,7 @@ final class PcmPlaybackController implements AutoCloseable {
         if (closed || pcm.token().generation() != generation) return Result.COMPLETED;
         if (!token.equals(pcm.token())) {
             releaseDevice(false); token = pcm.token(); align = true;
-            hasPlayed = false; underrunStarted = Long.MIN_VALUE;
+            hasPlayed = false; underrunStarted = Long.MIN_VALUE; fadeStarted = Long.MIN_VALUE;
         }
         Throwable failure = pcm.failure(token);
         if (failure != null) throw new IllegalStateException("Audio download failed", failure);
@@ -53,17 +60,29 @@ final class PcmPlaybackController implements AutoCloseable {
                 pcm.align(token, Math.max(0, positionMillis - PcmPlaybackBuffer.MAX_CATCHUP_LAG_MILLIS));
                 if (pcm.finished(token) && pcm.empty(token)) return Result.COMPLETED;
                 if (pcm.peek(token) == null || (!hasPlayed && !pcm.readyToStart(token))) return Result.BUFFERING;
-                createDevice();
+                if (!createDevice()) return Result.BUFFERING;
             }
             listening.observe(generation, device.offsetSeconds(), gain > 0);
             for (int buffer : device.processed()) {
                 listening.processed(generation, buffer); pcm.processed(token, buffer);
             }
-            listening.observe(generation, device.offsetSeconds(), gain > 0);
-            if (device.queued() == 0) listening.discardQueued(generation);
-            // Bound stale playback after stalls; every trim is an entire interleaved frame.
-            pcm.align(token, Math.max(0, positionMillis - PcmPlaybackBuffer.MAX_CATCHUP_LAG_MILLIS));
-            if (hasPlayed && device.queued() == 0) {
+            float offset = device.offsetSeconds();
+            listening.observe(generation, offset, gain > 0);
+            boolean dry = device.queued() == 0;
+            if (dry) listening.discardQueued(generation);
+            else if (hasPlayed && pcm.needsRealignment(token, positionMillis, offset)) {
+                // Recover the unplayed device tail before trimming. Rebuilding
+                // once avoids a series of audible skips after a long hitch.
+                releaseDevice(true);
+                pcm.align(token, positionMillis);
+                align = false;
+                if (!createDevice()) return Result.BUFFERING;
+                offset = 0;
+                fadeStarted = nanoTime.getAsLong();
+            }
+            if (hasPlayed && dry) {
+                pcm.align(token, Math.max(0, positionMillis - PcmPlaybackBuffer.MAX_CATCHUP_LAG_MILLIS));
+                if (pcm.finished(token) && pcm.empty(token)) return Result.COMPLETED;
                 long now = nanoTime.getAsLong();
                 if (underrunStarted == Long.MIN_VALUE) underrunStarted = now;
                 boolean waitExpired = now - underrunStarted >=
@@ -73,7 +92,7 @@ final class PcmPlaybackController implements AutoCloseable {
                     // The old queue was fully reconciled above. Start its new
                     // PCM on INITIAL, without replaying a stopped source.
                     releaseDevice(false);
-                    createDevice();
+                    if (!createDevice()) return Result.BUFFERING;
                 }
             }
             while (device.hasSpace()) {
@@ -93,6 +112,11 @@ final class PcmPlaybackController implements AutoCloseable {
                         (long) claimed.sampleRate() * OpenAlFormatSelector.frameSize(format), true);
             }
             if (device.queued() > 0) {
+                if (fadeStarted != Long.MIN_VALUE) {
+                    long elapsed = nanoTime.getAsLong() - fadeStarted;
+                    if (elapsed >= RESYNC_FADE_NANOS) fadeStarted = Long.MIN_VALUE;
+                    else gain *= Math.clamp((float) elapsed / RESYNC_FADE_NANOS, 0f, 1f);
+                }
                 if (!device.play(Math.clamp(gain, 0f, 1f))) {
                     // No second processed() query: STOPPED includes newly queued
                     // buffers whose playback is unconfirmed. Retain their PCM;
@@ -101,6 +125,7 @@ final class PcmPlaybackController implements AutoCloseable {
                     recovering = false;
                     return Result.BUFFERING;
                 }
+                energy.sample(pcm.deviceHead(token), offset, gain, nanoTime.getAsLong());
                 hasPlayed = true;
                 underrunStarted = Long.MIN_VALUE;
                 policy.accepted(device.format());
@@ -131,11 +156,15 @@ final class PcmPlaybackController implements AutoCloseable {
         }
         return Result.RECOVERING;
     }
-    private void createDevice() {
-        device = new OpenAlPlaybackDevice(driver, 8);
+    private boolean createDevice() {
+        var head = pcm.peek(token);
+        if (head == null) return false;
+        device = new OpenAlPlaybackDevice(driver, head.deviceSlots());
         policy.device(device.context(), device.generation());
+        return true;
     }
     private void releaseDevice(boolean recover) {
+        energy.reset();
         underrunStarted = Long.MIN_VALUE;
         if (recover) { pcm.recover(token); align = true; }
         listening.discardQueued(generation);

@@ -3,6 +3,15 @@ package indi.mopelotus.musichud.client.audio.decoder;
 public interface AudioDecoder extends AutoCloseable {
     enum SampleEncoding { PCM_S16_LE, PCM_S24_LE, PCM_S32_LE, PCM_F32_LE }
 
+    default indi.mopelotus.musichud.beans.music.FormatType detectedFormat() {
+        return indi.mopelotus.musichud.beans.music.FormatType.GENERIC;
+    }
+
+    default String backendName() { return getClass().getSimpleName(); }
+
+    /** Playback only. Probing and metadata reads must never trigger a whole-media download. */
+    default void startReadAhead(java.util.concurrent.Executor executor) {}
+
     byte[] readChunk(long maxSize);
 
     /** Qualified bounded/indexed seeking; asynchronous approximate backends keep the default. */
