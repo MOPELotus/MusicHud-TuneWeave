@@ -116,14 +116,14 @@ public class QualityPriorityOption extends LinearLayout {
         rows.setOrientation(VERTICAL);
 
         DragLockScrollView scroll = new DragLockScrollView(context);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        scroll.addView(rows, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        root.addView(scroll);
+        // Modal measures a ScrollView directly, reserving only its title and action row.
+        root.addView(rows, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        scroll.addView(root, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         TextView title = new TextView(context);
         title.setText(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.title"));
 
-        Modal modal = new Modal(context, title, root,
+        Modal modal = new Modal(context, title, scroll,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.done"),
                         (button, m) -> m.dismiss()));
         new PriorityEditor(context, rows, scroll);
@@ -139,13 +139,6 @@ public class QualityPriorityOption extends LinearLayout {
 
         private DragLockScrollView(Context context) {
             super(context);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int available = MeasureSpec.getSize(heightMeasureSpec);
-            int limit = available > 0 ? Math.min(dp(420), Math.max(dp(88), available - dp(160))) : dp(420);
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
         }
 
         private void setDragLocked(boolean locked) {
