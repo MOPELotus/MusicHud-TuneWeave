@@ -81,7 +81,13 @@ public class HudRenderContext {
         return new Matrix3x2f(graphics.pose());
     }
 
+    public ScreenRectangle activeScissor() {
+        return scissorStack.isEmpty() ? null : HudTextScissor.visibleArea(scissorStack.peek(), guiWidth(), guiHeight());
+    }
+
     public void submitHudRenderState(HudRenderState hudRenderState) {
+        ScreenRectangle clip = hudRenderState.scissorArea();
+        if (clip != null && (clip.width() <= 0 || clip.height() <= 0)) return;
         UNIFORM_WRITER.submitGuiElementRenderState(graphics, hudRenderState);
 
         HudUniform[] uniforms = hudRenderState.uniforms();

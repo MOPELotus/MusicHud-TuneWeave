@@ -39,7 +39,9 @@ vec2 calculateCoverUV(vec2 position, vec2 halfSize) {
 
 void main() {
     vec2 halfSize = u_Style.xy;
-    float radius = u_Style.z;
+    float radius = min(halfSize.x, halfSize.y) * (f_Position.y < 0.0
+            ? (f_Position.x < 0.0 ? f_Color.r : f_Color.g)
+            : (f_Position.x < 0.0 ? f_Color.a : f_Color.b));
     float fadeProgress = u_Dynamic1[2];
 
     vec2 d = abs(f_Position) - halfSize + radius;

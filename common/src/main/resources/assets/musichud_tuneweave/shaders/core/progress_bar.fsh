@@ -36,7 +36,9 @@ float roundedRectSDF(vec2 position, vec2 halfSize, float radius) {
 
 void main() {
     vec2 halfSize = vec2(u_Style.x, u_Style.y);
-    float radius = u_Style.z;
+    float radius = min(halfSize.x, halfSize.y) * (f_Position.y < 0.0
+            ? (f_Position.x < 0.0 ? f_Color.r : f_Color.g)
+            : (f_Position.x < 0.0 ? f_Color.a : f_Color.b));
     float progress = clamp(u_Dynamic1[1], 0.0, 1.0);
 
     float gradientLength = u_Gradient.x;

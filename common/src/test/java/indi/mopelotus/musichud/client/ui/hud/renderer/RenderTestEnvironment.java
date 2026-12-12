@@ -143,6 +143,8 @@ final class RenderTestEnvironment {
         sources.put(ROOT + "client.ui.hud.metadata.Layout", """
                 public class Layout {
                     public float getEffectiveAlpha() { return 1; }
+                    public void pushClip(indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext context) {}
+                    public void popClip(indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext context) {}
                     public float getWidth() { return 50; }
                     public float getHeight() { return 20; }
                     public AbsolutePosition calcAbsolutePosition(indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext context) {

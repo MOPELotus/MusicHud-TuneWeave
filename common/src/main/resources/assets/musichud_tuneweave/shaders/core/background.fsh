@@ -27,6 +27,8 @@ layout(std140) uniform MHDynamicStatus {
 
 layout(location = 0) in vec2 f_Position;
 layout(location = 1) in vec4 f_Color;
+layout(location = 2) in vec4 f_Box;
+layout(location = 3) in vec4 f_Corners;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -82,7 +84,7 @@ vec3 blurredScene() {
     vec2 dimensions = vec2(textureSize(Sampler0, 0));
     vec2 uv = gl_FragCoord.xy / dimensions;
     vec2 edge = 0.5 / dimensions;
-    float radius = u_Backdrop.x;
+    float radius = f_Box.z;
     vec3 color = texture(Sampler0, uv).rgb;
     if (radius <= 0.0) return color;
     vec2 dir = vec2(1.0, 0.0);
@@ -121,13 +123,15 @@ vec3 fluidCover(vec2 uv, float t) {
     result /= 16.0;
     float luminance = dot(result, vec3(0.2126, 0.7152, 0.0722));
     return clamp(mix(vec3(luminance), result, 2.0), 0.0, 1.0)
-            * (0.65 * (1.0 - 0.3 * smoothstep(0.0, 0.75, luminance)));
+            * (f_Color.b * (1.0 - 0.3 * smoothstep(0.0, 0.75, luminance)));
 }
 
 void main() {
-    float halfWidth  = u_Style[0];
-    float halfHeight = u_Style[1];
-    float radius     = u_Style[2];
+    float halfWidth  = f_Box.x;
+    float halfHeight = f_Box.y;
+    float radius = min(halfWidth, halfHeight) * (f_Position.y < 0.0
+            ? (f_Position.x < 0.0 ? f_Corners.r : f_Corners.g)
+            : (f_Position.x < 0.0 ? f_Corners.a : f_Corners.b));
     float timestamp  = u_Dynamic1[0];
 
     float sizeScale = max(1.0, halfHeight * 2.0 / 52.0);
@@ -168,16 +172,19 @@ void main() {
     vec3 r3 = u_Bright.rgb;
 
     vec3 rgb = r0 * w0 + r1 * w1 + r2 * w2 + r3 * w3;
-    bool hasScene = u_Backdrop.w > 0.5;
+    bool hasScene = f_Box.z >= 0.0;
     bool hasCover = u_Artwork.x > 0.5;
-    float fluid = hasCover || !hasScene ? u_Backdrop.y : 0.0;
+    float fluid = hasCover || !hasScene ? f_Color.r : 0.0;
     if (hasCover && fluid > 0.0) {
         vec2 uv = f_Position / (2.0 * max(halfWidth, halfHeight));
         vec3 cover = fluidCover(uv + 0.10 * vec2(wx, wy), timestamp);
         rgb = mix(rgb, cover, u_Artwork.y);
+        float peak = max(cover.r, max(cover.g, cover.b));
+        float low = min(cover.r, min(cover.g, cover.b));
+        fluid *= mix(1.0, (peak - low) / max(peak, 0.0001), f_Box.w);
     }
     if (hasScene && fluid < 1.0) {
-        rgb = mix(blurredScene() * (1.0 - u_Backdrop.z), rgb, fluid);
+        rgb = mix(blurredScene() * (1.0 - f_Color.g), rgb, fluid);
     }
 
     vec2 halfSize = vec2(halfWidth, halfHeight);
@@ -188,9 +195,9 @@ void main() {
     // Desktop exports have no scene behind the HUD. Composite black as translucent
     // instead of baking in the game's world or sampling the fallback artwork as scenery.
     if (!hasScene && fluid < 1.0) {
-        float coverage = mix(u_Backdrop.z, 1.0, fluid);
+        float coverage = mix(f_Color.g, 1.0, fluid);
         rgb *= fluid / max(coverage, 0.0001);
         mask *= coverage;
     }
-    fragColor = vec4(rgb, mask * u_Style.a);
+    fragColor = vec4(rgb, mask * f_Color.a);
 }
