@@ -108,6 +108,7 @@ public final class PodcastRadioView extends LinearLayout {
         LinearLayout toolbar = PodcastMediaHeader.controls(context, title, tabs, this::refresh);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP);
         lp.setMargins(dp(12), dp(12), dp(12), 0);
+        PodcastMediaHeader.insetUnderToolbar(scroll, toolbar);
         surface.addView(toolbar, lp);
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {

@@ -80,9 +80,9 @@ public class SearchResultTabPage extends FrameLayout {
             String icon = switch (type) {
                 case PLAYLIST -> "list_music";
                 case ALBUM -> "disc_album";
-                case ARTIST -> "square_user_round";
+                case ARTIST -> "user";
                 case RADIO -> "radio";
-                default -> videos ? "layout_grid" : "audio_lines";
+                default -> videos ? "layout_grid" : "eighth_note";
             };
             CharSequence title = videos && type == SearchType.MUSIC
                     ? I18n.get(MusicHud.MOD_ID + ".uniPlaylist.item.video")
@@ -236,6 +236,8 @@ public class SearchResultTabPage extends FrameLayout {
         }
 
         private void checkInfiniteScroll(int scrollY, ClampingScrollView sv) {
+            if (!isAttachedToWindow() || SearchView.getInstance() != owner
+                    || !(sv.getTag() instanceof Integer position) || position != pager.getCurrentItem()) return;
             if (sv.getChildCount() > 0) {
                 View child = sv.getChildAt(0);
                 int contentHeight = child.getHeight() + sv.getPaddingTop() + sv.getPaddingBottom();
@@ -244,10 +246,7 @@ public class SearchResultTabPage extends FrameLayout {
                 int threshold = sv.dp(100);
 
                 if (maxScroll - scrollY <= threshold) {
-                    SearchView instance = owner;
-                    if (instance != null) {
-                        instance.loadMoreSearchResult();
-                    }
+                    owner.loadMoreSearchResult();
                 }
             }
         }
