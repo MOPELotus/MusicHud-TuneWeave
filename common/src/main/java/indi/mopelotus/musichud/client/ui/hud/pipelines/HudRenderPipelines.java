@@ -17,6 +17,7 @@ public class HudRenderPipelines {
                     .buildSnippet();
 
     public static final RenderPipeline BACKGROUND;
+    public static final RenderPipeline EDITOR_BACKDROP;
 
     public static final RenderPipeline ROUNDED_ALBUM;
 
@@ -33,6 +34,13 @@ public class HudRenderPipelines {
                 .withSampler("Sampler0")
                 .withSampler("Sampler1")
                 .withSampler("Sampler2")
+                .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
+                .build();
+        EDITOR_BACKDROP = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/editor_backdrop"))
+                .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/editor_backdrop"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/editor_backdrop"))
+                .withSampler("Sampler0")
                 .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
                 .build();
         ROUNDED_ALBUM = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)

@@ -26,10 +26,19 @@ public final class HudSceneCapture implements AutoCloseable {
     }
 
     static @Nullable GpuTextureView reserve(boolean desktop, boolean needsScene) {
-        if (desktop || !needsScene || failed || !RenderSystem.isOnRenderThread()
+        if (desktop || !needsScene) return null;
+        return reserve(false);
+    }
+
+    static @Nullable GpuTextureView reserveEditor() {
+        return reserve(true);
+    }
+
+    private static @Nullable GpuTextureView reserve(boolean editor) {
+        if (failed || !RenderSystem.isOnRenderThread()
                 || ClientGraphicsResources.RENDER.isStopped()) return null;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return null;
+        if (!editor && minecraft.level == null) return null;
         RenderTarget source = minecraft.getMainRenderTarget();
         if (!readable(source) || source.getColorTexture().getFormat() != com.mojang.blaze3d.textures.TextureFormat.RGBA8) return null;
         try {
@@ -37,7 +46,7 @@ public final class HudSceneCapture implements AutoCloseable {
                 if (current != null) ClientGraphicsResources.RENDER.release(current);
                 current = ClientGraphicsResources.RENDER.create(() -> new HudSceneCapture(source));
             }
-            requested = true;
+            if (!editor) requested = true;
             return current.snapshot.getColorTextureView();
         } catch (RuntimeException error) {
             disable(error);
@@ -60,6 +69,11 @@ public final class HudSceneCapture implements AutoCloseable {
     public static void beforeGui(RenderTarget source) {
         if (!requested || current == null) return;
         requested = false;
+        copy(source);
+    }
+
+    static void copy(RenderTarget source) {
+        if (current == null || failed) return;
         TextureTarget target = current.snapshot;
         try {
             var commands = RenderSystem.getDevice().createCommandEncoder();
