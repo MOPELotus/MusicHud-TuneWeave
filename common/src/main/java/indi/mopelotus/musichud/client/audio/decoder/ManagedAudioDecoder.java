@@ -20,12 +20,16 @@ final class ManagedAudioDecoder implements AudioDecoder {
     this.backend = backend;
   }
 
-  FormatType detectedFormat() {
+  @Override public FormatType detectedFormat() {
     return detected;
   }
 
-  String backendName() {
+  @Override public String backendName() {
     return backend;
+  }
+
+  @Override public void startReadAhead(java.util.concurrent.Executor executor) {
+    if (!closed.get() && resource instanceof JavaAudioResource media) media.startReadAhead(executor);
   }
 
   public byte[] readChunk(long size) {
