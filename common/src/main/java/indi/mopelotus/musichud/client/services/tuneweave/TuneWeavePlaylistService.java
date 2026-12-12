@@ -7,6 +7,7 @@ import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
@@ -69,8 +70,24 @@ final class TuneWeavePlaylistService {
         TuneWeaveReference.require(musicDetail == null ? null : musicDetail.getSourceRef(), "track");
         if (TuneWeaveReference.isBilibiliFavoritesPlaceholder(playlist.getSourceRef()))
             throw new IllegalArgumentException("Create a Bilibili favorite folder before editing tracks");
-        if (playlist.getSourceRef().startsWith("account:favorite_tracks:")) {
-            setTrackFavorite(musicDetail, add);
+        // NetEase returns a real playlist ID. Only the selected account's favorite
+        // playlist uses the single-track write and its server-side readback.
+        if (playlist.getSourceRef().startsWith("account:favorite_tracks:")
+                || (playlist.getSourceRef().startsWith("netease:") && catalog.isFavoritePlaylist(playlist))) {
+            var owner = TuneWeaveReference.platform(playlist.getSourceRef());
+            if (owner != TuneWeaveReference.platform(musicDetail.getSourceRef()))
+                throw new IllegalArgumentException("Favorite track platform mismatch");
+            var scope = entities.accountScope(owner);
+            try {
+                setTrackFavorite(musicDetail, add);
+            } catch (TuneWeaveApiClient.TuneWeaveException error) {
+                if (UnconfirmedFavoriteWrite.reportedBy(error)) {
+                    catalog.clear();
+                    MusicEntityCache.invalidatePlaylist(scope, playlist);
+                    throw new UnconfirmedFavoriteWrite(error);
+                }
+                throw error;
+            }
             return;
         }
         JsonArray references = new JsonArray();
