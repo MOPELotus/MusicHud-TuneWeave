@@ -4,6 +4,7 @@ import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.widget.Toast;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrite;
 import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.ui.AsyncToggleController;
@@ -69,6 +70,11 @@ abstract class AsyncStateToggleButton extends ToggleIconButton {
                     Throwable cause = error;
                     while (cause instanceof java.util.concurrent.CompletionException && cause.getCause() != null) cause = cause.getCause();
                     if (cause instanceof UnsupportedToggle) { hiddenUnsupported = true; setVisibility(GONE); return; }
+                    if (controller.initialized() && UnconfirmedFavoriteWrite.matches(cause)) {
+                        ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.favoriteUnconfirmed"));
+                        refreshBinding();
+                        return;
+                    }
                     applyTooltip(I18n.get(MusicHud.MOD_ID + ".button.retry"));
                     // A passive state lookup is not a user mutation. Keep its retry
                     // affordance on the button instead of flooding the screen with toasts.
