@@ -10,6 +10,7 @@ import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
@@ -36,11 +37,15 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Consumer-facing podcast details. Episode publishing and editing are deliberately absent. */
-public final class PodcastDetailView extends LinearLayout {
+public final class PodcastDetailView extends LinearLayout implements RouterContainer.RouteAware {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final TuneWeavePodcast source;
     private final PodcastMediaHeader header;
+
+    @Override public void onRoutePushed() { header.setRouteActive(true); }
+    @Override public void onRoutePopped() { header.setRouteActive(false); }
+
     private final TextView status;
     private final VirtualizedListLayout<TuneWeavePodcastEpisode, EpisodeRow> episodes;
     private final Map<String, Long> rowIds = new HashMap<>();

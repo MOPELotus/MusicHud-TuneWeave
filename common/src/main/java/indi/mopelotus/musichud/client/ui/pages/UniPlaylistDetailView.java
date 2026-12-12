@@ -4,13 +4,11 @@ import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
-import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.ArrayAdapter;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.EditText;
-import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.ImageButton;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ScrollView;
@@ -27,6 +25,7 @@ import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
 import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
+import indi.mopelotus.musichud.client.ui.components.LibraryDetailPane;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
 import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
@@ -46,17 +45,13 @@ import java.util.List;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public final class UniPlaylistDetailView extends LinearLayout {
+public final class UniPlaylistDetailView extends LibraryDetailPane {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private TuneWeaveUniPlaylist playlist;
-    private final LinearLayout panel;
-    private final LinearLayout details;
-    private final LinearLayout content;
     private final TextView titleView;
     private final TextView countView;
     private final Button playButton;
-    private Boolean widePanel;
     private final TextView descriptionView;
     private final VirtualizedListLayout<TuneWeaveUniItem, UniRow> itemsLayout;
     private final ClampingScrollView scroll;
@@ -69,66 +64,38 @@ public final class UniPlaylistDetailView extends LinearLayout {
     public UniPlaylistDetailView(Context context, TuneWeaveUniPlaylist playlist) {
         super(context);
         this.playlist = playlist;
-        setOrientation(VERTICAL);
-        FrameLayout body = new FrameLayout(context);
-        addView(body, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-
-        content = new LinearLayout(context);
-        content.setOrientation(VERTICAL);
-        body.addView(content, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         status = UniLibraryStyle.caption(context, "");
         status.setGravity(Gravity.CENTER);
         status.setPadding(dp(12), dp(16), dp(12), dp(16));
         status.setVisibility(GONE);
-        content.addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        panel = new LinearLayout(context);
-        panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setClickable(true);
-        UniLibraryStyle.panel(panel, 10);
-        body.addView(panel, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         cover = new UrlImageView(context);
         cover.setCornerRadius(dp(12));
         cover.loadUrl(MusicHud.ICON_BASE64);
-        panel.addView(cover, new LayoutParams(dp(96), dp(96)));
-
-        details = new LinearLayout(context);
-        details.setOrientation(VERTICAL);
-        panel.addView(details, new LayoutParams(0, MATCH_PARENT, 1));
-        LinearLayout heading = new LinearLayout(context);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(UniLibraryStyle.icon(context, ".button.back", "arrow_left.png", v -> {
-            RouterContainer router = RouterContainer.getInstance();
-            if (router != null) router.popNavigate();
-        }), actionParams());
         titleView = UniLibraryStyle.heading(context, playlist.name());
-        heading.addView(titleView, new LayoutParams(0, WRAP_CONTENT, 1));
-        heading.addView(UniLibraryStyle.icon(context, ".button.edit", "settings.png", v -> editMetadata()), actionParams());
-        heading.addView(UniLibraryStyle.icon(context, ".button.refresh", "rotate_cw.png", v -> refresh()), actionParams());
-        details.addView(heading, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
+        titleView.setSingleLine(false);
         countView = UniLibraryStyle.caption(context, "");
         countView.setTextColor(Theme.PRIMARY_COLOR);
-        countView.setPadding(dp(8), 0, dp(8), dp(2));
-        details.addView(countView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        ScrollView descriptionScroll = new ScrollView(context);
-        details.addView(descriptionScroll, new LayoutParams(MATCH_PARENT, 0, 1));
         descriptionView = UniLibraryStyle.caption(context, "");
-        descriptionView.setPadding(dp(8), 0, dp(8), dp(4));
-        descriptionScroll.addView(descriptionView, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         updateMetadataViews();
         updateCount(playlist.itemCount());
 
+        ImageButton back = UniLibraryStyle.icon(context, ".button.back", "arrow_left.png", v -> {
+            RouterContainer router = RouterContainer.getInstance();
+            if (router != null) router.popNavigate();
+        });
         LinearLayout toolbar = new LinearLayout(context);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.addView(sectionLabel(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.name")));
+        toolbar.addView(UniLibraryStyle.icon(context, ".button.refresh", "rotate_cw.png", v -> refresh()), actionParams());
+        toolbar.addView(UniLibraryStyle.icon(context, ".button.edit", "settings.png", v -> editMetadata()), actionParams());
         playButton = UniLibraryStyle.command(context, ".button.playAll", v -> playAll());
         playButton.setEnabled(false);
-        toolbar.addView(playButton, new LayoutParams(0, dp(40), 1));
+        toolbar.addView(playButton, new LayoutParams(WRAP_CONTENT, dp(40)));
         toolbar.addView(UniLibraryStyle.icon(context, ".text.uniPlaylist.addPlatformPlaylists", "list_plus.png",
                 v -> { if (tasks.canMutate()) showImportDialog(); }), actionParams());
         toolbar.addView(UniLibraryStyle.icon(context, ".text.uniPlaylist.add", "audio_lines.png",
                 v -> showAddDialog()), actionParams());
-        details.addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         scroll = new ClampingScrollView(context);
         scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
@@ -147,42 +114,25 @@ public final class UniPlaylistDetailView extends LinearLayout {
             }
         });
         itemsLayout.setDefaultItemHeight(dp(64));
-        scroll.addView(itemsLayout, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> itemsLayout.updateWindow(y, v.getHeight()));
-        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> itemsLayout.updateWindow(v.getScrollY(), b - t));
-        content.addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(VERTICAL);
+        list.addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        list.addView(itemsLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        scroll.addView(list, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> updateTrackWindow());
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateTrackWindow());
+        itemsLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (t != ot) updateTrackWindow();
+        });
+        assemble(back, toolbar, cover, titleView, countView, descriptionView, scroll, null);
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
             @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
         });
     }
 
-    @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = MeasureSpec.getSize(heightMeasureSpec);
-        boolean wide = width >= dp(780) && height >= dp(440);
-        if (widePanel == null || widePanel != wide) {
-            widePanel = wide;
-            int gap = dp(12);
-            int side = dp(248);
-            int compact = dp(144);
-            panel.setOrientation(wide ? VERTICAL : HORIZONTAL);
-            var panelParams = (FrameLayout.LayoutParams) panel.getLayoutParams();
-            panelParams.width = wide ? side : MATCH_PARENT;
-            panelParams.height = wide ? MATCH_PARENT : compact;
-            panelParams.gravity = Gravity.TOP | Gravity.END;
-            panelParams.setMargins(gap, gap, gap, gap);
-            var listParams = (FrameLayout.LayoutParams) content.getLayoutParams();
-            listParams.setMargins(0, wide ? gap : compact + gap * 2, wide ? side + gap * 2 : 0, gap);
-            int artwork = wide ? dp(228) : dp(96);
-            cover.setLayoutParams(new LayoutParams(artwork, artwork));
-            LayoutParams info = new LayoutParams(wide ? MATCH_PARENT : 0, wide ? 0 : MATCH_PARENT, 1);
-            info.setMargins(wide ? 0 : gap, wide ? gap : 0, 0, 0);
-            details.setLayoutParams(info);
-        }
-        cover.setVisibility(width < dp(380) ? GONE : VISIBLE);
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    private void updateTrackWindow() {
+        itemsLayout.updateWindow(scroll.getScrollY() - scroll.getPaddingTop() - itemsLayout.getTop(), scroll.getHeight());
     }
 
     private void updateCount(int count) {
@@ -204,10 +154,12 @@ public final class UniPlaylistDetailView extends LinearLayout {
         playButton.setEnabled(!items.isEmpty());
         status.setVisibility(items.isEmpty() ? VISIBLE : GONE);
         status.setText(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.emptyItems"));
-        cover.loadUrl(items.stream().map(TuneWeaveUniItem::coverUrl).filter(url -> url != null && !url.isBlank())
-                .findFirst().orElse(MusicHud.ICON_BASE64));
+        String artwork = items.stream().map(TuneWeaveUniItem::coverUrl).filter(url -> url != null && !url.isBlank())
+                .findFirst().orElse(null);
+        cover.loadUrl(artwork == null ? MusicHud.ICON_BASE64 : artwork);
+        setArtwork(artwork);
         itemsLayout.updateItems(items);
-        itemsLayout.updateWindow(scroll.getScrollY(), scroll.getHeight());
+        updateTrackWindow();
     }
 
     private MusicDetail preview(TuneWeaveUniItem item, long id) {
@@ -243,7 +195,7 @@ public final class UniPlaylistDetailView extends LinearLayout {
     }
 
     private LayoutParams actionParams() {
-        LayoutParams params = new LayoutParams(dp(36), dp(36));
+        LayoutParams params = new LayoutParams(dp(40), dp(40));
         params.setMargins(dp(1), 0, dp(1), 0);
         return params;
     }
@@ -347,6 +299,8 @@ public final class UniPlaylistDetailView extends LinearLayout {
     private void showMessage(String message) {
         items = List.of();
         itemsLayout.resetItems(items);
+        cover.loadUrl(MusicHud.ICON_BASE64);
+        setArtwork(null);
         countView.setText("");
         playButton.setEnabled(false);
         status.setTextColor(Theme.ERROR_TEXT_COLOR);

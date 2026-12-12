@@ -7,6 +7,7 @@ import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveRadioStation;
@@ -23,11 +24,15 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Consumer-facing radio station details and its current playback queue. */
-public final class RadioDetailView extends LinearLayout {
+public final class RadioDetailView extends LinearLayout implements RouterContainer.RouteAware {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final TuneWeaveRadioStation source;
     private final PodcastMediaHeader header;
+
+    @Override public void onRoutePushed() { header.setRouteActive(true); }
+    @Override public void onRoutePopped() { header.setRouteActive(false); }
+
     private final TextView status;
     private final LinearLayout tracks;
     private final Button subscriptionButton;
