@@ -38,4 +38,28 @@ class FullLineLyricParserTest {
         assertEquals("A, B 📀", line.getText());
         assertEquals("C, D E", line.getTranslatedText());
     }
+
+    @Test
+    void plainLyricsKeepParagraphsButSkipTagsAndMalformedCredits() {
+        var detail = MusicDetail.fromTuneWeave(1, "qq:test", "track", "album", 3000, null, List.of());
+        detail.setLyricInfo(new LyricInfo(new Lyric("\uFEFF[ar:Artist]\r\n\n"
+                + "{\"t\":0,\"c\":[null,{\"tx\":null},{\"tx\":\"作曲 : A\"}]}\r\n"
+                + "  First,word  \n\n\n  第二行 📀\u00a0 \r\n"),
+                new Lyric(""), new Lyric(""), new Lyric("")));
+        var lines = FullLineLyricParser.parse(detail);
+        assertEquals(List.of("作曲 : A", "", "First, word", "", "第二行 📀"),
+                lines.stream().map(LyricLine::getText).toList());
+        assertEquals(LyricLine.Type.META_DATA, lines.getFirst().getType());
+        assertEquals(LyricLine.Type.UNSYNCED, lines.getLast().getType());
+        assertEquals(Duration.ZERO, lines.getLast().getStartTime());
+    }
+
+    @Test
+    void validSynchronizedLinesWinOverUntimedInputAndBadTimestamps() {
+        var detail = MusicDetail.fromTuneWeave(1, "qq:test", "track", "album", 3000, null, List.of());
+        detail.setLyricInfo(new LyricInfo(new Lyric("not a timestamp\n[00:01.00]one\n[00:02.00]two"),
+                new Lyric(""), new Lyric(""), new Lyric("")));
+        assertEquals(List.of("one", "two"), FullLineLyricParser.parse(detail).stream()
+                .filter(line -> line.getType() == LyricLine.Type.NORMAL).map(LyricLine::getText).toList());
+    }
 }

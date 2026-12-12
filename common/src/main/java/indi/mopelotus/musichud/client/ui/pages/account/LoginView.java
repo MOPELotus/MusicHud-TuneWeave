@@ -4,6 +4,9 @@ import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.MeasureSpec;
+import icyllis.modernui.text.TextPaint;
+import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
@@ -23,7 +26,9 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.*;
 public class LoginView extends LinearLayout implements ILoginView {
     @Getter private static LoginView instance;
     @Getter private final ViewPager pager;
-    private final TabLayout tabs;
+    private final TextView platformName;
+    private final HorizontalScrollView tabRail;
+    private SegmentedBar tabs;
     private final TextView status;
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final CallbackGeneration callbacks = new CallbackGeneration();
@@ -34,34 +39,67 @@ public class LoginView extends LinearLayout implements ILoginView {
     public LoginView(Context context) { this(context, true); }
     public LoginView(Context context, boolean showPlatforms) {
         super(context); instance = this; platform = tuneWeave.defaultPlatform();
-        setOrientation(VERTICAL); setGravity(Gravity.CENTER_HORIZONTAL); setMinimumWidth(dp(320));
+        setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER_HORIZONTAL);
+        AccountChrome.panel(this, 18);
+        platformName = new TextView(context);
+        platformName.setTextSize(Theme.TEXT_SIZE_LARGER);
+        platformName.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        platformName.setTextStyle(TextPaint.BOLD);
+        platformName.setGravity(Gravity.CENTER);
+        addView(platformName, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (showPlatforms) {
             PlatformSelector selector = new PlatformSelector(context, TuneWeavePlatform.values());
             selector.setSelectedPlatform(platform);
             selector.setOnPlatformSelectedListener(value -> {
                 platform = value; tuneWeave.setDefaultPlatform(value); loadMethods();
             });
-            addView(selector, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            HorizontalScrollView platforms = new HorizontalScrollView(context);
+            platforms.setHorizontalScrollBarEnabled(false);
+            platforms.addView(selector, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            var platformParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            platformParams.setMargins(0, dp(10), 0, 0);
+            addView(platforms, platformParams);
         }
-        status = new TextView(context); status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        status.setOnClickListener(v -> loadMethods()); addView(status, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        tabs = new TabLayout(context); tabs.setTabMode(TabLayout.MODE_SCROLLABLE);
-        tabs.setTabGravity(TabLayout.GRAVITY_CENTER); tabs.setBackground(null);
-        addView(tabs, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        pager = new ViewPager(context); pager.setFocusableInTouchMode(true); pager.setKeyboardNavigationCluster(true);
-        icyllis.modernui.view.OneShotPreDrawListener.add(pager, () -> {
-            var animator = icyllis.modernui.animation.ObjectAnimator.ofFloat(pager,
-                    View.ROTATION_Y, pager.isLayoutRtl() ? -45 : 45, 0);
-            animator.setInterpolator(icyllis.modernui.animation.MotionEasingUtils.MOTION_EASING_EMPHASIZED);
-            animator.start();
-        });
-        tabs.setElevation(dp(3));
-        addView(pager, new LayoutParams(MATCH_PARENT, dp(640)));
-        tabs.setupWithViewPager(pager);
+        TextView description = new TextView(context);
+        description.setText(I18n.get(MusicHud.MOD_ID + ".text.login.description"));
+        description.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        description.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        description.setGravity(Gravity.CENTER);
+        description.setPadding(dp(6), dp(10), dp(6), dp(8));
+        addView(description, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        status = new TextView(context);
+        status.setTextColor(Theme.PRIMARY_COLOR);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(12), dp(12), dp(12), dp(12));
+        status.setOnClickListener(v -> loadMethods());
+        addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        tabRail = new HorizontalScrollView(context);
+        tabRail.setHorizontalScrollBarEnabled(false);
+        addView(tabRail, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+
+        // The selected form determines the height. Large secondary challenges can still scroll.
+        pager = new ViewPager(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int limit = dp(460);
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.EXACTLY));
+                int position = getCurrentItem();
+                if (position < loginViews.length && loginViews[position] instanceof View form) {
+                    int height = Math.clamp(form.getMeasuredHeight(), dp(48), limit);
+                    if (height != limit) super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+                }
+            }
+        };
+        pager.setFocusableInTouchMode(true);
+        pager.setKeyboardNavigationCluster(true);
+        addView(pager, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         pager.addOnPageChangeListener(new ViewPager.OnPageChangeListener() {
             @Override public void onPageScrolled(int position, float offset, int pixels) {}
             @Override public void onPageScrollStateChanged(int state) {}
             @Override public void onPageSelected(int position) {
+                if (tabs != null && position < methods.size()) tabs.setSelectedIndex(position, true);
+                pager.requestLayout();
                 for (int i = 0; i < loginViews.length; i++)
                     if (i != position && loginViews[i] != null) loginViews[i].reset();
             }
@@ -74,9 +112,22 @@ public class LoginView extends LinearLayout implements ILoginView {
             }
         });
     }
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                ? dp(448) : Math.min(dp(448), MeasureSpec.getSize(widthSpec));
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+    }
+
     private void loadMethods() {
         long ticket = callbacks.next(); TuneWeavePlatform selected = platform;
-        pager.setAdapter(null); methods = List.of(); loginViews = new ILoginView[0];
+        platformName.setText(I18n.get(MusicHud.MOD_ID + ".platform." + selected.apiName()));
+        pager.setAdapter(null);
+        pager.setVisibility(GONE);
+        tabRail.removeAllViews();
+        tabRail.setVisibility(GONE);
+        tabs = null;
+        methods = List.of();
+        loginViews = new ILoginView[0];
         status.setVisibility(VISIBLE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.loading"));
         var request = tuneWeave.prepareViewRequest(() -> tuneWeave.capabilities(selected));
         CompletableFuture.supplyAsync(request, MusicHud.EXECUTOR).whenComplete((caps, error) ->
@@ -86,7 +137,18 @@ public class LoginView extends LinearLayout implements ILoginView {
                 methods = LoginFeaturePolicy.supportedMethods(selected, caps);
                 loginViews = new ILoginView[methods.size()];
                 if (methods.isEmpty()) { status.setText(I18n.get(MusicHud.MOD_ID + ".text.login.noSupportedMethod")); return; }
-                status.setVisibility(GONE); pager.setAdapter(new Adapter()); pager.setCurrentItem(0, false);
+                status.setVisibility(GONE);
+                Adapter adapter = new Adapter();
+                tabs = new SegmentedBar(getContext());
+                for (int i = 0; i < methods.size(); i++) {
+                    tabs.addItem(new SegmentedBar.Item(methods.get(i).name(), adapter.getPageTitle(i), null, null));
+                }
+                tabs.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
+                tabRail.addView(tabs, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+                tabRail.setVisibility(VISIBLE);
+                pager.setAdapter(adapter);
+                pager.setCurrentItem(0, false);
+                pager.setVisibility(VISIBLE);
             }));
     }
     @Override public void reset() {
@@ -108,12 +170,14 @@ public class LoginView extends LinearLayout implements ILoginView {
                 case CREDENTIAL_IMPORT -> throw new IllegalStateException("Credential import has no login tab");
             };
             loginViews[position] = form;
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            ((View) form).setPadding(dp(4), dp(12), dp(4), dp(4));
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             params.gravity = Gravity.CENTER_HORIZONTAL;
             scroll.addView((View) form, params); container.addView(scroll); return scroll;
         }
         @Override public void destroyItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
             container.removeView((View) object);
+            if (position < loginViews.length) loginViews[position] = null;
         }
         @Override public boolean isViewFromObject(@NonNull View view, @NonNull Object object) { return view == object; }
         @Override public CharSequence getPageTitle(int position) {

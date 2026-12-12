@@ -32,6 +32,9 @@ public class HudRenderPipelines {
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHBasePosition", UniformType.UNIFORM_BUFFER).build())
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHNowPlayingThemeColor", UniformType.UNIFORM_BUFFER).build())
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHDynamicStatus", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler1").build())
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler2").build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build();

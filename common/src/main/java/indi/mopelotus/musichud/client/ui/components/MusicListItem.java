@@ -2,32 +2,29 @@ package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
-import icyllis.modernui.mc.MuiModApi;
-import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
-import icyllis.modernui.text.TextUtils;
-import icyllis.modernui.text.style.ImageSpan;
+import icyllis.modernui.text.SpannableStringBuilder;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.method.LinkMovementMethod;
+import icyllis.modernui.text.style.ClickableSpan;
+import icyllis.modernui.text.style.ForegroundColorSpan;
+import icyllis.modernui.widget.ImageButton;
+import icyllis.modernui.widget.ImageView;
+import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
+import org.jetbrains.annotations.NotNull;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.MeasureSpec;
-import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.ui.components.ModifyPlaylistTrackModalButton;
-import indi.mopelotus.musichud.client.ui.components.ToggleTrackLikeStateButton;
-import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
-import indi.mopelotus.musichud.client.ui.components.ArtistDetailView;
-import indi.mopelotus.musichud.client.ui.components.MusicCollectionDetailView;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.resources.language.I18n;
 
 import java.time.Duration;
@@ -37,7 +34,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Objects;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -51,7 +47,7 @@ public class MusicListItem extends LinearLayout {
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("mm:ss");
     @Getter
     private UrlImageView albumImageView;
-    private TextView musicName;
+    private MarqueeTextView musicName;
     private LinearLayout detailsRow;
     private boolean compactActions;
     private final int minimumDetailsWidth;
@@ -62,7 +58,7 @@ public class MusicListItem extends LinearLayout {
         if (musicDetail != null) bindData(musicDetail);
     }
     private TextView feeLabel;
-    private FlexWrapLayout row2;
+    private MarqueeTextView row2;
     private TextView durationText;
     @Setter
     @Getter
@@ -83,7 +79,7 @@ public class MusicListItem extends LinearLayout {
         super(context);
         // Match the pixel dimensions assigned to this row, even if GUI density changes
         // while an existing virtualized item is reused.
-        minimumDetailsWidth = dp(imageSize + 12 + 160 + 10);
+        minimumDetailsWidth = dp(imageSize + 8 + 160 + 10);
         initView(context);
     }
 
@@ -107,7 +103,7 @@ public class MusicListItem extends LinearLayout {
         musicTexts.setOrientation(VERTICAL);
         musicTexts.setGravity(Gravity.CENTER_VERTICAL);
         LayoutParams textsParams = new LayoutParams(0, WRAP_CONTENT, 1);
-        textsParams.setMargins(dp(12), 0, 0, 0);
+        textsParams.setMargins(dp(8), 0, 0, 0);
         detailsRow.addView(musicTexts, textsParams);
 
         LinearLayout row1 = new LinearLayout(context);
@@ -115,15 +111,17 @@ public class MusicListItem extends LinearLayout {
         row1.setGravity(Gravity.CENTER_VERTICAL);
         musicTexts.addView(row1, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        musicName = new TextView(context);
-        musicName.setSingleLine(true);
-        musicName.setEllipsize(TextUtils.TruncateAt.END);
+        musicName = new MarqueeTextView(context);
         musicName.setTextSize(Theme.TEXT_SIZE_LARGE);
         musicName.setTextColor(Theme.NORMAL_TEXT_COLOR);
-        row1.addView(musicName, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        row1.addView(musicName, new LayoutParams(0, WRAP_CONTENT, 1));
 
-        row2 = new FlexWrapLayout(context);
-        row2.setAnimationsEnabled(false);
+        row2 = new MarqueeTextView(context);
+        row2.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        row2.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        row2.setMinimumHeight(dp(16));
+        row2.setMovementMethod(LinkMovementMethod.getInstance());
         musicTexts.addView(row2, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         infoRow = new LinearLayout(context);
@@ -185,8 +183,24 @@ public class MusicListItem extends LinearLayout {
         buttonsLayout.addView(likeButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
     }
 
-    public void setRowAnimationsEnabled(boolean enabled) {
-        row2.setAnimationsEnabled(enabled);
+    public ImageButton addActionButton(String iconPath, CharSequence tooltip, View.OnClickListener listener) {
+        ImageButton button = new ImageButton(getContext());
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        Image icon = ImageUtils.getImageFromResource(iconPath);
+        if (icon != null) {
+            button.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), icon, dp(14), dp(14)));
+        }
+        button.setContentDescription(tooltip);
+        Tooltip.attach(button, tooltip);
+        button.setOnClickListener(listener);
+        InsetBackgroundFactory.builder().inset(dp(1)).cornerRadius(dp(4))
+                .backgroundColor(Theme.GHOST_BUTTON_STATES).build().applyBackgroundTo(button);
+        buttonsLayout.addView(button, new LayoutParams(dp(40), dp(40)));
+        return button;
+    }
+
+    public void setActionButtonsVisible(boolean visible) {
+        buttonsLayout.setVisibility(visible ? VISIBLE : GONE);
     }
 
     @Override
@@ -195,7 +209,8 @@ public class MusicListItem extends LinearLayout {
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         int available = MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight();
         boolean compact = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
-                && available < minimumDetailsWidth + buttonsLayout.getMeasuredWidth();
+                && buttonsLayout.getVisibility() != GONE
+                && available < minimumDetailsWidth + buttonsLayout.getMeasuredWidth() + (compactActions ? dp(16) : 0);
         if (compact != compactActions) {
             compactActions = compact;
             setOrientation(compact ? VERTICAL : HORIZONTAL);
@@ -208,8 +223,7 @@ public class MusicListItem extends LinearLayout {
             actions.gravity = compact ? Gravity.END : Gravity.CENTER_VERTICAL;
             actions.topMargin = compact ? dp(4) : 0;
             buttonsLayout.setLayoutParams(actions);
-            musicName.setSingleLine(!compact);
-            musicName.setMaxLines(compact ? 2 : 1);
+            musicName.setTextSize(compact ? Theme.TEXT_SIZE_NORMAL : Theme.TEXT_SIZE_LARGE);
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
@@ -220,7 +234,7 @@ public class MusicListItem extends LinearLayout {
         feeLabel.setText("");
         feeLabel.setVisibility(GONE);
         durationText.setText("");
-        row2.removeAllViews();
+        row2.setText("");
         pusherInfo.clear();
         playRecordTimeText.setText("");
         playRecordTimeText.setVisibility(GONE);
@@ -268,74 +282,69 @@ public class MusicListItem extends LinearLayout {
             feeLabel.setVisibility(GONE);
         }
 
-        row2.removeAllViews();
-        int index = 0;
         Context context = getContext();
-        InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
-                .inset(0)
-                .cornerRadius(dp(2))
-                .padding(new InsetBackgroundFactory.Padding(0, 0, 0, 0))
-                .build();
         List<Artist> artists = musicDetail.getArtists();
-        for (final Artist artist : artists) {
-            if (index != 0) {
-                TextView split = new TextView(context);
-                split.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-                split.setTextSize(Theme.TEXT_SIZE_NORMAL);
-                split.setText(" / ");
-                split.setSingleLine();
-                row2.addView(split);
+        SpannableStringBuilder metaBuilder = new SpannableStringBuilder();
+        for (int i = 0; i < artists.size(); i++) {
+            final Artist artist = artists.get(i);
+            if (i > 0) {
+                metaBuilder.append(" / ");
             }
-            index++;
-            Button artistButton = new Button(context);
-            backgroundFactory.applyBackgroundTo(artistButton);
-            boolean validArtist = platformActionsEnabled && isPlatformTrack(musicDetail) && !artist.getSourceRef().isBlank();
-            artistButton.setEnabled(validArtist);
-            artistButton.setTextColor(validArtist ? Theme.PRIMARY_COLOR : Theme.SECONDARY_TEXT_COLOR);
-            artistButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            artistButton.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
-            artistButton.setText(artist.getName());
-            artistButton.setSingleLine();
-            artistButton.setOnClickListener(button -> {
-                RouterContainer routerContainer = RouterContainer.getInstance();
-                if (routerContainer != null) {
-                    routerContainer.pushNavigate(
-                            new ArtistDetailView(context, artist)
-                    );
-                }
-            });
-            row2.addView(artistButton);
+            int start = metaBuilder.length();
+            metaBuilder.append(artist.getName());
+            int end = metaBuilder.length();
+            if (platformActionsEnabled && isPlatformTrack(musicDetail) && !artist.getSourceRef().isBlank()) {
+                metaBuilder.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NotNull View widget) {
+                        RouterContainer routerContainer = RouterContainer.getInstance();
+                        if (routerContainer != null) {
+                            routerContainer.pushNavigate(new ArtistDetailView(context, artist));
+                        }
+                    }
+
+                    @Override
+                    public void updateDrawState(@NotNull TextPaint ds) {
+                        ds.setColor(Theme.SECONDARY_TEXT_COLOR);
+                        ds.setUnderline(false);
+                    }
+                }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                metaBuilder.setSpan(new ForegroundColorSpan(Theme.TERTIARY_TEXT_COLOR),
+                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
         String albumName = album.getName();
         albumName = albumName == null ? "" : albumName;
-        if (!artists.isEmpty() && !artists.getFirst().getName().isBlank() && !albumName.isBlank()) {
-            TextView split = new TextView(context);
-            split.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            split.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            split.setText(" - ");
-            split.setSingleLine();
-            row2.addView(split);
+        if (!Album.NONE.equals(album) && !albumName.isBlank()) {
+            if (!metaBuilder.isEmpty()) {
+                metaBuilder.append(" - ");
+            }
+            int start = metaBuilder.length();
+            metaBuilder.append(albumName);
+            int end = metaBuilder.length();
+            if (platformActionsEnabled && isPlatformTrack(musicDetail) && !album.getSourceRef().isBlank()) {
+                metaBuilder.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NotNull View widget) {
+                        RouterContainer routerContainer = RouterContainer.getInstance();
+                        if (routerContainer != null) {
+                            routerContainer.pushNavigate(new MusicCollectionDetailView(context, album));
+                        }
+                    }
+
+                    @Override
+                    public void updateDrawState(@NotNull TextPaint ds) {
+                        ds.setColor(Theme.SECONDARY_TEXT_COLOR);
+                        ds.setUnderline(false);
+                    }
+                }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                metaBuilder.setSpan(new ForegroundColorSpan(Theme.TERTIARY_TEXT_COLOR),
+                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
-        if (!Album.NONE.equals(album)) {
-            Button albumButton = new Button(context);
-            backgroundFactory.applyBackgroundTo(albumButton);
-            boolean validAlbum = platformActionsEnabled && isPlatformTrack(musicDetail) && !album.getSourceRef().isBlank();
-            albumButton.setEnabled(validAlbum);
-            albumButton.setTextColor(validAlbum ? Theme.PRIMARY_COLOR : Theme.SECONDARY_TEXT_COLOR);
-            albumButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            albumButton.setText(albumName);
-            albumButton.setSingleLine();
-            albumButton.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
-            albumButton.setOnClickListener(button -> {
-                RouterContainer routerContainer = RouterContainer.getInstance();
-                if (routerContainer != null) {
-                    routerContainer.pushNavigate(
-                            new MusicCollectionDetailView(context, album)
-                    );
-                }
-            });
-            row2.addView(albumButton);
-        }
+        row2.setText(metaBuilder);
 
         Duration duration = Duration.of(musicDetail.getDurationMillis(), ChronoUnit.MILLIS);
         DateTimeFormatter formatter = duration.toHoursPart() >= 1 ?

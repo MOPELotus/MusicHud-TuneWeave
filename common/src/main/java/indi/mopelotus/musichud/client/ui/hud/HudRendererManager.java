@@ -18,6 +18,7 @@ import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudLayouts;
 import lombok.Setter;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -57,7 +58,7 @@ public class HudRendererManager {
     private volatile HudRenderData imageDisplayData;
     @Setter
     private volatile Layout baseLayout;
-    private float contentInterval;
+    private HudLayouts layouts;
     private volatile String musicDurationString = "";
     private record LyricStyles(ScrollingLyricLineRenderer.Line first, ScrollingLyricLineRenderer.Line second, NowPlayingInfo.PlaybackSnapshot source) {}
     private final indi.mopelotus.musichud.client.ui.TimedUiQueue<LyricStyles> lyrics =
@@ -177,92 +178,22 @@ public class HudRendererManager {
 
     private void refreshStyle(boolean refreshImages) {
         try {
-            float height = baseLayout.getHeight();
-            float halfHeight = height / 2;
-            if (baseLayout.getRadius() > halfHeight) {
-                baseLayout.setRadius(halfHeight);
-            }
-
+            layouts = HudLayouts.create(baseLayout);
             configureBaseRenderer(baseLayout);
-
-            Layout baseLayout = hudBaseData.getLayout();
-            float contentPadding = Math.max(height / 10, 3);
-
-            float imageHeightAndWidth = height - 2 * contentPadding;
-            float imageRadius = Math.clamp(baseLayout.getRadius() - contentPadding, 0, imageHeightAndWidth / 2f);
-            Layout imageLayout = new Layout("Album", contentPadding, contentPadding, imageHeightAndWidth, imageHeightAndWidth, imageRadius);
-            imageLayout.setParent(baseLayout);
-
-            configureImageRenderer(imageLayout);
-
-            float contentHeight = height - contentPadding * 2;
-            float contentWidth = baseLayout.getWidth() - imageHeightAndWidth - 3 * contentPadding - baseLayout.getRadius() / 3;
-            float contentUnit = Math.max(contentHeight / 32f, 1);
-            float titleSize = contentUnit * 7;
-            boolean showProgress = contentHeight > 14f;
-
-            float progressHeight = showProgress ? contentUnit * 2 : 0;
-            float mainContentX = contentPadding + imageHeightAndWidth + contentPadding;
-            float progressY = contentPadding + imageHeightAndWidth - progressHeight - 1;
-            float progressRadius = progressHeight / 2;
-            Layout progressLayout = new Layout("Progress", mainContentX, progressY, contentWidth, progressHeight, progressRadius);
-            progressLayout.setParent(baseLayout);
-
-            configureProgressRenderer(progressLayout);
-
-            contentInterval = Math.min(contentUnit * 2.5f, 2f);
-
-            float availableTitleWidth = contentWidth - titleSize - Math.max(4, contentInterval);
-            float titleY = showProgress ? contentPadding + 1f : contentPadding + (contentHeight - titleSize) / 2;
-            float statusX = Math.max(mainContentX + contentWidth - titleSize, imageHeightAndWidth + contentPadding - titleSize);
-            boolean statusVisible = !(availableTitleWidth - 1.25 * titleSize <= 0);
-            float headX = statusX - (statusVisible ? titleSize + Math.max(4, contentInterval) : 0);
-            float platformIconX = Math.max(mainContentX,
-                    headX - titleSize - Math.max(4, contentInterval));
-            float maxTitleWidth = Math.max(0, platformIconX - mainContentX - Math.max(4, contentInterval));
-
-            boolean showInfoLine = contentHeight - titleSize > 11f;
-            float infoTextSize = showInfoLine ? contentUnit * 5.5f : 0;
-
-            boolean showLyrics = contentHeight - titleSize - infoTextSize > 14f;
-            boolean showSubLyrics = contentHeight - titleSize - infoTextSize > 20f;
-            float lyricsSize = showLyrics ? showSubLyrics ? contentUnit * 6 : contentUnit * 7 : 0;
-            float subLyricsSize = showSubLyrics ? contentUnit * 5 : 0;
-
-            float lyricsY = contentPadding + titleSize + contentInterval;
-            float aboveProgressY = progressY - infoTextSize - contentInterval / 2;
-            float progressRightX = mainContentX + contentWidth;
-
-            Layout statusLayout = new Layout("Status", statusX, titleY, titleSize, titleSize, 0f);
-            statusLayout.setParent(baseLayout);
-            PLAYING_STATUS_RENDERER.configure(statusLayout);
-            PLAYING_STATUS_RENDERER.setVisibility(statusVisible);
-
-            Layout layout1 = new Layout("PlayerHead", headX, titleY, titleSize, titleSize, 0f);
-            layout1.setParent(baseLayout);
-            PLAYER_HEAD_RENDERER.configure(layout1);
-
-            Layout titleLayout = Layout.ofTextLayout("Title", mainContentX, titleY, maxTitleWidth, titleSize);
-            titleLayout.setParent(baseLayout);
-            Layout platformIconLayout = new Layout("PlatformIcon", platformIconX, titleY, titleSize, titleSize, 0f);
-            platformIconLayout.setParent(baseLayout);
-            PLATFORM_ICON_RENDERER.configure(platformIconLayout);
-            TITLE_RENDERER.configure(titleLayout, Theme.EMPHASIZE_TEXT_COLOR, TextRenderer.Position.LEFT);
-
-            float lyricHeight = contentHeight - titleSize - progressHeight - infoTextSize - contentInterval * 2;
-            Layout layout = new Layout("MainContent", mainContentX, lyricsY, contentWidth, lyricHeight, 0);
-            layout.setParent(baseLayout);
-            LYRICS_LINE_RENDERER.setLayout(layout);
-            LYRICS_LINE_RENDERER.setLine1Height(lyricsSize);
-            LYRICS_LINE_RENDERER.setLine2Height(subLyricsSize);
-            LYRICS_LINE_RENDERER.setLineSpacing((int) contentInterval);
-
-            Layout artistAndAlbumLayout = Layout.ofTextLayout("InfoText", mainContentX, aboveProgressY, contentWidth, infoTextSize);
-            artistAndAlbumLayout.setParent(baseLayout);
-            Layout playTimeLayout = Layout.ofTextLayout("PlayTimeText", progressRightX, aboveProgressY, contentWidth, infoTextSize);
-            playTimeLayout.setParent(baseLayout);
-            ARTISTS_AND_ALBUM_RENDERER.configure(artistAndAlbumLayout, Theme.HUD_FADE_COLOR, TextRenderer.Position.LEFT);
-            PLAY_TIME_RENDERER.configure(playTimeLayout, Theme.HUD_FADE_COLOR, TextRenderer.Position.RIGHT);
+            configureImageRenderer(layouts.getImageStyle());
+            configureProgressRenderer(layouts.getProgressStyle());
+            PLAYING_STATUS_RENDERER.configure(layouts.getStatusStyle());
+            PLAYER_HEAD_RENDERER.configure(layouts.getHeadStyle());
+            PLATFORM_ICON_RENDERER.configure(layouts.getPlatformStyle());
+            TITLE_RENDERER.configure(layouts.getTitleStyle(), Theme.EMPHASIZE_TEXT_COLOR, TextRenderer.Position.LEFT);
+            LYRICS_LINE_RENDERER.setLayout(layouts.getLyricsStyle());
+            LYRICS_LINE_RENDERER.setLine1Height(layouts.getLyricsSize());
+            LYRICS_LINE_RENDERER.setLine2Height(layouts.getSubLyricsSize());
+            LYRICS_LINE_RENDERER.setLineSpacing((int) layouts.getContentInterval());
+            ARTISTS_AND_ALBUM_RENDERER.configure(layouts.getArtistsStyle(), Theme.HUD_FADE_COLOR, TextRenderer.Position.LEFT);
+            PLAY_TIME_RENDERER.configure(layouts.getPlayTimeStyle(), Theme.HUD_FADE_COLOR, TextRenderer.Position.RIGHT);
+            layouts.arrange(PLATFORM_ICON_RENDERER.isVisible(), PLAYER_HEAD_RENDERER.isVisible(),
+                    PLAYING_STATUS_RENDERER.isVisible(), 0);
 
             if (refreshImages) refreshThumbnailSize();
         } catch (Exception e) {
@@ -501,31 +432,18 @@ public class HudRendererManager {
             hudRenderContext.clearContext();
             hudRenderContext.setGraphics(graphics);
 
-//            PlayerInfo pusherPlayerInfo = nowPlayingInfo.getPusherPlayerInfo();
-//            PLAYER_HEAD_RENDERER.setSkinResource(PlayerInfoUtil.getPlayerSkin(pusherPlayerInfo));
+            PLAYER_HEAD_RENDERER.update();
+            layouts.arrange(PLATFORM_ICON_RENDERER.isVisible(), PLAYER_HEAD_RENDERER.isVisible(),
+                    PLAYING_STATUS_RENDERER.isVisible(), PLAY_TIME_RENDERER.measureDisplayWidth(layouts.getInfoTextSize()));
 
             BACKGROUND_RENDERER.render(hudRenderContext);
-
             IMAGE_RENDERER.render(hudRenderContext);
             PLAYER_HEAD_RENDERER.render(hudRenderContext);
             PLAYING_STATUS_RENDERER.render(hudRenderContext);
             PROGRESS_RENDERER.render(hudRenderContext);
-
-            float progressWidth = PROGRESS_RENDERER.getProgressData().getLayout().getWidth();
-            Layout titleLayout = TITLE_RENDERER.getLayout();
-            float gap = Math.max(4, contentInterval);
-            float headSpace = PLAYER_HEAD_RENDERER.isVisible() ? PLAYER_HEAD_RENDERER.getLayout().getWidth() + gap : 0;
-            float statusSpace = PLAYING_STATUS_RENDERER.isVisible() ? PLAYING_STATUS_RENDERER.getLayout().getWidth() + gap : 0;
-            float platformSpace = PLATFORM_ICON_RENDERER.isVisible() ? titleLayout.getHeight() + gap : 0;
-            float titleWidth = Math.max(0, progressWidth - headSpace - statusSpace - platformSpace);
-            titleLayout.setWidth(titleWidth);
-            PLATFORM_ICON_RENDERER.getLayout().setX(titleLayout.getX() + titleWidth + gap);
-
             PLATFORM_ICON_RENDERER.render(hudRenderContext);
             TITLE_RENDERER.render(hudRenderContext);
             LYRICS_LINE_RENDERER.render(hudRenderContext);
-
-            ARTISTS_AND_ALBUM_RENDERER.getLayout().setWidth(Math.max(0, progressWidth - PLAY_TIME_RENDERER.calcDisplayWidth() - gap));
             ARTISTS_AND_ALBUM_RENDERER.render(hudRenderContext);
             PLAY_TIME_RENDERER.render(hudRenderContext);
 
