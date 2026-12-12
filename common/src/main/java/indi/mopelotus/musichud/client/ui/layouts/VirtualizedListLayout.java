@@ -58,6 +58,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     private final Runnable recycleRunnable = this::flushPendingRecycle;
     private final Runnable remeasureRunnable = () -> { rebuildWindow(); requestLayout(); };
     private boolean needsWindowRemeasure;
+    private boolean fastScroll;
 
     private record PendingRemoval<V extends View>(long id, V view, int index) {
     }
@@ -83,6 +84,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         List<T> clean = filterNull(newItems);
         Map<Long, Integer> nextIndex = rebuildIndex(clean);
         reveals.clear();
+        fastScroll = false;
         settleAnimations();
         removeCallbacks(recycleRunnable);
         flushPendingRecycle();
@@ -148,9 +150,33 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     public void updateWindow(int scrollY, int viewportHeight) {
-        this.scrollY = scrollY;
-        this.viewportHeight = Math.max(0, viewportHeight);
-        rebuildWindow();
+        moveWindow(scrollY, viewportHeight);
+    }
+
+    /** A posted update would draw the old window at the new scroll position for one frame. */
+    protected final void updateWindowBeforeDraw(int top, int height) {
+        if (!moveWindow(top, height) || getWidth() <= 0) return;
+        // Pre-draw follows the ancestor layout. Fill newly bound rows now, keeping the
+        // current parent bounds. The requested traversal reconciles any height changes.
+        measure(MeasureSpec.makeMeasureSpec(getWidth(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        layout(getLeft(), getTop(), getRight(), getBottom());
+    }
+
+    private boolean moveWindow(int top, int height) {
+        boolean jumping = viewportHeight > 0 && height > 0 &&
+                Math.abs((long) top - scrollY) >= Math.max(1, defaultItemHeight / 3);
+        scrollY = top;
+        viewportHeight = Math.max(0, height);
+        boolean changed = rebuildWindow(false, true);
+        if (jumping) {
+            // Settle even the rows that stayed attached: a rapid wheel gesture may
+            // overtake the original page's staggered entrance before it completes.
+            reveals.finishBatch();
+            fastScroll |= changed;
+        }
+        if (changed) requestLayout();
+        return changed;
     }
 
     /**
@@ -189,7 +215,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
     private void rebuildWindow(boolean requestMeasure) { rebuildWindow(requestMeasure, true); }
 
-    private void rebuildWindow(boolean requestMeasure, boolean recycleOutsideWindow) {
+    private boolean rebuildWindow(boolean requestMeasure, boolean recycleOutsideWindow) {
         List<Long> ids = layoutIds();
         int buffer = defaultItemHeight * 2;
         int top = scrollY - buffer;
@@ -215,6 +241,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             }
         }
 
+        boolean changed = false;
         Set<Long> needed = new HashSet<>();
         for (int i = start; i <= end; i++) {
             needed.add(ids.get(i));
@@ -223,16 +250,19 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             var entry = it.next();
             if (recycleOutsideWindow && !needed.contains(entry.getKey())
                     && !runningAnimations.containsKey(entry.getKey())) {
+                changed = true;
                 recycleView(entry.getValue());
                 it.remove();
             }
         }
         for (long id : needed) {
             if (!activeViews.containsKey(id) && !isPendingRemoval(id)) {
+                changed = true;
                 activeViews.put(id, obtainView(id));
             }
         }
         if (requestMeasure) requestLayout();
+        return changed;
     }
 
     private boolean isPendingRemoval(long id) {
@@ -252,13 +282,10 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             view = viewPool.poll();
             if (view == null) {
                 view = adapter.createItem(this);
-            } else {
-                adapter.clearItem(view);
             }
             addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        } else {
-            adapter.clearItem(view);
         }
+        // recycleView already cleared both deferred and pooled bindings.
         if (data != null) {
             adapter.bindItem(view, data);
         }
@@ -516,6 +543,11 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         // Layout follows the final measure. Prune the union retained during probes now,
         // so real viewport shrink/resize still recycles rows and keeps the list bounded.
         rebuildWindow(false);
+        if (fastScroll) {
+            // Measurement can bring additional rows into this same window.
+            reveals.finishBatch();
+            fastScroll = false;
+        }
         if (needsWindowRemeasure) {
             needsWindowRemeasure = false;
             removeCallbacks(remeasureRunnable);
@@ -555,6 +587,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         // Cached route pages can attach again. Preserve settled rows and their bindings.
+        fastScroll = false;
         settleAnimations();
         removeCallbacks(recycleRunnable);
         removeCallbacks(remeasureRunnable);
