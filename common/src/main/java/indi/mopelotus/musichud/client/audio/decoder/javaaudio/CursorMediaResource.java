@@ -7,6 +7,8 @@ import java.nio.*;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.*;
 
 /**
@@ -30,6 +32,11 @@ public final class CursorMediaResource implements AutoCloseable {
    */
   public record Identity(
       UUID resource, long generation, MediaTransport.ExpectedRepresentation representation) {}
+
+  private static final long MAX_READ_AHEAD = 256L << 20;
+  private static final long MAX_IN_FLIGHT = 512L << 20;
+  private static final long FREE_SPACE_FLOOR = 256L << 20;
+  private static final AtomicLong inFlight = new AtomicLong();
 
   private final Opener opener;
   private final Path directory;
@@ -314,7 +321,11 @@ public final class CursorMediaResource implements AutoCloseable {
     private volatile MediaTransport.Response response;
     private Cache cache;
     private Identity identity;
-    private long position, streamPosition, length = -1;
+    private long position, length = -1;
+    private volatile long streamPosition;
+    private final Object readAhead = new Object();
+    private volatile boolean producing;
+    private volatile IOException producerFailure;
     private int icyMetaInt;
     private boolean streamingOnly;
     private final byte[] discardBuffer = new byte[8192];
@@ -545,6 +556,85 @@ public final class CursorMediaResource implements AutoCloseable {
       position = value;
     }
 
+    /**
+     * Called once by the decoder thread between reads. The worker takes over
+     * only a continuous whole response. Byte-range parsers, live radio and
+     * unknown/large bodies retain the original demand-driven transport.
+     */
+    public void startReadAhead(Executor executor) {
+      MediaTransport.Response currentResponse = response;
+      if (!live.get() || closed || streamingOnly || length <= 0 || length > MAX_READ_AHEAD
+          || streamPosition >= length || currentResponse == null || currentResponse.status() != 200) return;
+      synchronized (cache) {
+        if (cache.end(0) != streamPosition) return;
+      }
+      long remaining = length - streamPosition;
+      long usable;
+      try {
+        usable = Files.getFileStore(directory).getUsableSpace();
+      } catch (IOException | SecurityException unavailable) {
+        return;
+      }
+      long generation = epoch.get();
+      synchronized (readAhead) {
+        if (!live.get() || closed || producing || producerFailure != null) return;
+        long reserved;
+        do {
+          reserved = inFlight.get();
+          if (reserved + remaining > MAX_IN_FLIGHT || usable < FREE_SPACE_FLOOR + reserved + remaining)
+            return;
+        } while (!inFlight.compareAndSet(reserved, reserved + remaining));
+        producing = true;
+      }
+      try {
+        executor.execute(() -> {
+          try {
+            byte[] block = new byte[65536];
+            while (streamPosition < length) {
+              receive(block, 0, (int) Math.min(block.length, length - streamPosition), generation);
+              synchronized (readAhead) {
+                readAhead.notifyAll();
+              }
+            }
+          } catch (IOException | RuntimeException failure) {
+            synchronized (readAhead) {
+              producerFailure = new IOException("Audio read-ahead failed", failure);
+            }
+          } finally {
+            endReadAhead(remaining);
+          }
+        });
+      } catch (RejectedExecutionException stopped) {
+        // No worker was launched. A live decoder can keep reading synchronously.
+        endReadAhead(remaining);
+      }
+    }
+
+    private void endReadAhead(long reservation) {
+      inFlight.addAndGet(-reservation);
+      synchronized (readAhead) {
+        producing = false;
+        readAhead.notifyAll();
+      }
+    }
+
+    private void awaitReadAhead(long generation) throws IOException {
+      synchronized (readAhead) {
+        while (producing && streamPosition <= position) {
+          current(generation);
+          try {
+            readAhead.wait();
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Audio read-ahead interrupted");
+          }
+        }
+        current(generation);
+        // Drain the already committed prefix before surfacing a failed transfer.
+        if (producerFailure != null && streamPosition <= position) throw producerFailure;
+      }
+    }
+
     public int read() throws IOException {
       byte[] b = new byte[1];
       int n = read(b, 0, 1);
@@ -558,6 +648,7 @@ public final class CursorMediaResource implements AutoCloseable {
       initialize();
       long generation = epoch.get();
       if (length >= 0 && position >= length) return -1;
+      if (producing || producerFailure != null) awaitReadAhead(generation);
       synchronized (cache) {
         current(generation);
         long end = cache.end(position);
@@ -650,6 +741,9 @@ public final class CursorMediaResource implements AutoCloseable {
     public void close() throws IOException {
       if (live.compareAndSet(true, false)) {
         epoch.incrementAndGet();
+        synchronized (readAhead) {
+          readAhead.notifyAll();
+        }
         abortRequest();
         Cache discard;
         synchronized (CursorMediaResource.this) {

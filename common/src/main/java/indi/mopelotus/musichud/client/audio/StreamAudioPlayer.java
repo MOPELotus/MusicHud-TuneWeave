@@ -4,6 +4,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.FormatType;
 import indi.mopelotus.musichud.beans.music.PlaybackSession;
 import java.time.ZonedDateTime;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -21,6 +22,25 @@ public final class StreamAudioPlayer {
     public static StreamAudioPlayer getInstance() { return INSTANCE; }
     public Status getStatus() { return status.get(); }
     public Set<Consumer<Status>> getStatusChangeListener() { return listeners; }
+
+    /** Normalized, gain-aware PCM bands. Safe to read before an audio device is available. */
+    public float reactiveBass() { return energy(PlaybackEnergy.Band.BASS); }
+    public float reactiveMid() { return energy(PlaybackEnergy.Band.MID); }
+    public float reactiveLevel() { return energy(PlaybackEnergy.Band.LEVEL); }
+
+    private float energy(PlaybackEnergy.Band band) {
+        PlaybackEngine engine = handoff.current();
+        return engine == null ? 0f : engine.energy(band);
+    }
+
+    /** Read the active lane only. Preparing and retiring tracks never supply the new UI. */
+    public Optional<AudioPlaybackInfo> audioInfo(long musicId) {
+        PlaybackEngine engine = handoff.current();
+        if (engine == null) return Optional.empty();
+        AudioPlaybackInfo info = engine.audioInfo();
+        return info != null && info.musicId() == musicId && engine == handoff.current()
+                ? Optional.of(info) : Optional.empty();
+    }
 
     private PlaybackEngine createEngine() {
         return observeEngine(new PlaybackEngine());
