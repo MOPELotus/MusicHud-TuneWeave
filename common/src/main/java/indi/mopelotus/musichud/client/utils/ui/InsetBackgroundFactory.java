@@ -69,7 +69,8 @@ public class InsetBackgroundFactory {
         }
         return switch (backdropBlur) {
             case NONE -> null;
-            case SCREEN, UI_LAYER -> new LayerBackdropBlurDrawable(cornerRadius, backdropBlurRadius);
+            case SCREEN, UI_LAYER -> new LayerBackdropBlurDrawable(
+                    cornerRadius, backdropBlurRadius, backdropBlur == BackdropBlur.SCREEN);
         };
     }
 

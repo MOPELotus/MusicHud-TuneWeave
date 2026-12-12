@@ -33,7 +33,7 @@ public class RenderStateUtil {
         }
     }
 
-    private GuiRenderState getGuiRenderState(GuiGraphicsExtractor graphics) {
+    public GuiRenderState getGuiRenderState(GuiGraphicsExtractor graphics) {
         return (GuiRenderState) guiRenderStateHandle.get(graphics);
     }
 
