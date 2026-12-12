@@ -7,6 +7,7 @@ import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.FrameLayout;
+import indi.mopelotus.musichud.client.utils.ui.StaggeredRevealQueue;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 
 import java.util.*;
@@ -33,9 +34,13 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
         /** Id currently bound to {@code view}, or {@code -1} when unbound. Used for height caching. */
         long boundIdOf(V view);
+
+        /** Card grids animate individual children instead of fading the row as well. */
+        default boolean revealRows() { return true; }
     }
 
     private final Adapter<T, V> adapter;
+    private final StaggeredRevealQueue reveals = new StaggeredRevealQueue(this);
     private List<T> items = List.of();
     private Map<Long, Integer> indexById = Map.of();
     private final Map<Long, V> activeViews = new HashMap<>();
@@ -77,6 +82,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     public void resetItems(List<T> newItems) {
         List<T> clean = filterNull(newItems);
         Map<Long, Integer> nextIndex = rebuildIndex(clean);
+        reveals.clear();
         settleAnimations();
         removeCallbacks(recycleRunnable);
         flushPendingRecycle();
@@ -97,14 +103,17 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         settleAnimations();
         for (long id : oldIndex.keySet()) {
             if (!newIndex.containsKey(id)) {
+                reveals.forget(id);
                 removeItem(id, oldIndex.get(id));
             }
         }
         items = cleanItems;
         indexById = newIndex;
-        for (long id : newIndex.keySet()) {
-            if (!oldIndex.containsKey(id)) {
-                addItem(id, newIndex.get(id));
+        // Bulk loads use the same viewport pass as scrolling. Avoid a full window scan per new id.
+        if (animationsEnabled && isAttachedToWindow() && !oldIndex.isEmpty()
+                && newIndex.size() == oldIndex.size() + 1 && newIndex.keySet().containsAll(oldIndex.keySet())) {
+            for (long id : newIndex.keySet()) {
+                if (!oldIndex.containsKey(id)) addItem(id, newIndex.get(id));
             }
         }
         for (var entry : activeViews.entrySet()) {
@@ -178,7 +187,9 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
     private void rebuildWindow() { rebuildWindow(true); }
 
-    private void rebuildWindow(boolean requestMeasure) {
+    private void rebuildWindow(boolean requestMeasure) { rebuildWindow(requestMeasure, true); }
+
+    private void rebuildWindow(boolean requestMeasure, boolean recycleOutsideWindow) {
         List<Long> ids = layoutIds();
         int buffer = defaultItemHeight * 2;
         int top = scrollY - buffer;
@@ -210,7 +221,8 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         }
         for (var it = activeViews.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
-            if (!needed.contains(entry.getKey()) && !runningAnimations.containsKey(entry.getKey())) {
+            if (recycleOutsideWindow && !needed.contains(entry.getKey())
+                    && !runningAnimations.containsKey(entry.getKey())) {
                 recycleView(entry.getValue());
                 it.remove();
             }
@@ -251,6 +263,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             adapter.bindItem(view, data);
         }
         view.setAlpha(1f);
+        if (adapter.revealRows()) reveals.queue(view, id);
         return view;
     }
 
@@ -260,6 +273,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
      */
     private void recycleView(V view) {
         if (pendingRecycle.contains(view)) return;
+        reveals.release(view);
         adapter.clearItem(view);
         pendingRecycle.add(view);
         if (!recyclePosted) {
@@ -285,6 +299,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             heightByItemId.remove(id);
             return;
         }
+        reveals.release(view);
         AnimatorSet running = runningAnimations.remove(id);
         if (running != null) {
             running.cancel();
@@ -306,10 +321,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         if (!isIndexInWindow(index) || isPendingRemoval(id) || activeViews.containsKey(id)) {
             return;
         }
-        if (!animationsEnabled || !isAttachedToWindow()) {
-            activeViews.put(id, obtainView(id));
-            return;
-        }
+
         T data = items.get(index);
         V view = viewPool.poll();
         if (view == null) {
@@ -331,6 +343,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         heightByItemId.put(id, targetHeight);
         addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, 0));
         activeViews.put(id, view);
+        reveals.markRevealed(id);
         animateInsertion(id, view, targetHeight);
     }
 
@@ -481,7 +494,10 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
                 }
             }
             Set<Long> measuredIds = Set.copyOf(activeViews.keySet());
-            rebuildWindow(false);
+            // A weighted ancestor can measure us at a nonzero intrinsic width and then
+            // at the final width. Keep existing bindings through all those probes: a
+            // temporarily taller row must not cancel an image that is visible at layout.
+            rebuildWindow(false, false);
             if (measuredIds.equals(activeViews.keySet())) break;
             if (pass == 7) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -497,6 +513,9 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        // Layout follows the final measure. Prune the union retained during probes now,
+        // so real viewport shrink/resize still recycles rows and keeps the list bounded.
+        rebuildWindow(false);
         if (needsWindowRemeasure) {
             needsWindowRemeasure = false;
             removeCallbacks(remeasureRunnable);
@@ -544,6 +563,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private void settleAnimations() {
+        var settling = Set.copyOf(runningAnimations.keySet());
         var animations = new ArrayList<>(runningAnimations.values());
         runningAnimations.clear(); // Cancel also fires end callbacks.
         animations.forEach(Animator::cancel);
@@ -552,7 +572,9 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             heightByItemId.remove(pending.id());
         }
         pendingRemovals.clear();
-        for (V view : activeViews.values()) {
+        for (long id : settling) {
+            V view = activeViews.get(id);
+            if (view == null) continue;
             view.getLayoutParams().height = WRAP_CONTENT;
             view.setAlpha(1f);
             view.requestLayout();

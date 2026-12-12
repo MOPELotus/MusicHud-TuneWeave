@@ -8,12 +8,17 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.ThemedColors;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderPipelines;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.client.ui.hud.layout.doc.BackgroundDoc;
+import indi.mopelotus.musichud.client.ui.hud.pipelines.HudQuadStyle;
+import indi.mopelotus.musichud.client.ui.render.FluidBackgroundSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.TextureSetup;
 
 public class BackgroundRenderer implements HudRenderer {
     private static volatile BackgroundRenderer instance;
     private HudRenderData currentData;
+    private Layout root;
+    private BackgroundDoc background = BackgroundDoc.DEFAULT;
     private final DynamicStatusUniform dynamicStatusUniform = DynamicStatusUniform.getInstance();
 
     public static BackgroundRenderer getInstance() {
@@ -27,7 +32,13 @@ public class BackgroundRenderer implements HudRenderer {
     }
 
     public void configure(HudRenderData data) {
+        configure(data, BackgroundDoc.DEFAULT, data == null ? null : data.getLayout());
+    }
+
+    public void configure(HudRenderData data, BackgroundDoc doc, Layout root) {
         this.currentData = data;
+        this.background = doc == null ? BackgroundDoc.DEFAULT : doc;
+        this.root = root;
     }
 
     private static final int SWATCH_SIZE = 20;
@@ -62,33 +73,51 @@ public class BackgroundRenderer implements HudRenderer {
         if (currentData == null) return;
 
         Layout layout = currentData.getLayout();
+        if (layout == null || root == null || layout.getWidth() <= 0 || layout.getHeight() <= 0
+                || layout.getEffectiveAlpha() <= 0) return;
         var transition = currentData.getTransitionableBackground();
+        if (transition == null) return;
         dynamicStatusUniform.setTransitionable(transition);
         var mixed = transition.getMixed();
         var art = AlbumImageRenderer.getInstance().artwork(transition);
+        ClientConfig config = ClientConfig.getInstance();
+        float defaultMix = (float) config.getHudBackgroundFluidOpacity();
+        float mix = background.mix() < 0 ? defaultMix : background.mix();
         var scene = HudSceneCapture.reserve(hudRenderContext.isDesktopOrigin(),
-                !art.available() || ClientConfig.getInstance().getHudBackgroundFluidOpacity() < 1.0);
+                !art.available() || mix < 1f || background.vividnessMix() > 0);
         mixed.setCoverAvailable(art.available());
         mixed.setCaptureAvailable(scene != null);
         // All declared samplers must be bound on Vulkan, even when their branch is inactive.
         var textures = new TextureSetup(scene != null ? scene : art.current().getTextureView(),
                 art.current().getTextureView(), art.next().getTextureView());
 
-        HudRenderState hudRenderState = new HudRenderState(
-                HudRenderPipelines.BACKGROUND,
-                textures,
-                hudRenderContext.currentPose(),
-                layout,
-                layout,
-                mixed,
-                dynamicStatusUniform
-        );
+        HudQuadStyle style = HudQuadStyle.background(layout.getCorners(), layout.getWidth(), layout.getHeight(),
+                layout.getEffectiveAlpha(), background, defaultMix, (float) config.getHudBackgroundSamplingBlackOverlay(),
+                FluidBackgroundSettings.BACKGROUND_OVERALL_BRIGHTNESS, config.getHudBackgroundBlurRadius(), scene != null);
+        Layout.AbsolutePosition center = layout.calcAbsoluteCenterPosition(hudRenderContext);
+        Layout.AbsolutePosition origin = root.calcAbsoluteCenterPosition(hudRenderContext);
+        var pose = hudRenderContext.currentPose().translate(center.x() - origin.x(), center.y() - origin.y());
+        layout.pushClip(hudRenderContext);
+        try {
+            HudRenderState hudRenderState = new HudRenderState(
+                    HudRenderPipelines.BACKGROUND,
+                    textures,
+                    pose,
+                    layout,
+                    style,
+                    root,
+                    mixed,
+                    dynamicStatusUniform
+            );
 
-        if (ModernUIMod.isDeveloperMode()) {
-            drawColorDebug(hudRenderContext, mixed.color());
+            if (ModernUIMod.isDeveloperMode()) {
+                drawColorDebug(hudRenderContext, mixed.color());
+            }
+
+            hudRenderContext.submitHudRenderState(hudRenderState);
+            hudRenderContext.nextStratum();
+        } finally {
+            layout.popClip(hudRenderContext);
         }
-
-        hudRenderContext.submitHudRenderState(hudRenderState);
-        hudRenderContext.nextStratum();
     }
 }

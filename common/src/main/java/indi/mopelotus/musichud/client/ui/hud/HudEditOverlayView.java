@@ -1,21 +1,36 @@
 package indi.mopelotus.musichud.client.ui.hud;
 
 import icyllis.modernui.R;
+import icyllis.modernui.annotation.NonNull;
+import icyllis.modernui.animation.Animator;
+import icyllis.modernui.animation.AnimatorListener;
+import icyllis.modernui.animation.AnimatorSet;
+import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Canvas;
+import icyllis.modernui.graphics.Color;
 import icyllis.modernui.graphics.Paint;
 import icyllis.modernui.graphics.RectF;
+import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.util.FloatProperty;
+import icyllis.modernui.util.IntProperty;
 import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.view.View;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.hud.layout.Corners;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import indi.mopelotus.musichud.client.ui.hud.metadata.HorizontalAlign;
+import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.HudLayoutMath;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import indi.mopelotus.musichud.client.ui.hud.metadata.VerticalAlign;
+import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 public class HudEditOverlayView extends View {
     private static final int OFFSET_LIMIT = 1920;
@@ -27,32 +42,120 @@ public class HudEditOverlayView extends View {
     private static final int EDGE_MARKER_LENGTH_DP = 24;
     private static final int EDGE_MARKER_THICKNESS_DP = 3;
     private static final int BORDER_THICKNESS_DP = 1;
+    private static final float HANDLE_HOVER_SCALE = 1.25f;
+    private static final float HANDLE_PRESSED_SCALE = 0.8f;
+    private static final int HANDLE_ANIM_DURATION = 200;
+    private static final SpringInterpolator HANDLE_SCALE_INTERPOLATOR =
+            new SpringInterpolator(HANDLE_ANIM_DURATION / 1000f, 0.9f, 0f, HANDLE_ANIM_DURATION / 1000f);
 
     private static final int[] PRESSED_STATE = {R.attr.state_pressed};
     private static final int[] HOVERED_STATE = {R.attr.state_hovered};
     private static final int[] EMPTY_STATE = {};
 
+    private static final Handle[] VISIBLE_HANDLES = {
+            Handle.TOP_LEFT, Handle.TOP_RIGHT, Handle.BOTTOM_LEFT, Handle.BOTTOM_RIGHT,
+            Handle.TOP, Handle.BOTTOM, Handle.LEFT, Handle.RIGHT
+    };
+
+    private static final IntProperty<HandleVisual> COLOR_PROPERTY =
+            new IntProperty<>("handleColor") {
+                @Override
+                public void setValue(HandleVisual target, int value) {
+                    target.color = value;
+                }
+
+                @Override
+                public Integer get(HandleVisual target) {
+                    return target.color;
+                }
+            };
+
+    private static final FloatProperty<HandleVisual> SCALE_PROPERTY =
+            new FloatProperty<>("handleScale") {
+                @Override
+                public void setValue(HandleVisual target, float value) {
+                    target.scale = value;
+                }
+
+                @Override
+                public Float get(HandleVisual target) {
+                    return target.scale;
+                }
+            };
+
     private final ClientConfig clientConfig = ClientConfig.getInstance();
-    private final HudRendererManager hudRendererManager = HudRendererManager.getInstance();
+    private final HudScene hudScene = HudScene.getInstance();
     private final Paint borderPaint = new Paint();
     private final Paint handlePaint = new Paint();
+    private final Map<Handle, HandleVisual> handleVisuals = new EnumMap<>(Handle.class);
 
+    private final HudEditorViewport viewport;
     private Handle hoveredHandle = Handle.NONE;
     private Handle activeHandle = Handle.NONE;
     private float dragStartPointerX;
     private float dragStartPointerY;
     private RectF dragStartRect;
+    private float dragStartScale = 1f;
     @Setter
     private Runnable onConfigChanged;
 
     public HudEditOverlayView(Context context) {
         super(context);
+        viewport = new HudEditorViewport(windowMetrics(), this::post,
+                MuiModApi::addOnWindowResizeListener, MuiModApi::removeOnWindowResizeListener,
+                this::onViewportChanged);
         setClickable(true);
         setFocusable(false);
+        int defaultColor = Color.toArgb(Theme.HUD_HANDLE_STATES.getDefaultColor());
+        for (Handle handle : VISIBLE_HANDLES) {
+            HandleVisual visual = new HandleVisual();
+            visual.color = defaultColor;
+            handleVisuals.put(handle, visual);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        viewport.attach(windowMetrics());
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        viewport.detach();
+        finishDrag();
+        hoveredHandle = Handle.NONE;
+        for (HandleVisual visual : handleVisuals.values()) {
+            if (visual.animator != null) visual.animator.cancel();
+            visual.state = EMPTY_STATE;
+            visual.scale = 1f;
+            visual.color = Color.toArgb(Theme.HUD_HANDLE_STATES.getDefaultColor());
+        }
+        super.onDetachedFromWindow();
+    }
+
+    private void onViewportChanged() {
+        // Pointer anchors belong to the previous scale; cancel as with ACTION_CANCEL.
+        finishDrag();
+        hoveredHandle = Handle.NONE;
+        refreshHandleVisuals();
+        invalidate();
+    }
+
+    private void finishDrag() {
+        if (activeHandle != Handle.NONE) {
+            activeHandle = Handle.NONE;
+            dragStartRect = null;
+            clientConfig.save();
+            invalidate();
+        }
     }
 
     public void refresh() {
         invalidate();
+        // Guarantees a traversal even if the immediate invalidate was swallowed by a pending one.
+        postInvalidateOnAnimation();
     }
 
     public RectF getHudGuiRect() {
@@ -60,6 +163,10 @@ public class HudEditOverlayView extends View {
     }
 
     private RectF currentGuiRect() {
+        RectF actual = hudScene.hudGuiRect();
+        if (actual != null) {
+            return actual;
+        }
         return HudLayoutMath.computeGuiRect(scaledWidth(), scaledHeight(),
                 HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
                 VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()),
@@ -73,16 +180,21 @@ public class HudEditOverlayView extends View {
         return new RectF(gui.left * scale, gui.top * scale, gui.right * scale, gui.bottom * scale);
     }
 
-    private static int scaledWidth() {
-        return Minecraft.getInstance().getWindow().getGuiScaledWidth();
+    private int scaledWidth() {
+        return viewport.metrics().guiWidth();
     }
 
-    private static int scaledHeight() {
-        return Minecraft.getInstance().getWindow().getGuiScaledHeight();
+    private int scaledHeight() {
+        return viewport.metrics().guiHeight();
     }
 
-    private static float guiScale() {
-        return (float) Minecraft.getInstance().getWindow().getGuiScale();
+    private float guiScale() {
+        return (float) viewport.metrics().guiScale();
+    }
+
+    private static HudEditorViewport.Metrics windowMetrics() {
+        var window = Minecraft.getInstance().getWindow();
+        return new HudEditorViewport.Metrics(window.getWidth(), window.getHeight(), window.getGuiScale());
     }
 
     @Override
@@ -92,7 +204,9 @@ public class HudEditOverlayView extends View {
                 dragStartPointerX = ev.getX();
                 dragStartPointerY = ev.getY();
                 dragStartRect = new RectF(currentGuiRect());
+                dragStartScale = hudScene.layoutScale();
                 activeHandle = hitTest(ev.getX(), ev.getY());
+                refreshHandleVisuals();
                 invalidate();
                 return true;
             }
@@ -107,12 +221,8 @@ public class HudEditOverlayView extends View {
                 return true;
             }
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (activeHandle != Handle.NONE) {
-                    activeHandle = Handle.NONE;
-                    dragStartRect = null;
-                    clientConfig.save();
-                    invalidate();
-                }
+                finishDrag();
+                refreshHandleVisuals();
                 return true;
             }
             default -> {
@@ -128,12 +238,14 @@ public class HudEditOverlayView extends View {
                 Handle h = activeHandle != Handle.NONE ? activeHandle : hitTest(ev.getX(), ev.getY());
                 if (h != hoveredHandle) {
                     hoveredHandle = h;
+                    refreshHandleVisuals();
                     invalidate();
                 }
             }
             case MotionEvent.ACTION_HOVER_EXIT -> {
                 if (hoveredHandle != Handle.NONE) {
                     hoveredHandle = Handle.NONE;
+                    refreshHandleVisuals();
                     invalidate();
                 }
             }
@@ -170,95 +282,94 @@ public class HudEditOverlayView extends View {
     }
 
     private void applyDrag(RectF startRect, Handle handle, float dx, float dy) {
-        RectF rect = new RectF(startRect);
-        switch (handle) {
-            case MOVE -> rect.offset(dx, dy);
-            case LEFT -> rect.left = startRect.left + dx;
-            case RIGHT -> rect.right = startRect.right + dx;
-            case TOP -> rect.top = startRect.top + dy;
-            case BOTTOM -> rect.bottom = startRect.bottom + dy;
-            case TOP_LEFT -> {
-                rect.left = startRect.left + dx;
-                rect.top = startRect.top + dy;
-            }
-            case TOP_RIGHT -> {
-                rect.right = startRect.right + dx;
-                rect.top = startRect.top + dy;
-            }
-            case BOTTOM_LEFT -> {
-                rect.left = startRect.left + dx;
-                rect.bottom = startRect.bottom + dy;
-            }
-            case BOTTOM_RIGHT -> {
-                rect.right = startRect.right + dx;
-                rect.bottom = startRect.bottom + dy;
-            }
-            default -> {
-                return;
-            }
-        }
-
-        int newHeight;
-        int newWidth;
-        if (handle == Handle.MOVE) {
-            newHeight = clientConfig.getHudHeight();
-            newWidth = clientConfig.getHudWidth();
-        } else {
-            newHeight = clampStep(rect.height(), 2, MIN_HEIGHT, MAX_HEIGHT);
-            newWidth = clampStep(rect.width(), 4, newHeight, MAX_WIDTH);
-            // rebuild the rect from the anchored (fixed) edges so the drag feels stable
-            switch (handle) {
-                case LEFT, TOP_LEFT, BOTTOM_LEFT -> rect.left = rect.right - newWidth;
-                case RIGHT, TOP_RIGHT, BOTTOM_RIGHT -> rect.right = rect.left + newWidth;
-                default -> {
-                }
-            }
-            switch (handle) {
-                case TOP, TOP_LEFT, TOP_RIGHT -> rect.top = rect.bottom - newHeight;
-                case BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT -> rect.bottom = rect.top + newHeight;
-                default -> {
-                }
-            }
-        }
-
-        HorizontalAlign ha = HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition());
-        VerticalAlign va = VerticalAlign.valueOf(clientConfig.getHudVerticalPosition());
-        HudLayoutMath.Values values = HudLayoutMath.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
-                rect.left, rect.top, rect.right, rect.bottom);
-        int newOffsetX = Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT);
-        int newOffsetY = Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT);
-        int newRadius = Math.min(clientConfig.getHudCornerRadius(), newHeight / 2);
-
-        boolean changed = false;
-        if (newOffsetX != clientConfig.getHudOffsetX()) {
-            clientConfig.setHudOffsetX(newOffsetX);
-            changed = true;
-        }
-        if (newOffsetY != clientConfig.getHudOffsetY()) {
-            clientConfig.setHudOffsetY(newOffsetY);
-            changed = true;
-        }
-        if (newWidth != clientConfig.getHudWidth()) {
-            clientConfig.setHudWidth(newWidth);
-            changed = true;
-        }
-        if (newHeight != clientConfig.getHudHeight()) {
-            clientConfig.setHudHeight(newHeight);
-            changed = true;
-        }
-        if (newRadius != clientConfig.getHudCornerRadius()) {
-            clientConfig.setHudCornerRadius(newRadius);
-            changed = true;
-        }
-        if (!changed) {
+        if (handle == Handle.NONE) {
             return;
         }
+        HorizontalAlign ha = HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition());
+        VerticalAlign va = VerticalAlign.valueOf(clientConfig.getHudVerticalPosition());
 
-        hudRendererManager.setBaseLayout(new Layout("Base", newOffsetX, newOffsetY, newWidth, newHeight, newRadius, ha, va));
-        hudRendererManager.refreshStyle();
+        if (handle == Handle.MOVE) {
+            RectF rect = new RectF(startRect);
+            rect.offset(dx, dy);
+            HudLayoutMath.Values values = HudLayoutMath.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
+                    rect.left, rect.top, rect.right, rect.bottom);
+            int newOffsetX = Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT);
+            int newOffsetY = Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT);
+            boolean changed = false;
+            if (newOffsetX != clientConfig.getHudOffsetX()) {
+                clientConfig.setHudOffsetX(newOffsetX);
+                changed = true;
+            }
+            if (newOffsetY != clientConfig.getHudOffsetY()) {
+                clientConfig.setHudOffsetY(newOffsetY);
+                changed = true;
+            }
+            if (!changed) {
+                return;
+            }
+            hudScene.updateLayoutFromConfig();
+        } else {
+            // Scale is uniform, so the drag ratio is absolute against the drag-start scale. Applying
+            // it as a factor to the live scale would compound every move.
+            float ratio = dragRatio(startRect, handle, dx, dy);
+            float targetScale = Math.clamp(dragStartScale * ratio, 0.25f, 8f);
+            float appliedRatio = targetScale / Math.max(1e-4f, dragStartScale);
+            float width = startRect.width() * appliedRatio;
+            float height = startRect.height() * appliedRatio;
+            float left = pinnedLeft(startRect, handle, width);
+            float top = pinnedTop(startRect, handle, height);
+            HudLayoutMath.Values values = HudLayoutMath.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
+                    left, top, left + width, top + height);
+            clientConfig.setHudOffsetX(Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT));
+            clientConfig.setHudOffsetY(Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT));
+            hudScene.setLayoutScale(targetScale);
+        }
         if (onConfigChanged != null) {
             onConfigChanged.run();
         }
+    }
+
+    /** Uniform scale ratio implied by the dragged edge, relative to the drag start. */
+    private static float dragRatio(RectF start, Handle handle, float dx, float dy) {
+        boolean horizontal = switch (handle) {
+            case LEFT, RIGHT -> true;
+            case TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT -> Math.abs(dx) > Math.abs(dy);
+            default -> false;
+        };
+        if (horizontal) {
+            if (start.width() <= 1f) {
+                return 1f;
+            }
+            float newWidth = switch (handle) {
+                case LEFT, TOP_LEFT, BOTTOM_LEFT -> start.width() - dx;
+                case RIGHT, TOP_RIGHT, BOTTOM_RIGHT -> start.width() + dx;
+                default -> start.width();
+            };
+            return Math.clamp(newWidth, 4f, MAX_WIDTH) / start.width();
+        }
+        if (start.height() <= 1f) {
+            return 1f;
+        }
+        float newHeight = switch (handle) {
+            case TOP, TOP_LEFT, TOP_RIGHT -> start.height() - dy;
+            case BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT -> start.height() + dy;
+            default -> start.height();
+        };
+        return clampStep(newHeight, 2, MIN_HEIGHT, MAX_HEIGHT) / start.height();
+    }
+
+    private static float pinnedLeft(RectF start, Handle handle, float width) {
+        return switch (handle) {
+            case LEFT, TOP_LEFT, BOTTOM_LEFT -> start.right - width;
+            default -> start.left;
+        };
+    }
+
+    private static float pinnedTop(RectF start, Handle handle, float height) {
+        return switch (handle) {
+            case TOP, TOP_LEFT, TOP_RIGHT -> start.bottom - height;
+            default -> start.top;
+        };
     }
 
     private static int clampStep(float value, int step, int min, int max) {
@@ -273,12 +384,13 @@ public class HudEditOverlayView extends View {
         if (r.width() <= 0 || r.height() <= 0) {
             return;
         }
-        float radius = clientConfig.getHudCornerRadius() * guiScale();
-
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(dp(BORDER_THICKNESS_DP));
         borderPaint.setColor(Theme.HUD_EDIT_BORDER_COLOR);
-        canvas.drawRoundRect(r.left, r.top, r.right, r.bottom, radius, borderPaint);
+        float scale = guiScale();
+        Corners corners = hudScene.rootCorners();
+        canvas.drawRoundRect(r, corners.topLeft() * scale, corners.topRight() * scale,
+                corners.bottomRight() * scale, corners.bottomLeft() * scale, borderPaint);
 
         drawHandleMarker(canvas, Handle.TOP_LEFT, r.left, r.top);
         drawHandleMarker(canvas, Handle.TOP_RIGHT, r.right, r.top);
@@ -290,25 +402,81 @@ public class HudEditOverlayView extends View {
         drawHandleMarker(canvas, Handle.RIGHT, r.right, (r.top + r.bottom) / 2);
     }
 
+    private void refreshHandleVisuals() {
+        for (Handle handle : VISIBLE_HANDLES) {
+            updateHandleVisual(handle);
+        }
+    }
+
+    private void updateHandleVisual(Handle handle) {
+        HandleVisual visual = handleVisuals.get(handle);
+        if (visual == null) {
+            return;
+        }
+        int[] state = handleState(handle);
+        if (visual.state == state) {
+            return;
+        }
+        visual.state = state;
+
+        int targetColor = Color.toArgb(Theme.HUD_HANDLE_STATES.getColorForState(
+                state, Theme.HUD_HANDLE_STATES.getDefaultColor()));
+        float targetScale = state == PRESSED_STATE
+                ? HANDLE_PRESSED_SCALE
+                : state == HOVERED_STATE ? HANDLE_HOVER_SCALE : 1f;
+
+        if (visual.animator != null) {
+            visual.animator.cancel();
+            visual.animator = null;
+        }
+
+        ObjectAnimator colorAnimator = ObjectAnimator.ofArgb(visual, COLOR_PROPERTY,
+                visual.color, targetColor);
+        colorAnimator.setDuration(HANDLE_ANIM_DURATION);
+        colorAnimator.setInterpolator(Easing.EASE_OUT_QUAD);
+        colorAnimator.addUpdateListener(animation -> invalidate());
+
+        ObjectAnimator scaleAnimator = ObjectAnimator.ofFloat(visual, SCALE_PROPERTY,
+                visual.scale, targetScale);
+        scaleAnimator.setDuration(HANDLE_ANIM_DURATION);
+        scaleAnimator.setInterpolator(HANDLE_SCALE_INTERPOLATOR);
+
+        AnimatorSet animatorSet = new AnimatorSet();
+        animatorSet.playTogether(colorAnimator, scaleAnimator);
+        visual.animator = animatorSet;
+        animatorSet.addListener(new AnimatorListener() {
+            @Override
+            public void onAnimationEnd(@NonNull Animator animation) {
+                if (visual.animator == animatorSet) {
+                    visual.animator = null;
+                }
+            }
+        });
+        animatorSet.start();
+    }
+
     private void drawHandleMarker(Canvas canvas, Handle handle, float cx, float cy) {
-        long color = Theme.HUD_HANDLE_STATES.getColorForState(handleState(handle),
-                Theme.HUD_HANDLE_STATES.getDefaultColor());
-        handlePaint.setColor(color);
+        HandleVisual visual = handleVisuals.get(handle);
+        if (visual == null) {
+            return;
+        }
+        handlePaint.setColor(visual.color);
+        float scale = visual.scale;
         switch (handle) {
             case TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT -> {
-                float half = dp(HANDLE_VISUAL_DP) / 2f;
+                float half = dp(HANDLE_VISUAL_DP) * scale / 2f;
                 handlePaint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(cx - half, cy - half, cx + half, cy + half, half, handlePaint);
             }
             case TOP, BOTTOM -> {
-                float length = dp(EDGE_MARKER_LENGTH_DP);
+                float length = dp(EDGE_MARKER_LENGTH_DP) * scale;
                 handlePaint.setStyle(Paint.Style.STROKE);
                 handlePaint.setStrokeWidth(dp(EDGE_MARKER_THICKNESS_DP));
                 handlePaint.setStrokeCap(Paint.Cap.ROUND);
                 canvas.drawLine(cx - length / 2, cy, cx + length / 2, cy, handlePaint);
             }
             case LEFT, RIGHT -> {
-                float length = dp(EDGE_MARKER_LENGTH_DP);
+                float length = dp(EDGE_MARKER_LENGTH_DP) * scale;
                 handlePaint.setStyle(Paint.Style.STROKE);
                 handlePaint.setStrokeWidth(dp(EDGE_MARKER_THICKNESS_DP));
                 handlePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -327,6 +495,13 @@ public class HudEditOverlayView extends View {
             return HOVERED_STATE;
         }
         return EMPTY_STATE;
+    }
+
+    private static final class HandleVisual {
+        int color;
+        float scale = 1f;
+        int[] state = EMPTY_STATE;
+        AnimatorSet animator;
     }
 
     private enum Handle {

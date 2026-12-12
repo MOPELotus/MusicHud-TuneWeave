@@ -166,12 +166,12 @@ public final class CompanionBridge {
         boolean available = false;
         for (Slot slot : SLOTS) available |= !slot.busy;
         if (!available) { dropped++; return; }
-        var config = ClientConfig.getInstance();
         // GuiRenderer uses WindowRenderState for projection, glyph sampling and scissors.
         // Scope the override to this renderer only; the real window and game settings stay intact.
 
         try {
-            DesktopCanvas canvas = DesktopCanvas.of(config.getHudWidth(), config.getHudHeight(), scale);
+            var hudSize = HudRendererManager.getInstance().desktopSize();
+            DesktopCanvas canvas = DesktopCanvas.of(hudSize.width(), hudSize.height(), scale);
             if (renderer == null) {
                 renderer = new GuiRenderer(STATE, minecraft.renderBuffers().bufferSource(), List.of());
                 MusicHud.LOGGER.info("Companion capture device: {}", RenderSystem.getDevice().getRenderer());
