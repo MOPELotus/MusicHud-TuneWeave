@@ -10,13 +10,15 @@ layout(std140) uniform MHBasePosition {
     mat4 u_Translation;
     vec4 u_Style;
 };
+// u_Backdrop: scene radius, fluid opacity, black overlay, scene available
+// u_Artwork: real cover available, theme strength, audio scale, reserved
 layout(std140) uniform MHNowPlayingThemeColor {
     vec4 u_Primary;
     vec4 u_Secondary;
     vec4 u_Bright;
     vec4 u_Dark;
-    vec4 u_Backdrop; // scene radius, fluid opacity, black overlay, scene available
-    vec4 u_Artwork;  // real cover available, theme strength, audio scale, reserved
+    vec4 u_Backdrop;
+    vec4 u_Artwork;
 };
 // u_Dynamic1: (timestamp, playedProgress, switchProgress)
 layout(std140) uniform MHDynamicStatus {
