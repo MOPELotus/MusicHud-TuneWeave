@@ -16,6 +16,7 @@ import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrite;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.client.services.music.MusicService;
@@ -562,8 +563,13 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                         if (musicCollection == playlist && original.equals(List.copyOf(playlist.getMusicDetails())))
                             MusicEntityCache.publish(scope, () -> commit.accept(value));
                         else refreshData(true);
-                    }, error -> ToastUtil.show(Toast.makeText(getContext(),
-                            I18n.get(MusicHud.MOD_ID + ".button.loadingError"), Toast.LENGTH_SHORT)), this::updateEditingEnabled);
+                    }, error -> {
+                        if (UnconfirmedFavoriteWrite.matches(error)) {
+                            ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.favoriteUnconfirmed"));
+                            refreshData(true);
+                        } else ToastUtil.show(Toast.makeText(getContext(),
+                                I18n.get(MusicHud.MOD_ID + ".button.loadingError"), Toast.LENGTH_SHORT));
+                    }, this::updateEditingEnabled);
             updateEditingEnabled();
         } catch (RuntimeException error) {
             updateEditingEnabled();
