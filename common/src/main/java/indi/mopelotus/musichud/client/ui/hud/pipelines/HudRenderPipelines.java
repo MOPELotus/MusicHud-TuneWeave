@@ -15,6 +15,12 @@ public class HudRenderPipelines {
             List.of("MHBasePosition", "MHNowPlayingThemeColor", "MHDynamicStatus")
     ); }
 
+    public static HudShaderProgram editorBackdrop() { return HudShaderManager.getOrCreate(
+            ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "shaders/core/editor_backdrop.vsh"),
+            ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "shaders/core/editor_backdrop.fsh"),
+            List.of()
+    ); }
+
     public static HudShaderProgram roundedAlbum() { return HudShaderManager.getOrCreate(
             ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "shaders/core/album_image.vsh"),
             ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "shaders/core/album_image.fsh"),

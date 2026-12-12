@@ -16,11 +16,20 @@ final class HudSceneCapture implements AutoCloseable {
     private int height;
 
     static @Nullable Integer reserve(boolean desktop, boolean needsScene) {
+        if (desktop || !needsScene) return null;
+        return reserve(false);
+    }
+
+    static @Nullable Integer reserveEditor() {
+        return reserve(true);
+    }
+
+    private static @Nullable Integer reserve(boolean editor) {
         // VulkanMod does not own a current OpenGL context. Keep its portable shader on artwork.
-        if (desktop || !needsScene || !RenderSystem.isOnRenderThread()
+        if (!RenderSystem.isOnRenderThread()
                 || GLFW.glfwGetCurrentContext() == 0L || ClientGraphicsResources.RENDER.isStopped()) return null;
         var minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return null;
+        if (!editor && minecraft.level == null) return null;
         var main = minecraft.getMainRenderTarget();
         if (main.width <= 0 || main.height <= 0 || main.frameBufferId < 0) return null;
         if (current == null) current = ClientGraphicsResources.RENDER.create(HudSceneCapture::new);

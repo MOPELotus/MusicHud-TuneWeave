@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.client.ui.screen;
 
 import icyllis.modernui.mc.UIManager;
 import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.renderer.HudEditorBackdrop;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -20,6 +21,7 @@ public final class HudLayoutEditorScreen extends MusicHudScreen {
         }
         HudRendererManager.getInstance().renderEditorPreview(graphics);
         graphics.flush();
+        HudEditorBackdrop.render(graphics);
         // ModernUI 1.21.1 consumes its frame in this phase, after the native preview.
         UIManager.getInstance().render(graphics, mouseX, mouseY, delta);
     }
