@@ -7,6 +7,8 @@ uniform sampler2D Sampler2; // incoming cover
 // u_Style: (halfWidth, halfHeight, cornerRadius)
 uniform mat4 u_Translation;
 uniform vec4 u_Style;
+// u_Backdrop: scene radius, fluid opacity, black overlay, scene available
+// u_Artwork: real cover available, theme strength, audio scale, reserved
 uniform vec4 u_Primary;
 uniform vec4 u_Secondary;
 uniform vec4 u_Bright;
