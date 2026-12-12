@@ -16,6 +16,54 @@ class PcmPlaybackStreamingTest {
         return new PcmPlaybackBuffer.Chunk(bytes.array(), AL10.AL_FORMAT_STEREO16, 8000, start);
     }
 
+    @Test void stalledDeviceRealignsOnceToTheDecodedFrameAndFadesInWithoutCreditingTheJump() throws Exception {
+        var pcm = new PcmPlaybackBuffer(60); var token = pcm.reset(1);
+        var clock = new AtomicLong();
+        var ledger = new PlaybackListeningLedger(); ledger.begin(1, UUID.randomUUID());
+        var driver = new PcmPlaybackControllerTest.FakeDriver() {
+            float gain;
+            @Override public void sourceFloat(int source, int property, float value) {
+                if (property == AL10.AL_GAIN) gain = value;
+            }
+        };
+        for (int i = 0; i < 40; i++) pcm.offer(token, chunk(i * 800L, 800));
+        try (var controller = new PcmPlaybackController(pcm, driver, ledger, 1, clock::get)) {
+            controller.tick(0, AudioOutputMode.STEREO, .8f);
+            driver.processed = 1;
+            driver.offsetSeconds = .05f;
+            controller.tick(450, AudioOutputMode.STEREO, .8f);
+            assertEquals(1, driver.playCalls, "Exactly 300 ms of lag stays within tolerance");
+            controller.tick(725, AudioOutputMode.STEREO, .8f);
+            assertEquals(2, driver.playCalls);
+            assertEquals(5800, ByteBuffer.wrap(driver.firstPlayed.getLast().bytes())
+                    .order(ByteOrder.LITTLE_ENDIAN).getShort());
+            assertEquals(150, ledger.playedMillis(1), 1);
+            assertEquals(0f, driver.gain);
+            clock.set(75_000_000L); driver.offsetSeconds = .075f;
+            controller.tick(800, AudioOutputMode.STEREO, .8f);
+            assertEquals(.4f, driver.gain, .001f);
+            clock.set(150_000_000L); driver.offsetSeconds = .15f;
+            controller.tick(875, AudioOutputMode.STEREO, .8f);
+            assertEquals(.8f, driver.gain, .001f);
+            assertEquals(2, driver.playCalls);
+            assertEquals(token, pcm.token());
+        }
+    }
+
+    @Test void slowDecoderNeverLosesItsOnlyAudibleTailToAnUnreachableClockTarget() throws Exception {
+        var pcm = new PcmPlaybackBuffer(60); var token = pcm.reset(1);
+        var driver = new PcmPlaybackControllerTest.FakeDriver();
+        pcm.offer(token, chunk(0, 1600));
+        try (var controller = new PcmPlaybackController(pcm, driver, new PlaybackListeningLedger(), 1)) {
+            controller.tick(0, AudioOutputMode.STEREO, 1);
+            pcm.offer(token, chunk(1600, 800));
+            controller.tick(1200, AudioOutputMode.STEREO, 1);
+            assertEquals(1, driver.playCalls);
+            assertEquals(3, driver.queue.size());
+            assertEquals(0, driver.deletions);
+        }
+    }
+
     @Test void realtimeAndSlowerArrivalsHaveBoundedAdmissionAndNeverUploadExpiredFrames() throws Exception {
         for (int capacity : new int[]{2, 60}) for (int step : new int[]{100, 133, 200}) {
             var pcm = new PcmPlaybackBuffer(capacity); var token = pcm.reset(1);
