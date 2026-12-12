@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.client.ui.screen;
 
 import icyllis.modernui.mc.UIManager;
 import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.renderer.HudEditorBackdrop;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -24,6 +25,7 @@ public final class HudLayoutEditorScreen extends MusicHudScreen {
         }
         HudRendererManager.getInstance().renderEditorPreview(graphics);
         graphics.nextStratum();
+        HudEditorBackdrop.render(graphics);
         super.extractRenderState(graphics);
     }
 }

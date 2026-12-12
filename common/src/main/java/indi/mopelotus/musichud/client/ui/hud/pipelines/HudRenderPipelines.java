@@ -17,6 +17,7 @@ public class HudRenderPipelines {
                     .buildSnippet();
 
     public static final net.minecraft.client.gui.GuiPipeline BACKGROUND;
+    public static final net.minecraft.client.gui.GuiPipeline EDITOR_BACKDROP;
 
     public static final net.minecraft.client.gui.GuiPipeline ROUNDED_ALBUM;
 
@@ -40,6 +41,16 @@ public class HudRenderPipelines {
                         .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER)
                         .withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER)
                         .withUniform("Sampler2", UniformType.COMBINED_IMAGE_SAMPLER)
+                        .build())
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
+                .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                .build());
+        EDITOR_BACKDROP = net.minecraft.client.gui.GuiPipeline.of(() -> RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/editor_backdrop"))
+                .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/editor_backdrop"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/editor_backdrop"))
+                .withBindGroupLayout(matrices()
+                        .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER)
                         .build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
