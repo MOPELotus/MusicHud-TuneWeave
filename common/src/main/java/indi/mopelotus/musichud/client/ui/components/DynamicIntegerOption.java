@@ -28,7 +28,7 @@ public class DynamicIntegerOption extends AdaptiveIntegerOption {
         int currentValue = getter.get();
         int clampedValue = MathUtil.clamp(currentValue, min, max);
 
-        input.setText(Integer.toString(clampedValue));
+        replaceText(Integer.toString(clampedValue));
 
         if (clampedValue != currentValue) {
             setter.accept(clampedValue);
@@ -79,14 +79,21 @@ public class DynamicIntegerOption extends AdaptiveIntegerOption {
         parent.addView(slider, index, params);
 
         // 更新输入框
-        input.setText(Integer.toString(clampedValue));
+        replaceText(Integer.toString(clampedValue));
     }
 
     public void refresh() {
         MuiModApi.postToUiThread(() -> {
             int currentValue = getter.get();
-            input.setText(Integer.toString(currentValue));
+            // Keep what the user is typing; the value is normalized on blur.
+            if (!input.hasFocus()) {
+                replaceText(Integer.toString(currentValue));
+            }
             if (slider != null) {
+                if (slider.isPressed()) {
+                    // The pressed slider already tracks the pointer.
+                    return;
+                }
                 int progress = MathUtil.clamp((currentValue - minValue) / stepSize, 0, slider.getMax());
                 slider.setProgress(progress);
             }
