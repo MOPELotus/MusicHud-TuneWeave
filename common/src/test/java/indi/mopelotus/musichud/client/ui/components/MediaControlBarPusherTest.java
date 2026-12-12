@@ -31,6 +31,8 @@ class MediaControlBarPusherTest {
             bind(card, music(new PusherInfo(UUID.randomUUID(), "player")));
             assertEquals(View.VISIBLE, view(card, "getPusherRow").getVisibility());
             assertEquals("player", ((TextView) call(card, "getPusherText")).getText().toString());
+            assertEquals(View.GONE, view(card, "getPusherText").getVisibility());
+            assertTrue(view(card, "getPusherRow").getContentDescription().toString().endsWith("player"));
             bind(card, MusicDetail.NONE); assertHidden(card);
             bind(card, music(new PusherInfo(UUID.randomUUID(), "again")));
             bind(card, null); assertHidden(card);
@@ -111,6 +113,7 @@ class MediaControlBarPusherTest {
         assertEquals(View.GONE, view(card, "getPusherHeadView").getVisibility());
         assertEquals("", ((TextView) call(card, "getPusherText")).getText().toString());
         assertNull(supplier(card));
+        assertNull(view(card, "getPusherRow").getContentDescription());
     }
     private StaggeredLyricLifecycleTest.Environment environment() throws Exception {
         Map<String, String> s = new LinkedHashMap<>();
@@ -132,6 +135,8 @@ class MediaControlBarPusherTest {
                 public class PlayerHeadView extends icyllis.modernui.widget.FrameLayout {
                     private java.util.function.Supplier<net.minecraft.resources.Identifier> supplier;
                     public PlayerHeadView(icyllis.modernui.core.Context c) { super(c); }
+                    public boolean isAvatarReady() { return false; }
+                    public void setOnAvatarStateChangedListener(Runnable listener) {}
                     public void setPlayerSkinSupplier(java.util.function.Supplier<net.minecraft.resources.Identifier> s) { supplier=s; if(s!=null) s.get(); }
                     public java.util.function.Supplier<net.minecraft.resources.Identifier> getPlayerSkinSupplier() { return supplier; }
                 }
@@ -140,7 +145,7 @@ class MediaControlBarPusherTest {
         s.put(COMPONENT + "volume.VolumeUiController", "public class VolumeUiController { public static VolumeUiController getInstance() { return new VolumeUiController(); } public void dismiss() {} }");
         s.put(COMPONENT + "Tooltip", "public class Tooltip { public static Tooltip attach(icyllis.modernui.view.View anchor, CharSequence text) { return null; } }");
         s.put(ROOT + "client.utils.image.ImageUtils", "public class ImageUtils { public static icyllis.modernui.graphics.Image getImageFromResource(String path) { return null; } }");
-        s.put(COMPONENT + "PlaybackSourceLink", "public class PlaybackSourceLink extends icyllis.modernui.widget.Button { public PlaybackSourceLink(icyllis.modernui.core.Context c) { super(c); } public void bind(indi.mopelotus.musichud.beans.music.PlaybackSource s) {} }");
+        s.put(COMPONENT + "PlaybackSourceLink", "public class PlaybackSourceLink extends icyllis.modernui.widget.Button { public PlaybackSourceLink(icyllis.modernui.core.Context c) { super(c); } public void setIconOnly(boolean compact) {} public void bind(indi.mopelotus.musichud.beans.music.PlaybackSource s) {} }");
         s.put(COMPONENT + "ToggleTrackLikeStateButton", "public class ToggleTrackLikeStateButton extends icyllis.modernui.widget.Button { public ToggleTrackLikeStateButton(icyllis.modernui.core.Context c) { super(c); } public void bindMusicList(indi.mopelotus.musichud.beans.state.IMusicTrackState.IPlaylistSubState s) {} }");
         s.put(COMPONENT + "ModifyPlaylistTrackModalButton", "public class ModifyPlaylistTrackModalButton extends icyllis.modernui.widget.Button { public ModifyPlaylistTrackModalButton(icyllis.modernui.core.Context c) { super(c); } public void bindMusicDetail(indi.mopelotus.musichud.beans.music.MusicDetail s) {} }");
         s.put(COMPONENT + "VoteSkipButton", "public class VoteSkipButton extends icyllis.modernui.widget.Button { public VoteSkipButton(icyllis.modernui.core.Context c) { super(c); } public void reset() {} }");
