@@ -85,8 +85,11 @@ public class AccountView extends LinearLayout {
     private Unregister albumRemoveRegister;
     private Unregister artistAddRegister;
     private Unregister artistRemoveRegister;
-    public AccountView(Context context) {
+    private final FrameLayout platformHeader;
+
+    AccountView(Context context, FrameLayout platformHeader) {
         super(context);
+        this.platformHeader = platformHeader;
         if (!tuneWeave.hasCredential(selectedPlatform)) {
             for (TuneWeavePlatform platform : TuneWeavePlatform.values()) {
                 if (tuneWeave.hasCredential(platform)) {
@@ -188,10 +191,9 @@ public class AccountView extends LinearLayout {
                     showingUniPlaylists = true;
                     refresh(false);
                 });
-        LayoutParams platformTabsParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        platformTabsParams.gravity = Gravity.CENTER_HORIZONTAL;
-        platformTabsParams.setMargins(0, dp(12), 0, dp(16));
-        addView(AccountChrome.platformRail(platformSelector), platformTabsParams);
+        platformHeader.removeAllViews();
+        platformHeader.addView(AccountChrome.platformRail(platformSelector),
+                new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         tuneWeave.setDefaultPlatform(selectedPlatform);
         if (showingUniPlaylists) {

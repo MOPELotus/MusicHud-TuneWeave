@@ -18,7 +18,7 @@ import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
 import indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout;
 import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import icyllis.modernui.view.MeasureSpec;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 
@@ -39,12 +39,13 @@ final class DailyRecommendationsView extends LinearLayout {
     // Loading yesterday must not invalidate the date index, or vice versa.
     private final ScopedViewTasks dates = ClientViewTasks.create();
     private final ScopedViewTasks songs = ClientViewTasks.create();
-    private static final int MAX_DAYS_PER_PAGE = 5;
-    private int daysPerPage = MAX_DAYS_PER_PAGE;
-    private int firstDay;
-    private final LinearLayout choices;
-    private final HorizontalScrollView rail;
-    private List<LocalDate> available = List.of();
+    private RecommendationCalendar calendar;
+    private final RecommendationCalendarView calendarView;
+    private final FrameLayout route;
+    private final FrameLayout overlay;
+    private final ClampingScrollView calendarScroll;
+    private final Button toggle;
+    private boolean wide, open;
     private final ClampingScrollView scroll;
     private final Button play;
     private final TextView heading, note, status;
@@ -56,24 +57,13 @@ final class DailyRecommendationsView extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         var bar = AccountChrome.toolbar(context, text("title"), this::reload);
+        toggle = new Button(context);
+        AccountChrome.styleButton(toggle, true);
+        toggle.setOnClickListener(v -> { open = !open; updateCalendar(); });
+        bar.addView(toggle, bar.getChildCount() - 1, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         scroll = new ClampingScrollView(context);
         var content = new LinearLayout(context);
         content.setOrientation(VERTICAL);
-        AccountChrome.panel(content, 6);
-        choices = new LinearLayout(context);
-        choices.setGravity(Gravity.CENTER_VERTICAL);
-        rail = AccountChrome.platformRail(choices);
-        rail.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (r - l == oldR - oldL || r <= l) return;
-            // Reserve both paging controls and today, so switching pages does not move the dates.
-            int count = Math.clamp((r - l - dp(156)) / dp(88) - 1, 1, MAX_DAYS_PER_PAGE);
-            if (count == daysPerPage) return;
-            int index = selected == null ? -1 : available.indexOf(selected);
-            int anchor = index >= firstDay && index < firstDay + daysPerPage ? index : firstDay;
-            daysPerPage = count;
-            showDates(anchor - anchor % count);
-        });
-        content.addView(rail, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         note = label(context);
         note.setPadding(dp(10), dp(8), dp(10), 0);
         note.setTextColor(Theme.NORMAL_TEXT_COLOR);
@@ -111,7 +101,54 @@ final class DailyRecommendationsView extends LinearLayout {
         list.setDefaultItemHeight(dp(72));
         content.addView(list, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        addView(AccountChrome.route(bar, scroll), new LayoutParams(MATCH_PARENT, 0, 1));
+        var host = new FrameLayout(context);
+        route = AccountChrome.route(bar, scroll);
+        host.addView(route, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        overlay = new FrameLayout(context);
+        overlay.setBackground(new icyllis.modernui.graphics.drawable.ColorDrawable(0x66000000));
+        overlay.setOnClickListener(v -> { open = false; updateCalendar(); });
+        host.addView(overlay, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        calendarScroll = new ClampingScrollView(context);
+        calendarView = new RecommendationCalendarView(context, this::pickDate);
+        calendarScroll.addView(calendarView, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        var lp = new FrameLayout.LayoutParams(dp(318), WRAP_CONTENT, Gravity.RIGHT | Gravity.TOP);
+        lp.setMargins(0, dp(68), 0, dp(12));
+        host.addView(calendarScroll, lp);
+        addView(host, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        updateCalendar();
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = MeasureSpec.getSize(widthSpec);
+        boolean side = width >= dp(768) && MeasureSpec.getSize(heightSpec) >= dp(472);
+        if (wide != side) {
+            wide = side;
+            updateCalendar();
+        }
+        var params = (FrameLayout.LayoutParams) calendarScroll.getLayoutParams();
+        params.width = Math.min(dp(318), width);
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        // Intermediate measurements can be wider than the final pane.
+        if (wide) open = false;
+    }
+
+    private void updateCalendar() {
+        boolean available = calendar != null && calendar.hasHistory();
+        toggle.setVisibility(available && !wide ? VISIBLE : GONE);
+        overlay.setVisibility(available && !wide && open ? VISIBLE : GONE);
+        scroll.setVisibility(available && !wide && open ? INVISIBLE : VISIBLE);
+        calendarScroll.setVisibility(available && (wide || open) ? VISIBLE : GONE);
+        var params = (FrameLayout.LayoutParams) route.getLayoutParams();
+        int margin = available && wide ? dp(330) : 0;
+        if (params.rightMargin != margin) {
+            params.rightMargin = margin;
+            route.setLayoutParams(params);
+        }
+        calendarScroll.scrollTo(0, 0);
     }
 
     private static String text(String key) { return I18n.get(MusicHud.MOD_ID + ".text.daily." + key); }
@@ -142,99 +179,42 @@ final class DailyRecommendationsView extends LinearLayout {
 
     private void reload() {
         if (!current()) return;
-        available = List.of();
-        showDates(0);
+        open = false;
+        updateCalendar();
         note.setVisibility(VISIBLE);
         note.setText(text("loadingDates"));
         dates.<List<LocalDate>>load(ignore -> service.loadRecommendationHistoryDates(), days -> {
             if (!current()) return;
-            available = days;
-            int index = selected == null ? 0 : Math.max(0, days.indexOf(selected));
-            showDates(index - index % daysPerPage);
+            calendar = new RecommendationCalendar(LocalDate.now(ZoneId.of("Asia/Shanghai")), days, selected);
+            calendarView.bind(calendar, selected);
+            updateCalendar();
             note.setText(text("noDates"));
-            note.setVisibility(days.isEmpty() ? VISIBLE : GONE);
-            if (selected != null && !days.contains(selected)) select(null);
+            note.setVisibility(calendar.hasHistory() ? GONE : VISIBLE);
+            if (selected != null && (!calendar.available(selected) || selected.equals(calendar.today))) select(null);
         }, error -> {
             if (!current()) return;
+            calendar = null;
+            updateCalendar();
             note.setText(text(DailyRecommendationErrors.key(error, true)));
             if (selected != null) select(null);
         });
         select(selected);
     }
 
-    private void showDates(int start) {
-        firstDay = start;
-        choices.removeAllViews();
-        rail.setVisibility(available.isEmpty() ? GONE : VISIBLE);
-        if (available.isEmpty()) return;
-        addDay(null);
-        if (start > 0) addPage("newer", start - daysPerPage);
-        int end = Math.min(available.size(), start + daysPerPage);
-        for (int i = start; i < end; i++) addDay(available.get(i));
-        if (end < available.size()) addPage("older", end);
-        rail.scrollTo(0, 0);
-    }
-
-    private void addPage(String key, int start) {
-        Button button = new Button(getContext());
-        button.setText(text(key));
-        AccountChrome.styleButton(button, false);
-        button.setOnClickListener(v -> {
-            if (current() && start >= 0 && start < available.size()) showDates(start);
-        });
-        choices.addView(button, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-    }
-
-    private void addDay(LocalDate date) {
-        var tile = new DayTile(date);
-        choices.addView(tile, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1));
-    }
-
-    private final class DayTile extends LinearLayout {
-        private final LocalDate date;
-        private final TextView caption;
-        private final TextView number;
-
-        DayTile(LocalDate date) {
-            super(DailyRecommendationsView.this.getContext());
-            this.date = date;
-            setOrientation(VERTICAL);
-            setGravity(Gravity.CENTER);
-            setFocusable(true);
-            LocalDate day = date == null ? LocalDate.now(ZoneId.of("Asia/Shanghai")) : date;
-            caption = label(getContext());
-            caption.setText(date == null ? text("today") : text("weekday." + day.getDayOfWeek().getValue()));
-            caption.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            number = label(getContext());
-            number.setText(day.toString().substring(5).replace('-', '/'));
-            number.setTextStyle(TextPaint.BOLD);
-            number.setTextSize(Theme.TEXT_SIZE_LARGE);
-            addView(caption, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            addView(number, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            setContentDescription(caption.getText() + " " + day);
-            setOnClickListener(v -> { if (!Objects.equals(date, selected) || songs.failed()) select(date); });
-            updateSelection();
-        }
-
-        void updateSelection() {
-            boolean active = Objects.equals(date, selected);
-            setSelected(active);
-            caption.setTextColor(active ? Theme.EMPHASIZE_TEXT_COLOR : Theme.NORMAL_TEXT_COLOR);
-            number.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(2))
-                    .strokeWidth(active ? dp(1) : 0).strokeColor(Theme.PRIMARY_COLOR)
-                    .backgroundColor(active ? AccountChrome.ACCENT_STATES : Theme.GHOST_BUTTON_STATES)
-                    .padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8)))
-                    .build().applyBackgroundTo(this);
-        }
+    private void pickDate(LocalDate date) {
+        if (!current()) return;
+        open = false;
+        updateCalendar();
+        if (!Objects.equals(selected, date) || songs.failed()) select(date);
+        else calendarView.bind(calendar, date);
     }
 
     private void select(LocalDate date) {
         if (!current()) return;
         selected = date;
-        for (int i = 0; i < choices.getChildCount(); i++) {
-            if (choices.getChildAt(i) instanceof DayTile tile) tile.updateSelection();
-        }
+        if (calendar != null) calendarView.bind(calendar, selected);
+        toggle.setText((date == null ? text("today") : date.toString().substring(5).replace('-', '/')) + "  ▾");
+        toggle.setContentDescription(text("calendar"));
         tracks = List.of();
         list.resetItems(List.of());
         scroll.scrollTo(0, 0);

@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
+import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ConfigItem;
 import icyllis.modernui.mc.MuiModApi;
@@ -18,12 +19,14 @@ import indi.mopelotus.musichud.client.network.vanilla.VanillaPlayerProxy;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.AdaptiveFloatOption;
 import indi.mopelotus.musichud.client.ui.components.AdaptiveIntegerOption;
+import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
 import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
 import indi.mopelotus.musichud.client.ui.components.SettingsPanel;
 import indi.mopelotus.musichud.client.ui.components.options.QualityPriorityOption;
 import indi.mopelotus.musichud.client.ui.screen.MainFragment;
 import indi.mopelotus.musichud.client.update.ClientUpdateUi;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.interfaces.ServerConfig;
@@ -43,7 +46,7 @@ import java.util.function.Consumer;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class ConfigView extends LinearLayout {
+public class ConfigView extends FrameLayout {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final ServerConfig serverConfig = ServerConfig.getInstance();
     private final ConnectionManager connectionManager = ConnectionManager.getInstance();
@@ -51,11 +54,9 @@ public class ConfigView extends LinearLayout {
     public ConfigView(Context context) {
         super(context);
         setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        setOrientation(VERTICAL);
-        setGravity(Gravity.CENTER_HORIZONTAL);
 
         var tabs = new SegmentedBar(context);
-        var pages = new SettingsPages();
+        var pages = new SettingsPages(dp(62));
         pages.add(tabs, "common", I18n.get(MusicHud.MOD_ID + ".config.category.common"), this::general);
         pages.add(tabs, "appearance", I18n.get(MusicHud.MOD_ID + ".config.category.hudAppearance"), this::appearance);
         pages.add(tabs, "service", "TuneWeave", page -> ApiSettingsUi.create(context, page, serverConfig));
@@ -71,7 +72,10 @@ public class ConfigView extends LinearLayout {
                 InsetBackgroundFactory.BackdropBlur.UI_LAYER);
         var navParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         navParams.setMargins(dp(8), dp(12), dp(8), dp(6));
-        addView(nav, navParams);
+        navParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        nav.setClickable(true);
+        nav.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                pages.setTopInset(b + dp(6)));
 
         var pager = new ViewPager(context);
         pager.setAdapter(pages);
@@ -81,7 +85,8 @@ public class ConfigView extends LinearLayout {
                 tabs.setSelectedIndex(position, true);
             }
         });
-        addView(pager, new LayoutParams(MATCH_PARENT, 0, 1));
+        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        addView(nav, navParams);
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -93,6 +98,20 @@ public class ConfigView extends LinearLayout {
     private static final class SettingsPages extends PagerAdapter {
         private final List<Consumer<LinearLayout>> builders = new java.util.ArrayList<>();
         private final List<ScrollView> pages = new java.util.ArrayList<>();
+
+        private int topInset;
+
+        SettingsPages(int topInset) {
+            this.topInset = topInset;
+        }
+
+        void setTopInset(int inset) {
+            if (inset == topInset) return;
+            topInset = inset;
+            for (ScrollView page : pages) {
+                if (page != null) page.setPadding(0, inset, 0, 0);
+            }
+        }
 
         void add(SegmentedBar tabs, String key, String label, Consumer<LinearLayout> build) {
             tabs.addItem(new SegmentedBar.Item(key, label, null, null));
@@ -109,12 +128,17 @@ public class ConfigView extends LinearLayout {
                 page = new ScrollView(context);
                 page.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
                 page.setFillViewport(true);
+                // The first row clears the floating tabs. Scrolled rows pass beneath the glass.
+                page.setClipToPadding(false);
+                page.setPadding(0, topInset, 0, 0);
                 var content = new LinearLayout(context);
-                content.setOrientation(VERTICAL);
+                content.setOrientation(LinearLayout.VERTICAL);
                 content.setGravity(Gravity.CENTER_HORIZONTAL);
                 content.setPadding(page.dp(8), page.dp(6), page.dp(8), page.dp(28));
                 page.addView(content, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                 builders.get(position).accept(content);
+                // Animate later form changes, never the initial construction of a cached page.
+                enableReflow(content);
                 pages.set(position, page);
             }
             container.addView(page, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
@@ -128,6 +152,13 @@ public class ConfigView extends LinearLayout {
         @Override public boolean isViewFromObject(@NotNull View view, @NotNull Object object) {
             return view == object;
         }
+    }
+
+    private static void enableReflow(LinearLayout layout) {
+        var transition = new LayoutTransition();
+        transition.enableTransitionType(LayoutTransition.CHANGING);
+        LayoutTransitionReflow.attach(transition);
+        layout.setLayoutTransition(transition);
     }
 
     private void general(LinearLayout view) {
@@ -213,6 +244,7 @@ public class ConfigView extends LinearLayout {
                 .create(commonCategory);
         new QualityPriorityOption(context, clientConfig::getQualityPriority,
                 clientConfig::setQualityPriority, clientConfig::save).create(commonCategory);
+        enableReflow(commonCategory);
         view.addView(commonCategory);
         var actions = SettingsPanel.actions(view);
         SettingsPanel.action(actions, ClientUpdateUi.tr("check"), ClientUpdateUi::manualCheck);
@@ -228,6 +260,7 @@ public class ConfigView extends LinearLayout {
                 clientConfig::setGuiBackgroundFluidOpacity)
                 .setRange(0, 1, 100)
                 .setDefaultValue(clientConfig.getDefaultGuiBackgroundFluidOpacity())
+                .setOnChanged(MinecraftBackgroundView::refreshOpacity)
                 .create(commonCategory);
         new AdaptiveIntegerOption(
                 context,
@@ -273,7 +306,8 @@ public class ConfigView extends LinearLayout {
             var minecraft = Minecraft.getInstance();
             minecraft.gui.setScreen(new indi.mopelotus.musichud.client.ui.screen.HudLayoutEditorScreen(minecraft.gui.screen()));
         }));
-        commonCategory.addView(editHud, new LayoutParams(MATCH_PARENT, dp(40)));
+        commonCategory.addView(editHud, new LinearLayout.LayoutParams(MATCH_PARENT, dp(40)));
+        enableReflow(commonCategory);
         view.addView(commonCategory);
     }
 
@@ -383,7 +417,7 @@ public class ConfigView extends LinearLayout {
         view.addView(multiplayerCategory);
 
         var integratedServerCategory = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.category.integratedServer"));
-        view.addView(integratedServerCategory, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        view.addView(integratedServerCategory, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         PreferencesFragment.BooleanOption enableInIntegratedServerOption = new PreferencesFragment.BooleanOption(
                 context,
