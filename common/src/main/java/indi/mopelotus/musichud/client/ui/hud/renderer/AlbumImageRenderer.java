@@ -11,7 +11,7 @@ import indi.mopelotus.musichud.client.utils.image.ImageTextureData;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import net.minecraft.client.gui.render.TextureSetup;
 import indi.mopelotus.musichud.client.utils.image.NativeImageTexture;
-import org.jetbrains.annotations.NotNull;
+import indi.mopelotus.musichud.client.utils.ui.Transitionable;
 
 public class AlbumImageRenderer implements HudRenderer {
     private static volatile AlbumImageRenderer instance;
@@ -50,24 +50,27 @@ public class AlbumImageRenderer implements HudRenderer {
         context.submitHudRenderState(hudRenderState);
     }
 
-    private @NotNull TextureSetup getMixedTextureSetup() {
-        var background = currentData.getTransitionableBackground();
-        BackgroundData next = background.getNext();
-        BackgroundData current = background.getCurrent();
-        NativeImageTexture currentTexture = current == null || current.image() == null || current.image().current == null ? getIconTexture() : current.image().current.getTexture();
-        NativeImageTexture nextTexture = next == null || next.image() == null || next.image().current == null ? getIconTexture() : next.image().current.getTexture();
-        NativeImageTexture transitionTexture = background.isTransitioning() ? nextTexture : currentTexture;
-        TextureSetup textureSetup;
-        if (currentTexture != null) {
-            textureSetup = transitionTexture != null ?
-                    TextureSetup.doubleTexture(
-                            currentTexture.getTextureView(), currentTexture.getSampler(),
-                            transitionTexture.getTextureView(), transitionTexture.getSampler()
-                    ) : TextureSetup.singleTexture(currentTexture.getTextureView(), currentTexture.getSampler());
-        } else {
-            textureSetup = TextureSetup.noTexture();
-        }
-        return textureSetup;
+    record Artwork(NativeImageTexture current, NativeImageTexture next, boolean available) {}
+
+    Artwork artwork(Transitionable<BackgroundData> background) {
+        NativeImageTexture current = texture(background.getCurrent());
+        NativeImageTexture next = background.isTransitioning() ? texture(background.getNext()) : current;
+        boolean available = current != null || next != null;
+        if (current == null) current = getIconTexture();
+        if (next == null) next = getIconTexture();
+        return new Artwork(current, next, available);
+    }
+
+    private static NativeImageTexture texture(BackgroundData data) {
+        if (data == null || data.image() == null) return null;
+        ImageTextureData image = data.image().current;
+        return image == null ? null : image.getTexture();
+    }
+
+    private TextureSetup getMixedTextureSetup() {
+        var art = artwork(currentData.getTransitionableBackground());
+        return TextureSetup.doubleTexture(art.current().getTextureView(), art.current().getSampler(),
+                art.next().getTextureView(), art.next().getSampler());
     }
 
     private NativeImageTexture getIconTexture() {

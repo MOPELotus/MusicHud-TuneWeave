@@ -164,7 +164,7 @@ public class LyricLine implements Comparable<LyricLine> {
     }
 
     public enum Type {
-        NORMAL, META_DATA, RHYTHM
+        NORMAL, META_DATA, RHYTHM, UNSYNCED
     }
 
     public record Phrase(int endOffset, Duration endTime, int durationMillis, List<HighlightSpan> spans) {

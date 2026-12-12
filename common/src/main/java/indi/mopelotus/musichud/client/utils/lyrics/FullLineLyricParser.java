@@ -2,8 +2,8 @@ package indi.mopelotus.musichud.client.utils.lyrics;
 
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.LyricInfo;
-import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
+import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.client.ui.dto.MetaInfoLine;
 import org.apache.logging.log4j.Logger;
 
@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 public class FullLineLyricParser {
     private static final Pattern mainPattern = Pattern.compile("((?:\\[[0-9:.]+])+)(.*)");
     private static final Pattern timestampPattern = Pattern.compile("\\[([0-9:.]+)]");
+    private static final Pattern lrcTagPattern = Pattern.compile("^\\[[a-zA-Z#]+:.*]$");
     private static final DateTimeFormatter TIME_FORMATTER = new DateTimeFormatterBuilder()
             .appendPattern("HH:mm:ss")
             .appendFraction(java.time.temporal.ChronoField.MILLI_OF_SECOND, 1, 3, true)
@@ -28,14 +29,14 @@ public class FullLineLyricParser {
 
     public static ArrayDeque<LyricLine> parse(MusicDetail musicDetail) {
         LyricInfo lyricInfo = musicDetail.getLyricInfo();
-        String lyric = lyricInfo.getLyric().getLyric();
-        String translatedLyric = lyricInfo.getTranslatedLyric().getLyric();
+        String lyric = Objects.requireNonNullElse(lyricInfo.getLyric().getLyric(), "");
+        String translatedLyric = Objects.requireNonNullElse(lyricInfo.getTranslatedLyric().getLyric(), "");
         LinkedHashMap<Duration, LyricLine> map = new LinkedHashMap<>();
         List<LyricLine> lyricLinesWithoutValidTimestamp = new ArrayList<>(0);
         matchLine(lyric, (metaData) -> {
             Duration startTime = metaData.startTime;
             LyricLine lyricLine = map.get(startTime);
-            String lyricString = LyricsNormalizer.normalize(metaData.lyric);
+            String lyricString = metaData.lyric == null ? "" : LyricsNormalizer.normalize(metaData.lyric);
             if (lyricLine == null) {
                 lyricLine = LyricLine.builder()
                         .startTime(startTime)
@@ -51,6 +52,9 @@ public class FullLineLyricParser {
                 lyricLine.setText(lyricLine.getText() + "\n" + lyricString);
             }
         });
+        if (map.values().stream().noneMatch(line -> line.getType() == LyricLine.Type.NORMAL)) {
+            return buildUnsyncedLines(lyric, musicDetail.getDurationMillis());
+        }
         matchLine(translatedLyric, (metaData) -> {
             Duration startTime = metaData.startTime;
             LyricLine lyricLine = map.get(startTime);
@@ -144,6 +148,77 @@ public class FullLineLyricParser {
         return lyricLines;
     }
 
+    static ArrayDeque<LyricLine> buildUnsyncedLines(String lyric, long durationMillis) {
+        Duration duration = Duration.ofMillis(Math.max(0, durationMillis));
+        List<LyricLine> lines = new ArrayList<>();
+        boolean lastLineIsMetaData = false;
+        for (String rawLine : lyric.split("\\R")) {
+            String line = collapseSpaces(rawLine.replace("\uFEFF", ""));
+            if (line.isEmpty()) {
+                addBlankLine(lines, duration);
+                continue;
+            }
+            if (line.startsWith("{") && line.contains("\"tx\"")) {
+                for (MetaInfoLine metaInfoLine : RegexJsonExtractor.extractJsonObjectsSafely(line, MetaInfoLine.class)) {
+                    String text = metaInfoLine.getText();
+                    if (text != null) {
+                        String normalized = collapseSpaces(text);
+                        if (!normalized.isEmpty()) {
+                            lines.add(LyricLine.builder()
+                                    .type(LyricLine.Type.META_DATA)
+                                    .startTime(Duration.ZERO)
+                                    .duration(duration)
+                                    .text(normalized)
+                                    .build());
+                        }
+                    }
+                }
+                lastLineIsMetaData = true;
+                continue;
+            }
+            if (lrcTagPattern.matcher(line).matches()) {
+                continue;
+            }
+            String content = LyricsNormalizer.normalize(timestampPattern.matcher(line).replaceAll(""));
+            if (content.isEmpty()) {
+                continue;
+            }
+            if (lastLineIsMetaData) {
+                addBlankLine(lines, duration);
+                lastLineIsMetaData = false;
+            }
+            lines.add(LyricLine.builder()
+                    .type(LyricLine.Type.UNSYNCED)
+                    .startTime(Duration.ZERO)
+                    .duration(duration)
+                    .text(content)
+                    .build());
+        }
+        while (!lines.isEmpty() && isBlankLine(lines.getLast())) {
+            lines.removeLast();
+        }
+        return new ArrayDeque<>(lines);
+    }
+
+    private static void addBlankLine(List<LyricLine> lines, Duration duration) {
+        if (!lines.isEmpty() && !isBlankLine(lines.getLast())) {
+            lines.add(LyricLine.builder()
+                    .type(LyricLine.Type.UNSYNCED)
+                    .startTime(Duration.ZERO)
+                    .duration(duration)
+                    .text("")
+                    .build());
+        }
+    }
+
+    private static boolean isBlankLine(LyricLine line) {
+        return line.getType() == LyricLine.Type.UNSYNCED && line.getText().isEmpty();
+    }
+
+    private static String collapseSpaces(String value) {
+        return value.replace('\u00A0', ' ').replaceAll("\\s+", " ").strip();
+    }
+
     static Duration parseToDuration(String timeString) {
         try {
             String normalizedTime = timeString;
@@ -163,9 +238,9 @@ public class FullLineLyricParser {
 
     static void matchLine(String lyric, Consumer<LyricLineMetaData> matchedConsumer) {
         List<MetaInfoLine> metaInfoLines = RegexJsonExtractor.extractJsonObjectsSafely(lyric, MetaInfoLine.class);
-        metaInfoLines.forEach(metaInfoLine -> {
-            matchedConsumer.accept(new LyricLineMetaData(metaInfoLine.getTimestampDuration(), metaInfoLine.getText(), LyricLine.Type.META_DATA));
-        });
+        metaInfoLines.forEach(metaInfoLine ->
+                matchedConsumer.accept(new LyricLineMetaData(metaInfoLine.getTimestampDuration(), metaInfoLine.getText(), LyricLine.Type.META_DATA))
+        );
         Matcher matcher = mainPattern.matcher(lyric);
         while (matcher.find()) {
             String timestampGroups = matcher.group(1);
