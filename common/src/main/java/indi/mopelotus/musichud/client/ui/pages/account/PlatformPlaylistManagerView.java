@@ -5,7 +5,9 @@ import indi.mopelotus.musichud.client.ui.ClientViewTasks;
 
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.mc.ui.ClampingScrollView;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.ArrayAdapter;
@@ -46,32 +48,24 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
     public PlatformPlaylistManagerView(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        setPadding(dp(16), dp(24), dp(16), dp(24));
-
-        LinearLayout toolbar = new LinearLayout(context);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.addView(action(".button.back", v -> RouterContainer.getInstance().popNavigate()),
-                new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.title"));
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        toolbar.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
-        toolbar.addView(action(".button.refresh", v -> refresh()), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout toolbar = AccountChrome.toolbar(context,
+                I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.title"), this::refresh);
         createButton = action(".button.create", v -> showCreateDialog());
+        AccountChrome.styleButton(createButton, true);
         createButton.setVisibility(GONE);
         toolbar.addView(createButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(VERTICAL);
 
         TextView hint = new TextView(context);
         hint.setText(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.description"));
         hint.setTextSize(Theme.TEXT_SIZE_NORMAL);
         hint.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         LayoutParams hintParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        hintParams.setMargins(dp(48), dp(4), 0, dp(16));
-        addView(hint, hintParams);
+        hintParams.setMargins(dp(10), dp(4), dp(10), dp(12));
+        body.addView(hint, hintParams);
 
-        ScrollView scroll = new ScrollView(context);
+        ScrollView scroll = new ClampingScrollView(context);
         scroll.setFillViewport(true);
         rows = new indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout<>(context,
                 new indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout.Adapter<>() {
@@ -85,13 +79,16 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
             }
         });
         rows.setDefaultItemHeight(dp(80)); rows.setAnimationsEnabled(false);
-        scroll.addView(rows, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        body.addView(rows, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        scroll.addView(body, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        addView(AccountChrome.route(toolbar, scroll), new LayoutParams(MATCH_PARENT, 0, 1));
 
         status = new TextView(context);
         status.setTextSize(Theme.TEXT_SIZE_NORMAL);
         status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         status.setVisibility(GONE);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(10), dp(8), dp(10), dp(8));
         addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
@@ -124,12 +121,12 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
     private View createRow(Playlist playlist, int index) {
         LinearLayout row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        InsetBackgroundFactory.builder()
-                .cornerRadius(dp(6)).inset(dp(1)).build().applyBackgroundTo(row);
+        InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(1))
+                .padding(new InsetBackgroundFactory.Padding(dp(10), dp(8), dp(10), dp(8)))
+                .build().applyBackgroundTo(row);
 
         UrlImageView cover = new UrlImageView(getContext());
-        cover.setCornerRadius(dp(6));
+        cover.setCornerRadius(dp(9));
         cover.loadUrl(playlist.getThumbnailCoverUrl(dp(56)));
         row.addView(cover, new LayoutParams(dp(56), dp(56)));
 
@@ -140,33 +137,64 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         name.setTextSize(Theme.TEXT_SIZE_LARGE);
         name.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setTooltipText(playlist.getName());
         text.addView(name, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView count = new TextView(getContext());
         count.setText(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.trackCount")
                 .replace("{}", Integer.toString(playlist.getMusicTrackCount())));
-        count.setTextSize(Theme.TEXT_SIZE_SMALL);
+        count.setTextSize(Theme.TEXT_SIZE_NORMAL);
         count.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         text.addView(count, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         LayoutParams textParams = new LayoutParams(0, WRAP_CONTENT, 1);
         textParams.setMargins(dp(12), 0, dp(8), 0);
         row.addView(text, textParams);
 
-        row.addView(action(".button.open", v -> RouterContainer.getInstance().pushNavigate(
-                new MusicCollectionDetailView(getContext(), playlist, true))), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        row.addView(action(".button.rename", v -> showRenameDialog(playlist)), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        if (capabilities.contains("playlist_collection_order_write") && index > 0) {
-            row.addView(action(".button.moveUp", v -> move(index, index - 1)),
-                    new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        }
-        if (capabilities.contains("playlist_collection_order_write") && index + 1 < playlists.size()) {
-            row.addView(action(".button.moveDown", v -> move(index, index + 1)),
-                    new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        var binding = tasks.capture();
+        row.setFocusable(true);
+        row.setContentDescription(I18n.get(MusicHud.MOD_ID + ".button.open") + " " + playlist.getName());
+        row.setOnClickListener(v -> {
+            var router = RouterContainer.getInstance();
+            if (router != null && tasks.isCurrent(binding))
+                router.pushNavigate(new MusicCollectionDetailView(getContext(), playlist, true));
+        });
+        Button more = action(".button.more", v -> showActions(playlist, index));
+        row.addView(more, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return row;
+    }
+
+    private void showActions(Playlist playlist, int index) {
+        if (!tasks.canMutate() || index < 0 || index >= playlists.size() || playlists.get(index) != playlist) return;
+        LinearLayout actions = new LinearLayout(getContext());
+        actions.setOrientation(VERTICAL);
+        TextView title = playlistTitle(playlist);
+        title.setTextStyle(TextPaint.BOLD);
+        Modal sheet = new Modal(getContext(), title, actions,
+                new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.cancel"), (button, modal) -> modal.dismiss()));
+        addAction(actions, sheet, ".button.rename", () -> showRenameDialog(playlist));
+        if (capabilities.contains("playlist_collection_order_write")) {
+            if (index > 0) addAction(actions, sheet, ".button.moveUp", () -> move(index, index - 1));
+            if (index + 1 < playlists.size()) addAction(actions, sheet, ".button.moveDown", () -> move(index, index + 1));
         }
         if (capabilities.contains("playlist_submission_write"))
-            row.addView(action(".button.submitPlaylist", v -> confirmSubmission(playlist)), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        row.addView(action(".button.delete", v -> confirmDelete(playlist)),
-                new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        return row;
+            addAction(actions, sheet, ".button.submitPlaylist", () -> confirmSubmission(playlist));
+        addAction(actions, sheet, ".button.delete", () -> confirmDelete(playlist));
+        sheet.show();
+    }
+
+    private void addAction(LinearLayout actions, Modal sheet, String key, Runnable command) {
+        var binding = tasks.capture();
+        Button button = action(key, v -> {
+            // Let the first modal release its focus before opening a confirmation or text field.
+            if (actions.getTag() != null) return;
+            actions.setTag(Boolean.TRUE);
+            sheet.setOnDismissListener(() -> {
+                if (tasks.isCurrent(binding) && tasks.canMutate()) command.run();
+            });
+            sheet.dismiss();
+        });
+        if (key.equals(".button.delete")) button.setTextColor(Theme.ERROR_TEXT_COLOR);
+        actions.addView(button, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
     }
 
     private void showCreateDialog() {
@@ -219,7 +247,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         if (!tasks.canMutate()) return;
         TextView warning = new TextView(getContext());
         warning.setText(I18n.get(MusicHud.MOD_ID + ".text.submission.submitWarning"));
-        new Modal(getContext(), modalTitle(playlist.getName()), warning,
+        new Modal(getContext(), playlistTitle(playlist), warning,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.confirm"), (button, modal) -> {
                     modal.dismiss();
                     var result = new java.util.concurrent.atomic.AtomicReference<indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSubmissionOutcome>();
@@ -235,7 +263,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         if (!tasks.canMutate()) return;
         TextView warning = new TextView(getContext());
         warning.setText(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.deleteWarning"));
-        new Modal(getContext(), modalTitle(playlist.getName()), warning,
+        new Modal(getContext(), playlistTitle(playlist), warning,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.delete"), (button, modal) -> {
                     modal.dismiss();
                     mutate(binding, () -> tuneWeave.deletePlatformPlaylist(playlist));
@@ -259,18 +287,21 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
     private Button action(String key, View.OnClickListener listener) {
         Button button = new Button(getContext());
         button.setText(key.startsWith(".") ? I18n.get(MusicHud.MOD_ID + key) : key);
-        button.setTextSize(Theme.TEXT_SIZE_SMALL);
-        button.setTextColor(Theme.PRIMARY_COLOR);
-        InsetBackgroundFactory.builder()
-                .cornerRadius(dp(4)).inset(dp(1))
-                .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
-                .build().applyBackgroundTo(button);
+        AccountChrome.styleButton(button, false);
         var binding = tasks.capture();
         button.setOnClickListener(view -> {
             if (key.endsWith(".back") || key.endsWith(".refresh")
                     || (binding == null ? tasks.isCurrent() : tasks.isCurrent(binding))) listener.onClick(view);
         });
         return button;
+    }
+
+    private TextView playlistTitle(Playlist playlist) {
+        TextView title = new TextView(getContext());
+        title.setText(playlist.getName());
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        return title;
     }
 
     private TextView modalTitle(String key) {

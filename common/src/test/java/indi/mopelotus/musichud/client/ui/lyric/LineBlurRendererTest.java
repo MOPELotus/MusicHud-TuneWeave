@@ -22,4 +22,19 @@ class LineBlurRendererTest {
             assertThrows(IllegalArgumentException.class, () -> LineBlurRenderer.radiusForDistance(2, value));
         }
     }
+
+    @Test void oversizedOrOverflowingRowAndBloomTargetsAreRejectedBeforeAllocation() {
+        var blur = new LineBlurResources();
+        var bloom = new LineBloomResources();
+        var slot = new indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot();
+        for (int padding : new int[]{-1, 4096, Integer.MAX_VALUE}) {
+            assertFalse(blur.prepare(100, 50, padding, 12, 0, canvas -> fail(), slot));
+            assertFalse(bloom.prepare(100, 50, padding, 6, 0, canvas -> fail(), slot));
+        }
+        assertEquals(0, blur.width());
+        assertEquals(0, bloom.height());
+        blur.close();
+        bloom.close();
+        slot.unregister();
+    }
 }

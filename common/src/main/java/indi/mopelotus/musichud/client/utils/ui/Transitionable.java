@@ -1,62 +1,111 @@
 package indi.mopelotus.musichud.client.utils.ui;
 
-import lombok.Getter;
-import lombok.Setter;
-import net.minecraft.util.Mth;
+import indi.mopelotus.musichud.MusicHud;
 
+import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
+/** A lazy crossfade. Querying after the HUD has been hidden advances directly to the current frame. */
 public class Transitionable<T extends Mixable<T>> {
-    private static int durationMs;
-    @Getter
-    public volatile float progress = 0.0f;
-    @Getter
-    private volatile boolean isTransitioning = false;
-    private volatile long transitionStartTime = 0;
-    @Getter
+    private final int durationMs;
+    private final LongSupplier clock;
+    private final Object lock = new Object();
+    public volatile float progress;
+    private boolean transitioning;
+    private long transitionStartTime;
     private T current;
-    @Getter
     private T next;
-
-    @Setter
     private Consumer<T> onCompleteCallback;
 
     public Transitionable(T current, int durationMs) {
+        this(current, durationMs, MusicHud::getRunningMillis);
+    }
+
+    Transitionable(T current, int durationMs, LongSupplier clock) {
         this.current = current;
-        Transitionable.durationMs = durationMs;
+        this.durationMs = durationMs;
+        this.clock = clock;
+    }
+
+    public void setOnCompleteCallback(Consumer<T> callback) {
+        synchronized (lock) {
+            onCompleteCallback = callback;
+        }
     }
 
     public void startTransition(T next) {
-        if (current == null) {
-            current = next;
-        } else {
-            this.transitionStartTime = System.currentTimeMillis();
-            this.isTransitioning = true;
-            this.progress = 0.0f;
+        if (next == null) return;
+        updateTransition();
+        synchronized (lock) {
+            if (current == null) {
+                current = next;
+                return;
+            }
+            if (Objects.equals(transitioning ? this.next : current, next)) return;
+            if (transitioning) current = current.mix(this.next, progress);
             this.next = next;
+            transitionStartTime = clock.getAsLong();
+            progress = 0.0f;
+            transitioning = true;
         }
     }
 
     public void updateTransition() {
-        if (!isTransitioning) return;
-
-        long elapsed = System.currentTimeMillis() - transitionStartTime;
-        this.progress = Mth.clamp((float) elapsed / durationMs, 0.0f, 1.0f);
-        if (progress >= 1.0f) {
-            progress = 0.0f;
-            isTransitioning = false;
-            if (onCompleteCallback != null) {
-                onCompleteCallback.accept(next);
+        Consumer<T> callback;
+        T completed;
+        synchronized (lock) {
+            if (!transitioning) return;
+            long elapsed = clock.getAsLong() - transitionStartTime;
+            if (durationMs > 0 && elapsed < durationMs) {
+                progress = Math.max(0f, (float) elapsed / durationMs);
+                return;
             }
+            progress = 0f;
+            transitioning = false;
             current = next;
+            completed = current;
+            callback = onCompleteCallback;
         }
+        // Completion may start another transition. Never hold the render lock across client code.
+        if (callback != null) callback.accept(completed);
     }
 
     public T getMixed() {
-        if (isTransitioning) {
-            return current.mix(next, progress);
-        } else {
+        updateTransition();
+        synchronized (lock) {
+            return transitioning ? current.mix(next, progress) : current;
+        }
+    }
+
+    public float getProgress() {
+        updateTransition();
+        return progress;
+    }
+
+    public T getCurrent() {
+        updateTransition();
+        synchronized (lock) {
             return current;
+        }
+    }
+
+    public T getNext() {
+        synchronized (lock) {
+            return next;
+        }
+    }
+
+    public boolean isTransitioning() {
+        updateTransition();
+        synchronized (lock) {
+            return transitioning;
+        }
+    }
+
+    public long getTransitionStartMillis() {
+        synchronized (lock) {
+            return transitionStartTime;
         }
     }
 }

@@ -12,6 +12,8 @@ import icyllis.modernui.text.*;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.client.ui.lyric.LineBlurRenderer;
 import indi.mopelotus.musichud.client.ui.lyric.LineBlurResources;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneOffscreen;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.junit.jupiter.api.Test;
@@ -55,14 +57,14 @@ class BlurEmojiTest {
             assertEquals(2, fixture.loads.size());
             assertEquals(2, fixture.source.canvas.imageDraws);
             assertEquals(1, fixture.source.canvas.blobs);
-            assertEquals(19, fixture.scratch.canvas.imageDraws, "actual horizontal convolution taps");
-            assertEquals(19, fixture.result.canvas.imageDraws, "actual vertical convolution taps");
+            assertEquals(11, fixture.scratch.canvas.imageDraws, "actual horizontal convolution taps");
+            assertEquals(11, fixture.result.canvas.imageDraws, "actual vertical convolution taps");
             assertEquals(1, fixture.main.imageDraws, "one final composite");
             for (var transform : fixture.source.canvas.textTransforms) {
-                assertEquals(0.5f, transform.m11(), 0.0001f);
-                assertEquals(0.5f, transform.m22(), 0.0001f);
-                assertEquals(11f, transform.m41(), 0.0001f);
-                assertEquals(11f, transform.m42(), 0.0001f);
+                assertEquals(1f, transform.m11(), 0.0001f);
+                assertEquals(1f, transform.m22(), 0.0001f);
+                assertEquals(20f, transform.m41(), 0.0001f);
+                assertEquals(20f, transform.m42(), 0.0001f);
             }
             var after = new Matrix4();
             fixture.main.getLocalToDevice(after);
@@ -73,8 +75,8 @@ class BlurEmojiTest {
             assertTrue(fixture.draw(123, content));
             assertEquals(1, draws.get(), "same stamp and epoch reuse the actual rendered source");
             assertEquals(2, fixture.main.imageDraws);
-            assertEquals(19, fixture.scratch.canvas.imageDraws, "cached source/radius skips convolution too");
-            fixture.resources.close();
+            assertEquals(11, fixture.scratch.canvas.imageDraws, "cached source/radius skips convolution too");
+            fixture.releaseBlur();
             fixture.assertBlurReleased();
             assertTrue(fixture.loads.stream().noneMatch(Image::isClosed), "blur never owns the shared emoji cache");
         }
@@ -110,7 +112,7 @@ class BlurEmojiTest {
             assertSame(fixture.images, field(WidgetEmojiResources.class, "images").get(null),
                     "offscreen bridge reuses the same existing cache; it never installs a second owner");
             assertTrue(fixture.loads.stream().allMatch(Image::isClosed), "epoch change releases old cache images even after stop");
-            fixture.resources.close();
+            fixture.releaseBlur();
             fixture.assertBlurReleased();
         }
     }
@@ -121,9 +123,10 @@ class BlurEmojiTest {
         final List<Image> loads = new ArrayList<>();
         final EmojiImages images;
         final LineBlurResources resources = new LineBlurResources();
-        final FakeSurface source = new FakeSurface(122, 62);
-        final FakeSurface scratch = new FakeSurface(122, 62);
-        final FakeSurface result = new FakeSurface(122, 62);
+        final SceneBlurSlot slot = new SceneBlurSlot();
+        final FakeSurface source = new FakeSurface(240, 120);
+        final FakeSurface scratch = new FakeSurface(120, 60);
+        final FakeSurface result = new FakeSurface(120, 60);
         final Capture main = new Capture(1000, 1000);
         final ArcCanvas canvas = new ArcCanvas(main);
         final Object previousThread;
@@ -146,20 +149,32 @@ class BlurEmojiTest {
             field(Core.class, "sUiThread").set(null, Thread.currentThread());
             field(WidgetEmojiResources.class, "images").set(null, images);
             publish(WidgetEmojiResources.currentEpoch() + 1, font);
-            setResource("sourceSurface", source);
-            setResource("scratchSurface", scratch);
-            setResource("finalSurface", result);
-            setResource("surfaceWidth", 122);
-            setResource("surfaceHeight", 62);
-            setResource("downscale", 0.5f);
+            slot.register();
+            installSurface(field(LineBlurResources.class, "target").get(resources), source);
+            installSurface(field(SceneBlurSlot.class, "horizontal").get(slot), scratch);
+            installSurface(field(SceneBlurSlot.class, "vertical").get(slot), result);
         }
         void publish(long epoch, EmojiFont selected) throws Exception {
             // Inject a completed publication without a UI Handler: this test does not start Core's UI loop.
             field(WidgetEmojiResources.class, "generation").set(null, new EmojiImages.Generation(epoch, selected));
         }
-        void setResource(String name, Object value) throws Exception { field(LineBlurResources.class, name).set(resources, value); }
+        private static void installSurface(Object target, FakeSurface surface) throws Exception {
+            field(SceneOffscreen.class, "surface").set(target, surface);
+            field(SceneOffscreen.class, "width").set(target, surface.getWidth());
+            field(SceneOffscreen.class, "height").set(target, surface.getHeight());
+        }
         boolean draw(long stamp, LineBlurRenderer.ContentDrawer content) {
-            return LineBlurRenderer.drawBlurred(canvas, 200, 80, 12, stamp, resources, content);
+            int padding = LineBlurRenderer.maxPaddingFor(12);
+            if (!resources.prepare(200, 80, padding, 12, stamp, content, slot)) return false;
+            var image = slot.image();
+            if (image == null) return false;
+            assertEquals(2, slot.publishedScale());
+            LineBlurRenderer.drawResult(canvas, image, resources.width(), resources.height(), resources.padding());
+            return true;
+        }
+        void releaseBlur() {
+            resources.close();
+            slot.unregister();
         }
         TextPaint paint() {
             var paint = new TextPaint();
@@ -190,7 +205,7 @@ class BlurEmojiTest {
         }
         @Override public void close() throws Exception {
             try {
-                resources.close();
+                releaseBlur();
                 images.close();
                 assertTrue(loads.stream().allMatch(Image::isClosed));
                 main.close();

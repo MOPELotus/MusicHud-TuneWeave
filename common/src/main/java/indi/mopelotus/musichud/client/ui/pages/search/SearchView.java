@@ -2,35 +2,43 @@ package indi.mopelotus.musichud.client.ui.pages.search;
 
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.text.SpannableString;
+import icyllis.modernui.text.Spanned;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.KeyEvent;
-import icyllis.modernui.view.View;
 import icyllis.modernui.view.MeasureSpec;
+import icyllis.modernui.view.View;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.EditText;
+import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
+
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.api.SearchType;
-import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
-import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
-import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSearchPage;
-import indi.mopelotus.musichud.client.ui.components.PlatformDropdown;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePodcast;
+import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSearchPage;
+import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.PlatformDropdown;
+import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
+import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
+import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
+
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
+
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.HashMap;
@@ -43,7 +51,7 @@ import java.util.function.Consumer;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class SearchView extends LinearLayout {
+public class SearchView extends FrameLayout {
     @Getter
     private static SearchView instance = null;
     @Getter
@@ -51,6 +59,8 @@ public class SearchView extends LinearLayout {
     @Getter
     private final HashSet<Consumer<SearchMeta>> searchRefreshListeners = new HashSet<>();
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
+    private LinearLayout topBar;
+    private FrameLayout tabSlot;
     private EditText searchTextInput;
     private PlatformDropdown platformSelector;
     private SearchResultTabPage searchResultTabPage;
@@ -71,63 +81,78 @@ public class SearchView extends LinearLayout {
         cancelSearches();
         Context context = getContext();
         removeAllViews();
-        setOrientation(VERTICAL);
-        setGravity(Gravity.TOP);
+        topBar = null;
+        tabSlot = null;
+        platformSelector = null;
+        capabilityStatus = null;
         searchTextInput = null;
         searchResultTabPage = null;
 
         boolean enabled = clientConfig.getEnable();
         if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
-            setGravity(Gravity.CENTER);
             TextView textView = Theme.getNotificationTextView(context, enabled);
-            addView(textView);
+            addView(textView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
             return;
         }
-
-        LinearLayout top = new LinearLayout(context);
-        top.setGravity(Gravity.CENTER);
-        top.setOrientation(HORIZONTAL);
-        LayoutParams topParams = new LayoutParams(MATCH_PARENT, dp(38));
-        topParams.setMargins(0, dp(16), 0, 0);
-        addView(top, topParams);
-
-        LinearLayout searchWidget = new LinearLayout(context) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int width = Math.min(MeasureSpec.getSize(widthSpec), dp(640));
-                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
-                setMeasuredDimension(width, getMeasuredHeight());
-            }
-        };
-        searchWidget.setOrientation(HORIZONTAL);
-        searchWidget.setGravity(Gravity.CENTER_VERTICAL);
-        platformSelector = new PlatformDropdown(context);
-        platformSelector.setSelectedPlatform(TuneWeaveClientService.getInstance().defaultPlatform());
-        searchWidget.addView(platformSelector, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        searchTextInput = new EditText(context, null, R.attr.editTextOutlinedStyle);
-        searchTextInput.setTextAlignment(SearchView.TEXT_ALIGNMENT_CENTER);
-        searchTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.searchMusic"));
-        searchTextInput.setSingleLine();
-        LayoutParams params = new LayoutParams(0, WRAP_CONTENT, 1);
-        params.setMargins(dp(8), 0, 0, 0);
-        searchWidget.addView(searchTextInput, params);
-
-        Button searchButton = new Button(context);
-        searchButton.setText(I18n.get(MusicHud.MOD_ID + ".button.searchMusic"));
-        LayoutParams buttonParams = new LayoutParams(WRAP_CONTENT, MATCH_PARENT);
-        InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                .inset(0).padding(new InsetBackgroundFactory.Padding(dp(8), 0, dp(8), 0))
-                .cornerRadius(dp(4)).build();
-        background.applyBackgroundTo(searchButton);
-        buttonParams.setMargins(dp(8), 0, 0, 0);
-        searchWidget.addView(searchButton, buttonParams);
-
-        top.addView(searchWidget, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         capabilityStatus = new TextView(context);
         capabilityStatus.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         capabilityStatus.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         capabilityStatus.setOnClickListener(v -> loadSearchCapabilities());
-        addView(capabilityStatus, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        addView(capabilityStatus, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
+
+        // Reserve space for the input when the provider exposes all five categories.
+        // Switching GUI scale only reflows the views, preserving focus and the active query.
+        tabSlot = new FrameLayout(context);
+        tabSlot.setVisibility(GONE);
+        LinearLayout searchBar = new LinearLayout(context);
+        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setClickable(true);
+        styleBar(searchBar);
+        topBar = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(MeasureSpec.getSize(widthSpec), dp(720));
+                int tabs = tabSlot.getChildAt(0) instanceof SegmentedBar bar ? bar.getItemCount() : 0;
+                boolean stacked = tabs > 0 && width < dp(360 + 40 * tabs);
+                int direction = stacked ? VERTICAL : HORIZONTAL;
+                if (getOrientation() != direction) setOrientation(direction);
+                LinearLayout.LayoutParams field = (LinearLayout.LayoutParams) searchBar.getLayoutParams();
+                field.width = stacked ? MATCH_PARENT : 0;
+                field.weight = stacked ? 0 : 1;
+                field.setMargins(!stacked && tabs > 0 ? dp(8) : 0, stacked ? dp(6) : 0, 0, 0);
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
+        topBar.setGravity(Gravity.CENTER);
+        topBar.addView(tabSlot, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        topBar.addView(searchBar, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        LayoutParams barParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        barParams.setMargins(dp(12), dp(12), dp(12), dp(12));
+        addView(topBar, barParams);
+
+        platformSelector = new PlatformDropdown(context);
+        platformSelector.setSelectedPlatform(TuneWeaveClientService.getInstance().defaultPlatform());
+        searchBar.addView(platformSelector, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(40)));
+        searchTextInput = new EditText(context, null, R.attr.editTextStyle);
+        searchTextInput.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
+        searchTextInput.setTextSize(Theme.TEXT_SIZE_LARGE);
+        searchTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.searchMusic"));
+        searchTextInput.setSingleLine();
+        searchBar.addView(searchTextInput, new LinearLayout.LayoutParams(0, dp(40), 1));
+
+        Button searchButton = new Button(context);
+        String label = I18n.get(MusicHud.MOD_ID + ".button.searchMusic");
+        var icon = ImageUtils.getImageFromResource("/assets/" + MusicHud.MOD_ID + "/textures/gui/icons/search.png");
+        if (icon != null) {
+            SpannableString span = new SpannableString(" ");
+            span.setSpan(ImageUtils.getIconSpan(icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            searchButton.setText(span);
+        } else searchButton.setText(label);
+        Tooltip.attach(searchButton, label);
+        searchButton.setContentDescription(label);
+        searchButton.setTextSize(Theme.TEXT_SIZE_LARGE);
+        InsetBackgroundFactory.builder().inset(dp(1)).cornerRadius(dp(14)).build().applyBackgroundTo(searchButton);
+        searchBar.addView(searchButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         searchTextInput.setOnKeyListener((v, keyCode, event) -> {
             if (keyCode == KeyEvent.KEY_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -140,6 +165,25 @@ public class SearchView extends LinearLayout {
         platformSelector.setOnPlatformSelectedListener(platform -> loadSearchCapabilities());
         if (isAttachedToWindow()) loadSearchCapabilities();
 
+    }
+
+    void showSearchHint(CharSequence category) {
+        searchTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.searchCategory").replace("{category}", category));
+    }
+
+    private void styleBar(View view) {
+        int pad = dp(2);
+        PanelStyle.applyDynamically(view, dp(16),
+                new InsetBackgroundFactory.Padding(pad, pad, pad, pad),
+                InsetBackgroundFactory.BackdropBlur.UI_LAYER);
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        if (topBar != null && searchResultTabPage != null) {
+            LayoutParams lp = (LayoutParams) topBar.getLayoutParams();
+            searchResultTabPage.setContentTopInset(lp.topMargin + topBar.getMeasuredHeight() + lp.bottomMargin);
+        }
+        super.onLayout(changed, left, top, right, bottom);
     }
 
     @Override protected void onAttachedToWindow() {
@@ -168,6 +212,9 @@ public class SearchView extends LinearLayout {
             // display another platform's rows while its new request is pending.
             SearchResultTabPage.clearCachedResults();
         }
+        searchTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.searchMusic"));
+        tabSlot.removeAllViews();
+        tabSlot.setVisibility(GONE);
         capabilityStatus.setVisibility(VISIBLE);
         capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".text.loading"));
         TuneWeavePlatform platform = platformSelector.getSelectedPlatform();
@@ -181,8 +228,16 @@ public class SearchView extends LinearLayout {
                     if (instance != this || !isAttachedToWindow() || capabilityRequest != ticket) return;
                     capabilityStatus.setVisibility(types.isEmpty() ? VISIBLE : GONE);
                     capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".text.platformUnavailable"));
+                    if (types.isEmpty()) return;
                     searchResultTabPage = new SearchResultTabPage(getContext(), this, types);
-                    addView(searchResultTabPage, new LayoutParams(MATCH_PARENT, 0, 1));
+                    SegmentedBar tabs = new SegmentedBar(getContext());
+                    tabs.setClickable(true);
+                    styleBar(tabs);
+                    searchResultTabPage.bindBar(tabs, platform == TuneWeavePlatform.BILIBILI);
+                    tabSlot.addView(tabs, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+                    tabSlot.setVisibility(VISIBLE);
+                    // Render results before both floating panels so they can sample the list.
+                    addView(searchResultTabPage, 0, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
                     refreshSearch(true);
                 });
             } catch (RuntimeException failure) {
@@ -197,8 +252,7 @@ public class SearchView extends LinearLayout {
     public void refreshSearch(boolean force) {
         if (searchResultTabPage == null || searchTextInput == null) return;
         searchText = searchTextInput.getText().toString().trim();
-        if (searchText == null || searchText.isEmpty()) return;
-        if (searchResultTabPage == null) return;
+        if (searchText.isEmpty()) return;
         SearchType searchType = searchResultTabPage.currentSearchType();
         if (searchType == null) return;
         SearchMeta searchMeta = searchMetas.get(searchType);
@@ -272,6 +326,8 @@ public class SearchView extends LinearLayout {
             default -> { }
         }
         SearchMeta meta = searchMetas.get(type);
+        meta.hasResults |= !result.isEmpty();
+        meta.failureMessage = null;
         meta.nextOffset = page.nextOffset();
         meta.mayHasMore = page.hasMore() && page.nextOffset() < 100_000;
         var pending = meta.pendingFuture; meta.pendingFuture = null;
@@ -382,6 +438,7 @@ public class SearchView extends LinearLayout {
         CompletableFuture<CompletingType> pendingFuture;
         private int nextOffset = 0;
         private boolean mayHasMore = true;
+        private boolean hasResults;
         private String failureMessage;
 
         private SearchMeta(SearchType searchType, String text, TuneWeavePlatform platform, Object account) {

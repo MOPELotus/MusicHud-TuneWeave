@@ -83,7 +83,7 @@ public class RouterContainer extends FrameLayout {
             public List<Animator> createAnimators(View fromPage, View toPage,
                                                   int duration, TimeInterpolator interpolator) {
                 List<Animator> animators = new ArrayList<>();
-                int width = instance.getWidth();
+                int width = toPage.getWidth();
 
                 if (fromPage != null) {
                     ObjectAnimator slideOut = ObjectAnimator.ofFloat(fromPage, View.TRANSLATION_X,
@@ -119,7 +119,7 @@ public class RouterContainer extends FrameLayout {
             public List<Animator> createAnimators(View fromPage, View toPage,
                                                   int duration, TimeInterpolator interpolator) {
                 List<Animator> animators = new ArrayList<>();
-                int width = instance.getWidth();
+                int width = toPage.getWidth();
 
                 if (fromPage != null) {
                     ObjectAnimator slideOut = ObjectAnimator.ofFloat(fromPage, View.TRANSLATION_X,
@@ -355,6 +355,24 @@ public class RouterContainer extends FrameLayout {
         default void onTransitionStart(@Nullable String fromKey, @NonNull String toKey, @NonNull TransitionType type) {}
     }
 
+    public interface RouteAware {
+        default void onRoutePushed() {}
+
+        default void onRoutePopped() {}
+    }
+
+    private static void notifyRoutePushed(@Nullable View view) {
+        if (view instanceof RouteAware aware) {
+            aware.onRoutePushed();
+        }
+    }
+
+    private static void notifyRoutePopped(@Nullable View view) {
+        if (view instanceof RouteAware aware) {
+            aware.onRoutePopped();
+        }
+    }
+
     public RouterContainer(Context context) {
         super(context);
         RouterContainer thisInstance = this;
@@ -413,6 +431,9 @@ public class RouterContainer extends FrameLayout {
 
         View targetPage = getOrCreatePage(key);
         View currentPage = getCurrentViewFromStack();
+        for (int i = routeStack.size() - 1; i >= 0; i--) {
+            notifyRoutePopped(dynamicViews.get(routeStack.get(i)));
+        }
         routeStack.clear();
         routeStack.push(key);
 
@@ -447,6 +468,7 @@ public class RouterContainer extends FrameLayout {
         }
 
         routeStack.push(dynamicKey);
+        notifyRoutePushed(view);
 
         AnimationStyle effectiveStyle = animationStyle != null ? animationStyle : AnimationStyle.SCALE_FADE_PUSH;
 
@@ -482,6 +504,7 @@ public class RouterContainer extends FrameLayout {
             return;
         }
 
+        notifyRoutePopped(currentPage);
         if (pageChangeListener != null) {
             pageChangeListener.onPageChangeStart(currentKey, parentKey);
         }
@@ -769,6 +792,9 @@ public class RouterContainer extends FrameLayout {
 
     public void clearAllPageCache() {
         cancelTransition();
+        for (int i = routeStack.size() - 1; i >= 0; i--) {
+            notifyRoutePopped(dynamicViews.get(routeStack.get(i)));
+        }
         for (View page : pageCache.values()) {
             removeView(page);
         }
