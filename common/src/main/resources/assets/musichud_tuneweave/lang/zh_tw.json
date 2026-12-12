@@ -16,6 +16,7 @@
   "musichud_tuneweave.config.common.audioOutputMode.MULTICHANNEL": "多聲道（裝置支援時）",
   "musichud_tuneweave.config.common.audioOutputMode.STEREO": "立體聲下混",
   "musichud_tuneweave.config.common.primaryChosenQuality.VIVID": "臻音",
+  "musichud_tuneweave.text.favoriteUnconfirmed": "無法確認紅心狀態，請先核對「我喜歡的音樂」。",
   "musichud_tuneweave.text.operationFailed": "操作失敗，請重試。",
   "musichud_tuneweave.command.skip.sent": "已發送切歌請求。",
   "musichud_tuneweave.text.rateLimited": "請求過於頻繁，請稍後重試。",

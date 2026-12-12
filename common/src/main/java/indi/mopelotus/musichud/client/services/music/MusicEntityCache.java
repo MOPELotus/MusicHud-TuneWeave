@@ -80,6 +80,11 @@ public final class MusicEntityCache {
                 ? entry.value() : null;
     }
 
+    public static void invalidatePlaylist(AccountScope scope, Playlist playlist) {
+        SCOPED_PLAYLISTS.invalidate(new ScopedKey(scope, playlist.getId()));
+        SCOPED_REFERENCE_PLAYLISTS.invalidate(new ScopedReferenceKey(scope, playlist.getSourceRef()));
+    }
+
     public static void putPlaylist(AccountScope scope, long id, Playlist playlist) {
         SCOPED_PLAYLISTS.put(new ScopedKey(scope, id),
                 new CollectionEntry<>(playlist, true, System.currentTimeMillis()));
