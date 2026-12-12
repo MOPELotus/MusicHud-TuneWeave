@@ -371,8 +371,7 @@ public class MusicInfoCard extends ViewGroup {
         boolean current = detail.equals(snapshot.musicDetail());
         long duration = current && snapshot.duration() != null ? Math.max(0, snapshot.duration().toMillis())
                 : Math.max(0, detail.getDurationMillis());
-        long elapsed = !current || snapshot.startedAt() == null ? 0 : Math.max(0,
-                java.time.Duration.between(snapshot.startedAt(), java.time.ZonedDateTime.now()).toMillis());
+        long elapsed = current ? snapshot.playedAt(java.time.ZonedDateTime.now()).toMillis() : 0;
         float progress = duration == 0 ? 0 : Math.min(1f, (float) elapsed / duration);
         progressBar.setProgressFraction(progress);
         if (refreshText) {
