@@ -33,19 +33,25 @@ public class ProgressRenderer implements HudRenderer {
 
     @Override
     public void render(HudRenderContext hudRenderContext) {
-        if (progressData == null || progressData.getLayout().getHeight() <= 0) return;
+        if (progressData == null || progressData.getLayout() == null) return;
 
         Layout layout = progressData.getLayout();
-        hudRenderContext.submitHudRenderState(
-                new HudRenderState(
-                        HudRenderPipelines.progressBar(),
-                        null,
-                        new Matrix3x2f(hudRenderContext.currentPose()),
-                        layout,
-                        layout,
-                        progressData,
-                        hudDynamicStatus
-                )
-        );
+        if (layout.getWidth() <= 0 || layout.getHeight() <= 0 || layout.getEffectiveAlpha() <= 0) return;
+        layout.pushClip(hudRenderContext);
+        try {
+            hudRenderContext.submitHudRenderState(
+                    new HudRenderState(
+                            HudRenderPipelines.progressBar(),
+                            null,
+                            new Matrix3x2f(hudRenderContext.currentPose()),
+                            layout,
+                            layout,
+                            progressData,
+                            hudDynamicStatus
+                    )
+            );
+        } finally {
+            layout.popClip(hudRenderContext);
+        }
     }
 }

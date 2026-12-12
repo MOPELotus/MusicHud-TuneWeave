@@ -3,7 +3,9 @@
   "fragment": "musichud_tuneweave:background_portable",
   "attributes": [
     "Position",
-    "Color"
+    "Color",
+    "UV0",
+    "UV2"
   ],
   "samplers": [
     {

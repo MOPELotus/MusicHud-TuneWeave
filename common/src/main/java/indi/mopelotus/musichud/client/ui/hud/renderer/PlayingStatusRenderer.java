@@ -54,6 +54,7 @@ public class PlayingStatusRenderer implements HudRenderer {
         if (status != null) {
             this.status = status;
         }
+        if (this.status == null) return;
         currentResourceLocation = switch (this.status) {
             case BUFFERING -> LOADING_ICON_LOCATION;
             case RETRYING -> RETRYING_ICON_LOCATION;
@@ -75,7 +76,7 @@ public class PlayingStatusRenderer implements HudRenderer {
     @Override
     public void render(HudRenderContext hudRenderContext) {
         ResourceLocation currentResourceLocation1 = currentResourceLocation;
-        if (currentResourceLocation1 != null && visibility && layout.getWidth() >= 1 && layout.getHeight() >= 1) {
+        if (layout != null && currentResourceLocation1 != null && visibility && layout.getWidth() >= 1 && layout.getHeight() >= 1) {
             float rotationRadians;
             if (currentResourceLocation1 == RETRYING_ICON_LOCATION || currentResourceLocation1 == LOADING_ICON_LOCATION) {
                 rotationRadians = (float) ((Math.PI * 2) * ((float) (System.currentTimeMillis() % 1000) / 1000));
@@ -84,21 +85,24 @@ public class PlayingStatusRenderer implements HudRenderer {
             }
 
             Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(hudRenderContext);
-            int screenX = (int) absolutePosition.x();
-            int screenY = (int) absolutePosition.y();
-            int width = (int) layout.getWidth();
-            int height = (int) layout.getHeight();
+            float side = Math.min(layout.getWidth(), layout.getHeight());
+            float centerX = absolutePosition.x() + layout.getWidth() / 2;
+            float centerY = absolutePosition.y() + layout.getHeight() / 2;
 
-            float centerX = screenX + width / 2f;
-            float centerY = screenY + height / 2f;
-
-            hudRenderContext.transform()
-                    .translate(centerX, centerY)
-                    .rotate(rotationRadians)
-                    .translate(-centerX, -centerY)
-                    .end(transforming -> {
-                        hudRenderContext.blit( currentResourceLocation1, screenX, screenY, 0, 0, width, height, 64, 64, 64, 64, layout.getEffectiveAlpha());
-                    });
+            hudRenderContext.nextStratum();
+            layout.pushClip(hudRenderContext);
+            try {
+                hudRenderContext.transform()
+                        .translate(centerX, centerY)
+                        .rotate(rotationRadians)
+                        .scale(side / 64f)
+                        .translate(-32, -32)
+                        .end(transforming -> {
+                            hudRenderContext.blit( currentResourceLocation1, 0, 0, 0, 0, 64, 64, 64, 64, 64, 64, layout.getEffectiveAlpha());
+                        });
+            } finally {
+                layout.popClip(hudRenderContext);
+            }
         }
     }
 

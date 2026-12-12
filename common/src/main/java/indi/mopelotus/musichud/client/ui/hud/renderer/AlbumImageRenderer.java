@@ -33,21 +33,28 @@ public class AlbumImageRenderer implements HudRenderer {
 
     @Override
     public void render(HudRenderContext context) {
-        if (currentData == null) return;
+        if (currentData == null || currentData.getLayout() == null || currentData.getTransitionableBackground() == null) return;
+        Layout layout = currentData.getLayout();
+        if (layout.getWidth() <= 0 || layout.getHeight() <= 0 || layout.getEffectiveAlpha() <= 0) return;
+        DynamicStatusUniform.getInstance().setTransitionable(currentData.getTransitionableBackground());
 
         var art = artwork(currentData.getTransitionableBackground());
         Integer[] textureSetup = { art.current().getId(), art.next().getId() };
-        Layout layout = currentData.getLayout();
 
-        HudRenderState hudRenderState = new HudRenderState(
-                HudRenderPipelines.roundedAlbum(),
-                textureSetup,
-                context.currentPose(),
-                layout,
-                layout,
-                DynamicStatusUniform.getInstance()
-        );
-        context.submitHudRenderState(hudRenderState);
+        layout.pushClip(context);
+        try {
+            HudRenderState hudRenderState = new HudRenderState(
+                    HudRenderPipelines.roundedAlbum(),
+                    textureSetup,
+                    context.currentPose(),
+                    layout,
+                    layout,
+                    DynamicStatusUniform.getInstance()
+            );
+            context.submitHudRenderState(hudRenderState);
+        } finally {
+            layout.popClip(context);
+        }
     }
 
     record Artwork(DynamicTexture current, DynamicTexture next, boolean available) {}

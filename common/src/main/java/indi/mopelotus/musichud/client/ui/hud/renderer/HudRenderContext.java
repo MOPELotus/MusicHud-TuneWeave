@@ -109,7 +109,7 @@ public class HudRenderContext {
                 }
             }
 
-            drawQuad(hudRenderState.pose(), hudRenderState.width(), hudRenderState.height());
+            drawQuad(hudRenderState, false);
         }
     }
 
@@ -138,7 +138,7 @@ public class HudRenderContext {
                     shader.setSampler("Sampler" + i, state.textures()[i]);
                 }
             }
-            drawQuad(state.pose(), state.width(), state.height(), true);
+            drawQuad(state, true);
         } finally {
             for (int i = 0; i < previousTextures.length; i++) RenderSystem.setShaderTexture(i, previousTextures[i]);
             RenderSystem.setShader(() -> previous);
@@ -208,17 +208,18 @@ public class HudRenderContext {
 
     private static final Matrix4f IDENTITY = new Matrix4f();
 
-    private void drawQuad(Matrix3x2f pose, float width, float height) {
-        drawQuad(pose, width, height, false);
-    }
-
-    private void drawQuad(Matrix3x2f pose, float width, float height, boolean portable) {
+    private void drawQuad(HudRenderState state, boolean portable) {
+        Matrix3x2f pose = state.pose();
+        float width = state.width();
+        float height = state.height();
+        var style = state.style();
         float left = -width / 2f;
         float right = width / 2f;
         float top = -height / 2f;
         float bottom = height / 2f;
 
-        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES,
+                style.background() ? DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP : DefaultVertexFormat.POSITION_COLOR);
 
         float x1 = pose.m00 * left + pose.m10 * bottom;
         float y1 = pose.m01 * left + pose.m11 * bottom;
@@ -232,12 +233,12 @@ public class HudRenderContext {
         // Use identity matrix — u_Translation UBO handles element position,
         // ProjMat * ModelViewMat in the shader handles orthographic projection.
         // Do NOT apply graphics.pose() here to avoid double-transforming.
-        builder.addVertex(IDENTITY, x1, y1, 0).setColor(-1);
-        builder.addVertex(IDENTITY, x2, y2, 0).setColor(-1);
-        builder.addVertex(IDENTITY, x3, y3, 0).setColor(-1);
-        builder.addVertex(IDENTITY, x1, y1, 0).setColor(-1);
-        builder.addVertex(IDENTITY, x3, y3, 0).setColor(-1);
-        builder.addVertex(IDENTITY, x4, y4, 0).setColor(-1);
+        style.write(builder.addVertex(IDENTITY, x1 + pose.m20, y1 + pose.m21, 0), left, bottom);
+        style.write(builder.addVertex(IDENTITY, x2 + pose.m20, y2 + pose.m21, 0), right, bottom);
+        style.write(builder.addVertex(IDENTITY, x3 + pose.m20, y3 + pose.m21, 0), right, top);
+        style.write(builder.addVertex(IDENTITY, x1 + pose.m20, y1 + pose.m21, 0), left, bottom);
+        style.write(builder.addVertex(IDENTITY, x3 + pose.m20, y3 + pose.m21, 0), right, top);
+        style.write(builder.addVertex(IDENTITY, x4 + pose.m20, y4 + pose.m21, 0), left, top);
 
         // BufferUploader.draw() uploads + draws without touching the shader —
         // our glUseProgram() sticks.

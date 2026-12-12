@@ -50,8 +50,13 @@ public final class PlatformIconRenderer implements HudRenderer {
         int rasterSize = Math.clamp((int) Math.ceil(Math.max(width, height) * guiScale), 16, 128);
         ResourceLocation texture = texture(platform, rasterSize);
         if (texture == null) return;
-        context.blit( texture, x, y, 0, 0,
-                width, height, width, height, width, height, layout.getEffectiveAlpha());
+        layout.pushClip(context);
+        try {
+            context.blit( texture, x, y, 0, 0,
+                    width, height, width, height, width, height, layout.getEffectiveAlpha());
+        } finally {
+            layout.popClip(context);
+        }
     }
 
     private static synchronized ResourceLocation texture(TuneWeavePlatform platform, int rasterSize) {

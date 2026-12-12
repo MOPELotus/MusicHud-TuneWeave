@@ -133,7 +133,8 @@ public final class CompanionBridge {
   Matrix4f projection=new Matrix4f(RenderSystem.getProjectionMatrix());
   VertexSorting sorting=RenderSystem.getVertexSorting();
   try{
-   canvas=DesktopCanvas.of(ClientConfig.getInstance().getHudWidth(),ClientConfig.getInstance().getHudHeight(),scale);
+   var hudSize = HudRendererManager.getInstance().desktopSize();
+   canvas=DesktopCanvas.of(hudSize.width(), hudSize.height(), scale);
    if(target==null || target.width!=canvas.width() || target.height!=canvas.height()){
     if(target!=null)target.destroyBuffers();target=new TextureTarget(canvas.width(),canvas.height(),true,Minecraft.ON_OSX);
     MusicHud.LOGGER.info("Companion capture device: {}",GL32C.glGetString(GL32C.GL_RENDERER));

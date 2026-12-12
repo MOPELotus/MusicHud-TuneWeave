@@ -71,7 +71,9 @@ public class HudShaderManager {
                     return new HudShaderProgram(icyllis.modernui.mc.MuiModApi.get().makeShaderInstance(
                             Minecraft.getInstance().getResourceManager(),
                             ResourceLocation.fromNamespaceAndPath(vertexShaderLocation.getNamespace(), name + "_portable"),
-                            com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR));
+                            name.equals("background")
+                                    ? com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP
+                                    : com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR));
                 }
                 HudShaderProgram program = createProgram(vertexShaderLocation, fragmentShaderLocation);
 
@@ -114,6 +116,8 @@ public class HudShaderManager {
             glAttachShader(programId, fs);
             glBindAttribLocation(programId, 0, "Position");
             glBindAttribLocation(programId, 1, "Color");
+            glBindAttribLocation(programId, 2, "UV0");
+            glBindAttribLocation(programId, 3, "UV2");
             glLinkProgram(programId);
             if (glGetProgrami(programId, GL_LINK_STATUS) == GL_FALSE) {
                 throw new IllegalStateException("Shader link error: " + glGetProgramInfoLog(programId));
