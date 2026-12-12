@@ -18,6 +18,8 @@ public record HudRenderState(
         float width,
         float height,
         @Nullable ScreenRectangle bounds,
+        HudQuadStyle style,
+        @Nullable ScreenRectangle scissorArea,
         HudUniform[] uniforms
 ) implements GuiElementRenderState {
 
@@ -26,8 +28,19 @@ public record HudRenderState(
                           @NonNull Matrix3x2f pose,
                           @NonNull Layout layout,
                           HudUniform... uniforms) {
+        this(pipeline, textureSetup, pose, layout,
+                HudQuadStyle.shape(layout.getCorners(), layout.getWidth(), layout.getHeight()), uniforms);
+    }
+
+    public HudRenderState(@NonNull RenderPipeline pipeline,
+                          @NonNull TextureSetup textureSetup,
+                          @NonNull Matrix3x2f pose,
+                          @NonNull Layout layout,
+                          HudQuadStyle style,
+                          HudUniform... uniforms) {
         this(pipeline, textureSetup, pose, layout.getWidth(), layout.getHeight(),
-                UniformDataUtils.getBounds(-layout.getWidth() / 2f, -layout.getHeight() / 2f, layout.getWidth() / 2f, layout.getHeight() / 2f, pose), uniforms);
+                UniformDataUtils.getBounds(-layout.getWidth() / 2f, -layout.getHeight() / 2f, layout.getWidth() / 2f, layout.getHeight() / 2f, pose), style, indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext.getCurrent().activeScissor(),
+                uniforms);
     }
 
     @Override
@@ -36,15 +49,10 @@ public record HudRenderState(
         float right = width / 2f;
         float top = -height / 2f;
         float bottom = height / 2f;
-        consumer.addVertexWith2DPose(pose, right, bottom).setColor(-1);
-        consumer.addVertexWith2DPose(pose, right, top).setColor(-1);
-        consumer.addVertexWith2DPose(pose, left, top).setColor(-1);
-        consumer.addVertexWith2DPose(pose, left, bottom).setColor(-1);
+        style.write(consumer.addVertexWith2DPose(pose, right, bottom), right, bottom);
+        style.write(consumer.addVertexWith2DPose(pose, right, top), right, top);
+        style.write(consumer.addVertexWith2DPose(pose, left, top), left, top);
+        style.write(consumer.addVertexWith2DPose(pose, left, bottom), left, bottom);
     }
 
-    @Nullable
-    @Override
-    public ScreenRectangle scissorArea() {
-        return null;
-    }
 }

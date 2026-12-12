@@ -8,6 +8,7 @@ import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.ScrobbleMode;
 import indi.mopelotus.musichud.beans.music.AudioOutputMode;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
+import indi.mopelotus.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.utils.JsonUtil;
 import lombok.Getter;
@@ -58,6 +59,8 @@ public class ClientConfigDefinition implements ClientConfig {
     private String hudHorizontalPosition = getDefaultHudHorizontalPosition();
     private int hudOffsetX = getDefaultHudOffsetX();
     private int hudOffsetY = getDefaultHudOffsetY();
+    private volatile String activeLayout = getDefaultActiveLayout();
+    private volatile boolean hudLayoutMigrated;
     private int hudWidth = getDefaultHudWidth();
     private int hudHeight = getDefaultHudHeight();
     private int hudCornerRadius = getDefaultHudCornerRadius();
@@ -134,10 +137,13 @@ public class ClientConfigDefinition implements ClientConfig {
         panelBrightness = unitInterval(SimpleTomlConfig.getDouble(values, "panelBrightness", getDefaultPanelBrightness()), getDefaultPanelBrightness());
         mainScreenAdditionalBackgroundDarken = SimpleTomlConfig.getDouble(values, "mainScreenAdditionalBackgroundDarken", mainScreenAdditionalBackgroundDarken);
         hudBackgroundMixAlpha = SimpleTomlConfig.getDouble(values, "hudBackgroundMixAlpha", hudBackgroundMixAlpha);
-        hudVerticalPosition = SimpleTomlConfig.getString(values, "verticalPosition", hudVerticalPosition);
-        hudHorizontalPosition = SimpleTomlConfig.getString(values, "horizontalPosition", hudHorizontalPosition);
+        setHudVerticalPosition(SimpleTomlConfig.getString(values, "verticalPosition", getDefaultHudVerticalPosition()));
+        setHudHorizontalPosition(SimpleTomlConfig.getString(values, "horizontalPosition", getDefaultHudHorizontalPosition()));
         hudOffsetX = SimpleTomlConfig.getInt(values, "hudOffsetX", hudOffsetX);
         hudOffsetY = SimpleTomlConfig.getInt(values, "hudOffsetY", hudOffsetY);
+        String presetId = SimpleTomlConfig.getString(values, "hudLayout", getDefaultActiveLayout());
+        activeLayout = HudPresetRepository.isValidId(presetId) ? presetId : getDefaultActiveLayout();
+        hudLayoutMigrated = SimpleTomlConfig.getBoolean(values, "hudLayoutMigrated", false);
         hudWidth = SimpleTomlConfig.getInt(values, "hudWidth", hudWidth);
         hudHeight = SimpleTomlConfig.getInt(values, "hudHeight", hudHeight);
         hudCornerRadius = SimpleTomlConfig.getInt(values, "hudCornerRadius", hudCornerRadius);
@@ -323,12 +329,14 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override
     public void setHudVerticalPosition(String hudVerticalPosition) {
-        this.hudVerticalPosition = hudVerticalPosition == null || hudVerticalPosition.isBlank() ? "TOP" : hudVerticalPosition;
+        this.hudVerticalPosition = "BOTTOM".equals(hudVerticalPosition) || "CENTER".equals(hudVerticalPosition)
+                ? hudVerticalPosition : getDefaultHudVerticalPosition();
     }
 
     @Override
     public void setHudHorizontalPosition(String hudHorizontalPosition) {
-        this.hudHorizontalPosition = hudHorizontalPosition == null || hudHorizontalPosition.isBlank() ? "LEFT" : hudHorizontalPosition;
+        this.hudHorizontalPosition = "RIGHT".equals(hudHorizontalPosition) || "CENTER".equals(hudHorizontalPosition)
+                ? hudHorizontalPosition : getDefaultHudHorizontalPosition();
     }
 
     @Override
@@ -340,6 +348,16 @@ public class ClientConfigDefinition implements ClientConfig {
     public void setHudOffsetY(int hudOffsetY) {
         this.hudOffsetY = hudOffsetY;
     }
+
+    @Override public String getActiveLayout() { return activeLayout; }
+
+    @Override public void setActiveLayout(String id) {
+        if (!HudPresetRepository.isValidId(id)) throw new IllegalArgumentException("Invalid HUD layout ID");
+        activeLayout = id;
+    }
+
+    @Override public boolean isHudLayoutMigrated() { return hudLayoutMigrated; }
+    @Override public void setHudLayoutMigrated(boolean migrated) { hudLayoutMigrated = migrated; }
 
     @Override
     public void setHudWidth(int hudWidth) {
@@ -648,6 +666,8 @@ public class ClientConfigDefinition implements ClientConfig {
                 new SimpleTomlConfig.Entry("horizontalPosition", "Horizontal position (LEFT|CENTER|RIGHT)", hudHorizontalPosition),
                 new SimpleTomlConfig.Entry("hudOffsetX", "HUD offset x", hudOffsetX),
                 new SimpleTomlConfig.Entry("hudOffsetY", "HUD offset y", hudOffsetY),
+                new SimpleTomlConfig.Entry("hudLayout", "Active HUD layout preset", activeLayout),
+                new SimpleTomlConfig.Entry("hudLayoutMigrated", "Legacy HUD geometry migrated to a layout", hudLayoutMigrated),
                 new SimpleTomlConfig.Entry("hudWidth", "HUD width", hudWidth),
                 new SimpleTomlConfig.Entry("hudHeight", "HUD height", hudHeight),
                 new SimpleTomlConfig.Entry("hudCornerRadius", "HUD rounded corner radius", hudCornerRadius),
