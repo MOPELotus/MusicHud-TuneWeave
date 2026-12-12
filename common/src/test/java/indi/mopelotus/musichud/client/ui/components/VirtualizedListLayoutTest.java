@@ -28,6 +28,28 @@ class VirtualizedListLayoutTest {
                 .anyMatch(cell -> cell.row != null && cell.row.id() == 5000));
     }
 
+    @Test void rapidWheelJumpsLayOutTheDestinationBeforeDrawingWithoutAPostedTraversal() {
+        var adapter = new Rows();
+        var list = new TestList(adapter);
+        list.setAnimationsEnabled(true);
+        list.updateWindow(-60, 200);
+        list.resetItems(IntStream.range(0, 120).mapToObj(i -> new Row(i, 20)).toList());
+        measure(list);
+        for (int top : new int[]{80, 200, 320, 440, 560, 680, 800, 920, 1040, 1160, 2200, 0}) {
+            list.beforeDraw(top, 200);
+            // Deliberately do not measure, lay out, run a posted task or advance animations.
+            for (int y = top; y < top + 200; y += 20) {
+                int expected = y;
+                assertTrue(IntStream.range(0, list.getChildCount()).mapToObj(i -> (Cell) list.getChildAt(i))
+                        .anyMatch(cell -> cell.row != null && cell.row.id() == expected / 20
+                                && cell.getTop() == expected && cell.getHeight() == 20
+                                && cell.getWidth() == 300 && cell.getAlpha() == 1f),
+                        "missing destination row at " + y);
+            }
+            assertTrue(adapter.created <= 14, "keep only the viewport and the two-row edge buffers");
+        }
+    }
+
     @Test void replacingDataAndClearingDuringDeferredRecyclingNeverLeaveOldRows() {
         var adapter = new Rows();
         var list = new TestList(adapter);
@@ -163,6 +185,7 @@ class VirtualizedListLayoutTest {
             setDefaultItemHeight(20);
             setAnimationsEnabled(false);
         }
+        void beforeDraw(int top, int height) { updateWindowBeforeDraw(top, height); }
         void detach() { onDetachedFromWindow(); }
     }
 }
