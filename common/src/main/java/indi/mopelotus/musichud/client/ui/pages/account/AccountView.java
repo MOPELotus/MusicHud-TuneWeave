@@ -329,6 +329,11 @@ public class AccountView extends LinearLayout {
         AccountChrome.styleButton(switchAccount, true);
         Button historyButton = buildCard(context, cardBackground, buttons, ".button.history", "rotate_ccw_clock.png", null);
         if (selectedPlatform == TuneWeavePlatform.NETEASE) {
+            buildCard(context, cardBackground, buttons, ".text.daily.title", "audio_waveform.png", view -> {
+                if (!callbacks.isCurrent(generation) || tuneWeave.defaultPlatform() != TuneWeavePlatform.NETEASE) return;
+                var router = RouterContainer.getInstance();
+                if (router != null) router.pushNavigate(new DailyRecommendationsView(context));
+            });
             buildCard(context, cardBackground, buttons, ".button.cloud", "cloud.png", view ->
                     RouterContainer.getInstance().pushNavigate(new CloudView(context)));
             buildCard(context, cardBackground, buttons, ".button.programs", "radio.png", view ->
