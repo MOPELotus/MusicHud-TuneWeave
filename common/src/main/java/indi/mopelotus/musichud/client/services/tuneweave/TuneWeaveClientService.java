@@ -15,6 +15,7 @@ import indi.mopelotus.musichud.client.services.music.AccountScope;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -34,6 +35,8 @@ public final class TuneWeaveClientService {
             new TuneWeaveAccountService(gateway, authentication, entities);
     private final TuneWeaveRecentHistoryService recentHistory =
             new TuneWeaveRecentHistoryService(gateway, entities, accountRequests);
+    private final TuneWeaveDailyRecommendations dailyRecommendations =
+            new TuneWeaveDailyRecommendations(gateway, entities, accountRequests);
     private final TuneWeaveCloudService cloud =
             new TuneWeaveCloudService(gateway, authentication, entities);
     private final TuneWeaveProgramService programs = new TuneWeaveProgramService(gateway, entities);
@@ -299,6 +302,18 @@ public final class TuneWeaveClientService {
 
     public TuneWeaveRecentHistory loadRecentHistory(TuneWeavePlatform platform, TuneWeaveRecentHistory.Kind kind) {
         return recentHistory.load(platform, kind);
+    }
+
+    public List<MusicDetail> loadDailyRecommendations() {
+        return dailyRecommendations.today();
+    }
+
+    public List<LocalDate> loadRecommendationHistoryDates() {
+        return dailyRecommendations.dates();
+    }
+
+    public List<MusicDetail> loadRecommendationHistoryTracks(LocalDate date) {
+        return dailyRecommendations.history(date);
     }
 
     public TuneWeaveCloudLibrary loadCloudLibrary() {

@@ -67,13 +67,7 @@ final class TuneWeaveRecentHistoryService {
         // Validate each record independently before publishing its summary.
         var raw = ItemMapping.map("recent history records", data.getAsJsonArray(), element -> {
             JsonObject entry = object(element);
-            JsonObject resource = canonicalResource(kind, object(entry.get(kind.field())));
-            String reference = text(resource.get("ref"), true);
-            require(reference.length() <= 512 && reference.startsWith(platform.apiName() + ":"));
-            require(TuneWeaveReference.id(reference).equals(text(resource.get("id"), true)));
-            require(platform.apiName().equals(text(resource.get("platform"), true)));
-            text(resource.get("name"), true);
-            validateSummary(platform, resource);
+            JsonObject resource = validatedResource(platform, kind, entry.get(kind.field()));
             Instant time = timestamp(entry.get("played_at"));
             Device device = null;
             if (entry.has("device") && !entry.get("device").isJsonNull()) {
@@ -91,6 +85,17 @@ final class TuneWeaveRecentHistoryService {
             return new Entry<>(resource, entry.playedAt(), entry.device());
         });
         return new TuneWeaveRecentHistory(kind, entries, total);
+    }
+
+    static JsonObject validatedResource(TuneWeavePlatform platform, Kind kind, JsonElement input) {
+        JsonObject resource = canonicalResource(kind, object(input));
+        String reference = text(resource.get("ref"), true);
+        require(reference.length() <= 512 && reference.startsWith(platform.apiName() + ":"));
+        require(TuneWeaveReference.id(reference).equals(text(resource.get("id"), true)));
+        require(platform.apiName().equals(text(resource.get("platform"), true)));
+        text(resource.get("name"), true);
+        validateSummary(platform, resource);
+        return resource;
     }
 
     private static JsonObject canonicalResource(Kind kind, JsonObject input) {
