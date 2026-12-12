@@ -11,6 +11,36 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConfigIdentityMigrationTest {
     @TempDir Path directory;
 
+    @Test void hudLayoutIdAndMigrationFlagRoundTripWithoutAcceptingPaths() throws Exception {
+        Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml");
+        Path previous = MusicHud.getConfigDirectory();
+        MusicHud.setConfigDirectory(directory);
+        try {
+            Files.writeString(active, "hudLayout = \"../outside\"\nhudWidth = 188\nverticalPosition = \"LEFT\"\nhorizontalPosition = \"TOP\"\n");
+            var config = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
+            config.load();
+            assertEquals("default", config.getActiveLayout());
+            assertFalse(config.isHudLayoutMigrated());
+            assertEquals(188, config.getHudWidth());
+            assertEquals("TOP", config.getHudVerticalPosition());
+            assertEquals("LEFT", config.getHudHorizontalPosition());
+            config.setHudVerticalPosition("BOTTOM");
+            config.setHudHorizontalPosition("CENTER");
+            config.setActiveLayout("my-layout");
+            assertThrows(IllegalArgumentException.class, () -> config.setActiveLayout("a/b"));
+            config.setHudLayoutMigrated(true);
+            config.save();
+            var restored = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
+            restored.load();
+            assertEquals("my-layout", restored.getActiveLayout());
+            assertTrue(restored.isHudLayoutMigrated());
+            assertEquals("BOTTOM", restored.getHudVerticalPosition());
+            assertEquals("CENTER", restored.getHudHorizontalPosition());
+        } finally {
+            MusicHud.setConfigDirectory(previous);
+        }
+    }
+
     @Test void appearanceSettingsMigrateClampAndRoundTrip() throws Exception {
         Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml");
         Path previous = MusicHud.getConfigDirectory();

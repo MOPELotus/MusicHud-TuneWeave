@@ -52,9 +52,14 @@ public final class PlatformIconRenderer implements HudRenderer {
         int rasterSize = Math.clamp((int) Math.ceil(Math.max(width, height) * guiScale), 16, 128);
         Identifier texture = texture(platform, rasterSize);
         if (texture == null) return;
-        context.blit(GuiPipeline.TEXTURED, texture, x, y, 0, 0,
-                width, height, width, height, width, height,
-                net.minecraft.util.ARGB.color(layout.getEffectiveAlpha(), 0xFFFFFF));
+        layout.pushClip(context);
+        try {
+            context.blit(GuiPipeline.TEXTURED, texture, x, y, 0, 0,
+                    width, height, width, height, width, height,
+                    net.minecraft.util.ARGB.color(layout.getEffectiveAlpha(), 0xFFFFFF));
+        } finally {
+            layout.popClip(context);
+        }
     }
 
     private static synchronized Identifier texture(TuneWeavePlatform platform, int rasterSize) {

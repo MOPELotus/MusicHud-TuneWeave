@@ -41,7 +41,7 @@ public class HudRenderPipelines {
                         .withUniform("Sampler1", UniformType.COMBINED_IMAGE_SAMPLER)
                         .withUniform("Sampler2", UniformType.COMBINED_IMAGE_SAMPLER)
                         .build())
-                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build());
         ROUNDED_ALBUM = net.minecraft.client.gui.GuiPipeline.of(() -> RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)

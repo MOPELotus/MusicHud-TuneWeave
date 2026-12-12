@@ -45,7 +45,18 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
     private Layout layout;
     private int cachedContainerWidth;
     @Setter
-    private int lineSpacing = 0;
+    private float lineSpacing;
+    private Integer unsungColor;
+    private Integer highlightColor;
+    private Integer translationColor;
+
+    public void setUnsungColor(int color) { unsungColor = color; }
+    public void setHighlightColor(int color) { highlightColor = color; }
+    public void setTranslationColor(int color) { translationColor = color; }
+
+    public float measureDisplayHeight(float line1, float line2, float spacing) {
+        return line1 + line2 + spacing;
+    }
 
     public ScrollingLyricLineRenderer() {
         FontResourceManager fontResourceManager = FontResourceManager.getInstance();
@@ -274,34 +285,41 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
 
         updateAnimations();
 
-        int totalHeight = (int) (line1Height + line2Height);
+        int totalHeight = Math.round(measureDisplayHeight(line1Height, line2Height, lineSpacing));
         int startY = cachedContainerY + (cachedContainerHeight - totalHeight) / 2; // 垂直居中
         Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
 
         float x = absolutePosition.x();
         float y = absolutePosition.y();
-        context.pushScissor((int) x, (int) y, (int) (x + layout.getWidth()), (int) (y + layout.getHeight()));
+        layout.pushClip(context);
         try {
-        for (LinePair pair : pairs) {
-            float yOffset = pair.offset.getValue();
-            Line line1 = pair.line1.line;
-            if (line1 == null || line1.lyricLine == null) {
-                continue;
-            }
-            if (line1.lyricLine.isWordByWord()) {
-                renderLineHighlight(context, pair.line1, line1.emphasizeColor, line1.fadeColor, cachedContainerX, startY, line1Height, yOffset);
-            } else {
-                renderLine(context, pair.line1, line1.emphasizeColor, cachedContainerX, startY, line1Height, yOffset);
-            }
-            if (clientConfig.getShowTranslatedCnLyrics()) {
-                Line line2 = pair.line2.line;
-                if (line2 != null && line2.lyricLine != null) {
-                    renderLine(context, pair.line2, line2.fadeColor, cachedContainerX, (int) (startY + lineSpacing + line1Height), line2Height, yOffset);
+            context.pushScissor((int) Math.floor(x), (int) Math.floor(y),
+                    (int) Math.ceil(x + layout.getWidth()), (int) Math.ceil(y + layout.getHeight()));
+            try {
+                for (LinePair pair : pairs) {
+                    float yOffset = pair.offset.getValue();
+                    Line line1 = pair.line1.line;
+                    if (line1 == null || line1.lyricLine == null) continue;
+                    int active = highlightColor == null ? line1.emphasizeColor : highlightColor;
+                    int pending = unsungColor == null ? line1.fadeColor : unsungColor;
+                    if (line1.lyricLine.isWordByWord()) {
+                        renderLineHighlight(context, pair.line1, active, pending,
+                                cachedContainerX, startY, line1Height, yOffset);
+                    } else {
+                        renderLine(context, pair.line1, active, cachedContainerX, startY, line1Height, yOffset);
+                    }
+                    Line line2 = pair.line2.line;
+                    if (clientConfig.getShowTranslatedCnLyrics() && line2 != null && line2.lyricLine != null) {
+                        int translated = translationColor == null ? line2.fadeColor : translationColor;
+                        renderLine(context, pair.line2, translated, cachedContainerX,
+                                Math.round(startY + lineSpacing + line1Height), line2Height, yOffset);
+                    }
                 }
+            } finally {
+                context.popScissor();
             }
-        }
         } finally {
-            context.popScissor();
+            layout.popClip(context);
         }
     }
 

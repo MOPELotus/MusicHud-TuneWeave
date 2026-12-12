@@ -53,35 +53,42 @@ public class PlayerHeadRenderer implements HudRenderer {
 
     @Override
     public void render(HudRenderContext context) {
-        if (layers.isEmpty() || layout.getWidth() < 1 || layout.getHeight() < 1) return;
+        if (layout == null || layers.isEmpty() || layout.getWidth() < 1 || layout.getHeight() < 1) return;
 
         Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
-        int w = (int) layout.getWidth();
-        int h = (int) layout.getHeight();
         float styleAlpha = layout.getEffectiveAlpha();
-        for (var layer : layers) {
-            renderHead(context.getGraphics(), layer.skin(),
-                    absolutePosition.x(), absolutePosition.y(), w, h, layer.alpha() * styleAlpha);
+        float scale = Math.max(1f, (float) Minecraft.getInstance().getWindow().getGuiScale());
+        HeadBox box = HeadBox.snap(absolutePosition.x(), absolutePosition.y(),
+                layout.getWidth(), layout.getHeight(), scale);
+        layout.pushClip(context);
+        try {
+            for (var layer : layers) {
+                renderHead(context.getGraphics(), layer.skin(), box, layer.alpha() * styleAlpha);
+            }
+        } finally {
+            layout.popClip(context);
         }
     }
 
-    public static void renderHead(GuiGraphicsExtractor gr, Identifier skin,
-                                   float x, float y, int w, int h, float alpha) {
+    private static void renderHead(GuiGraphicsExtractor gr, Identifier skin,
+                                   HeadBox box, float alpha) {
         if (alpha <= 0.003) {
             return;
         }
-        float scale = 0.87f;
-        float inset = (1 - scale) / 2;
+        float x = box.x(), y = box.y();
+        float side = box.side();
+        float inset = (side - side * HeadBox.FACE_SCALE) / 2;
+        float scale = side * HeadBox.FACE_SCALE / 8f;
         gr.nextStratum();
 
         int alphaColor = ARGB.color(Math.min(alpha, 1), 0xFFFFFF);
         // Each layer restores the caller's pose even if a texture has just been invalidated.
         gr.pose().pushMatrix();
         try {
-            gr.pose().translate(x + w * inset, y + h * inset);
+            gr.pose().translate(x + inset, y + inset);
             gr.pose().scale(scale);
             gr.blit(GuiPipeline.TEXTURED, skin,
-                    0, 0, 8, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
+                    0, 0, 8, 8, 8, 8, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
         } finally {
             gr.pose().popMatrix();
         }
@@ -89,8 +96,9 @@ public class PlayerHeadRenderer implements HudRenderer {
         gr.pose().pushMatrix();
         try {
             gr.pose().translate(x, y);
+            gr.pose().scale(side / 8f);
             gr.blit(GuiPipeline.TEXTURED, skin,
-                    0, 0, 40, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
+                    0, 0, 40, 8, 8, 8, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
         } finally {
             gr.pose().popMatrix();
         }

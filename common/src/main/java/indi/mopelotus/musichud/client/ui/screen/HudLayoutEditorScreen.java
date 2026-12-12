@@ -18,6 +18,10 @@ public final class HudLayoutEditorScreen extends MusicHudScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
+        if (getFragment() instanceof HudPreviewHost host && host.ownsHudPreview()) {
+            graphics.fill(0, 0, width, height, 0x99000000);
+            graphics.nextStratum();
+        }
         HudRendererManager.getInstance().renderEditorPreview(graphics);
         graphics.nextStratum();
         super.extractRenderState(graphics);
