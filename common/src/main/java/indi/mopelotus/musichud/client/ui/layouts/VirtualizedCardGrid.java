@@ -34,15 +34,15 @@ public class VirtualizedCardGrid<T> extends FrameLayout {
                 view.setTag(null);
             }
             public void bindItem(LinearLayout view, Row<T> row) {
-                clearItem(view);
+                if (boundIdOf(view) != row.index()) clearItem(view);
                 view.setTag(row.index());
-                long index = row.index() * columns;
-                for (T item : row.items()) {
-                    View card = createCard.apply(item);
+                // syncItems only retains views for an unchanged prefix, including a partial last row.
+                for (int i = view.getChildCount(); i < row.items().size(); i++) {
+                    View card = createCard.apply(row.items().get(i));
                     var params = new LinearLayout.LayoutParams(cellWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
                     params.setMargins(0, 0, 0, dp(12));
                     view.addView(card, params);
-                    reveals.queue(card, index++);
+                    reveals.queue(card, row.index() * columns + i);
                 }
             }
             public long boundIdOf(LinearLayout view) { return view.getTag() instanceof Long id ? id : -1; }
@@ -55,18 +55,40 @@ public class VirtualizedCardGrid<T> extends FrameLayout {
     public void setItems(List<T> items) {
         reveals.clear();
         this.items = items == null ? List.of() : List.copyOf(items);
-        rebuild();
+        rebuild(false);
     }
-    private void rebuild() {
+
+    /** Continue the same result set. A replacement (even an equal item with new bindings) resets it. */
+    public void syncItems(List<T> next) {
+        List<T> snapshot = next == null ? List.of() : List.copyOf(next);
+        if (!continues(items, snapshot)) {
+            setItems(snapshot);
+            return;
+        }
+        if (items.size() == snapshot.size()) return;
+        items = snapshot;
+        rebuild(true);
+    }
+
+    static boolean continues(List<?> previous, List<?> next) {
+        if (previous.size() > next.size()) return false;
+        for (int i = 0; i < previous.size(); i++) {
+            if (previous.get(i) != next.get(i)) return false;
+        }
+        return true;
+    }
+
+    private void rebuild(boolean append) {
         var data = new ArrayList<Row<T>>();
         for (int i = 0; i < items.size(); i += columns)
             data.add(new Row<>(i / columns, items.subList(i, Math.min(items.size(), i + columns))));
-        rows.resetItems(data);
+        if (append) rows.syncItems(data);
+        else rows.resetItems(data);
     }
     private final Runnable resizeColumns = this::resizeColumns;
     private void resizeColumns() {
         int nextColumns = Math.max(1, (getWidth() - getPaddingLeft() - getPaddingRight()) / cellWidth);
-        if (columns != nextColumns) { columns = nextColumns; rebuild(); }
+        if (columns != nextColumns) { columns = nextColumns; rebuild(false); }
     }
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);

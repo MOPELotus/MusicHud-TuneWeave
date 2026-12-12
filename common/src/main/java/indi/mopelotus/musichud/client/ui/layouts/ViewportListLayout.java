@@ -8,13 +8,9 @@ import icyllis.modernui.widget.ScrollView;
 /** Binds the existing virtual list to its containing scroll viewport, including header offsets. */
 public class ViewportListLayout<T, V extends View> extends VirtualizedListLayout<T, V> {
     private int lastTop = Integer.MIN_VALUE, lastHeight = -1;
-    private boolean viewportUpdatePending;
-    private final Runnable applyViewport = () -> {
-        viewportUpdatePending = false;
-        if (isAttachedToWindow()) updateWindow(lastTop, lastHeight);
-    };
     private final int[] listPosition = new int[2], scrollPosition = new int[2];
     private final ViewTreeObserver.OnPreDrawListener viewportListener = () -> {
+        if (!isAttachedToWindow()) return true;
         var parent = getParent();
         while (parent instanceof View view) {
             if (view instanceof ScrollView scroll) {
@@ -24,10 +20,7 @@ public class ViewportListLayout<T, V extends View> extends VirtualizedListLayout
                 int height = scroll.getHeight();
                 if (top != lastTop || height != lastHeight) {
                     lastTop = top; lastHeight = height;
-                    if (!viewportUpdatePending) {
-                        viewportUpdatePending = true;
-                        post(applyViewport);
-                    }
+                    updateWindowBeforeDraw(top, height);
                 }
                 break;
             }
@@ -44,8 +37,6 @@ public class ViewportListLayout<T, V extends View> extends VirtualizedListLayout
     }
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(viewportListener);
-        removeCallbacks(applyViewport);
-        viewportUpdatePending = false;
         super.onDetachedFromWindow();
     }
 }

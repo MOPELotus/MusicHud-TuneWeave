@@ -58,6 +58,14 @@ class StaggeredRevealTest {
         tree.dispatchOnPreDraw();
         assertEquals(1f, row.getAlpha(), "a cleared dataset cannot publish a delayed animation");
 
+        reveals.queue(row, 4);
+        reveals.finishBatch();
+        tree.dispatchOnPreDraw();
+        assertEquals(1f, row.getAlpha(), "a fast scroll must not start a delayed fade on the new rows");
+        reveals.queue(row, 4);
+        tree.dispatchOnPreDraw();
+        assertEquals(1f, row.getAlpha(), "a settled scroll destination stays revealed on revisit");
+
         reveals.markRevealed(3);
         reveals.queue(row, 3);
         tree.dispatchOnPreDraw();
