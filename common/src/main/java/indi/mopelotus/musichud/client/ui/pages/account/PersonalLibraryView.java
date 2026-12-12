@@ -22,7 +22,8 @@ import net.minecraft.client.resources.language.I18n;
 import java.util.List;
 
 /** Account catalogs use the same upstream cards and rows as search, with a bounded visible window. */
-public final class PersonalLibraryView extends LinearLayout {
+public final class PersonalLibraryView extends LinearLayout implements RouterContainer.RouteAware {
+    private boolean routeActive;
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeavePlatform platform;
     private final TuneWeavePersonalLibrary.Kind kind;
@@ -105,8 +106,34 @@ public final class PersonalLibraryView extends LinearLayout {
         content.setOrientation(VERTICAL);
         body.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     }
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); tasks.attach(); load(); }
-    @Override protected void onDetachedFromWindow() { tasks.detach(); super.onDetachedFromWindow(); }
+    @Override public void onRoutePushed() {
+        routeActive = true;
+        syncArtwork();
+    }
+
+    @Override public void onRoutePopped() {
+        routeActive = false;
+        MinecraftBackgroundView.clearArtworkOverride(this);
+    }
+
+    private void syncArtwork() {
+        if (routeActive && collection != null && isAttachedToWindow()) {
+            MinecraftBackgroundView.setArtworkOverride(this, collection.coverUrl());
+        }
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        syncArtwork();
+        tasks.attach();
+        load();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        tasks.detach();
+        MinecraftBackgroundView.clearArtworkOverride(this);
+        super.onDetachedFromWindow();
+    }
     private void load() {
         content.removeAllViews(); status.setVisibility(VISIBLE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.loading"));
         if (collection == null) tasks.<LibraryPage>load(partial -> new LibraryPage(service.capabilities(platform), service.loadPersonalLibrary(platform, kind)), page -> {

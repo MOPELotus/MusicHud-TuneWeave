@@ -2014,7 +2014,7 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
             Image icon = ImageUtils.getImageFromResource(ICON_DIR + "info.png");
             if (icon != null) {
                 SpannableString caption = new SpannableString(label.getText() + "  \uFFFC");
-                caption.setSpan(ImageUtils.getIconSpan(icon), caption.length() - 1, caption.length(),
+                caption.setSpan(ImageUtils.getIconSpan(icon, 0.7f), caption.length() - 1, caption.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 label.setText(caption);
             }
