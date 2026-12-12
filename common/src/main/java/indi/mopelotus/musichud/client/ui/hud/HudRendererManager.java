@@ -18,20 +18,17 @@ import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
-import indi.mopelotus.musichud.client.ui.hud.presentation.HudLayouts;
-import lombok.Setter;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudText;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.language.I18n;
 import org.apache.logging.log4j.Logger;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.concurrent.CompletableFuture;
 
 public class HudRendererManager {
@@ -39,27 +36,17 @@ public class HudRendererManager {
     private static volatile HudRendererManager instance;
     @Getter
     private static volatile boolean loaded = false;
-    private final BackgroundRenderer BACKGROUND_RENDERER = BackgroundRenderer.getInstance();
-    private final AlbumImageRenderer IMAGE_RENDERER = AlbumImageRenderer.getInstance();
     private final PlayerHeadRenderer PLAYER_HEAD_RENDERER = new PlayerHeadRenderer();
     private final PlayingStatusRenderer PLAYING_STATUS_RENDERER = PlayingStatusRenderer.getInstance();
-    private final ProgressRenderer PROGRESS_RENDERER = ProgressRenderer.getInstance();
-    private final TextRenderer TITLE_RENDERER = new TextRenderer();
     private final PlatformIconRenderer PLATFORM_ICON_RENDERER = new PlatformIconRenderer();
-    private final TextRenderer ARTISTS_AND_ALBUM_RENDERER = new TextRenderer();
-    private final TextRenderer PLAY_TIME_RENDERER = new TextRenderer();
     private final ScrollingLyricLineRenderer LYRICS_LINE_RENDERER = new ScrollingLyricLineRenderer();
     private final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
-    private final DateTimeFormatter LONG_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private final DateTimeFormatter SHORT_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("mm:ss");
     private HudRenderContext hudRenderContext = new HudRenderContext();
     private HudRenderContext desktopContext;
-    private volatile HudRenderData hudBaseData;
-    private volatile HudRenderData imageDisplayData;
-    @Setter
-    private volatile Layout baseLayout;
-    private HudLayouts layouts;
-    private volatile String musicDurationString = "";
+    private final HudRenderData hudBaseData = new HudRenderData(new Layout("Base", 0, 0, 0, 0, 0), null);
+    private final HudScene scene = new HudScene(this, hudBaseData, PLAYER_HEAD_RENDERER,
+            PLATFORM_ICON_RENDERER, LYRICS_LINE_RENDERER);
+    private HudText text = HudText.EMPTY;
     private record LyricStyles(ScrollingLyricLineRenderer.Line first, ScrollingLyricLineRenderer.Line second, NowPlayingInfo.PlaybackSnapshot source) {}
     private final indi.mopelotus.musichud.client.ui.TimedUiQueue<LyricStyles> lyrics =
             new indi.mopelotus.musichud.client.ui.TimedUiQueue<>(System::nanoTime,
@@ -107,7 +94,8 @@ public class HudRendererManager {
                         new ScrollingLyricLineRenderer.Line(lyricLine, text, Theme.HUD_FADE_COLOR, Theme.HUD_EMPHASIZE_COLOR, scrollMillis),
                         new ScrollingLyricLineRenderer.Line(lyricLine, translated, Theme.HUD_FADE_COLOR, Theme.HUD_FADE_COLOR, scrollMillis), source), delay);
             }
-        });        PLAYER_HEAD_RENDERER.setPlayerSkinSupplier(() -> {
+        });
+        PLAYER_HEAD_RENDERER.setPlayerSkinSupplier(() -> {
             PlayerInfo pusherPlayerInfo = nowPlayingInfo.getPusherPlayerInfo();
             return PlayerInfoUtil.getPlayerSkin(pusherPlayerInfo);
         });
@@ -153,62 +141,29 @@ public class HudRendererManager {
         }
     }
 
+    public HudScene scene() { return scene; }
+
+    public record DesktopSize(int width, int height) {}
+
+    public DesktopSize desktopSize() { return scene.desktopSize(); }
+
     public synchronized void updateLayoutFromConfig() {
-        try {
-            Layout layout = new Layout(
-                    "Base",
-                    clientConfig.getHudOffsetX(),
-                    clientConfig.getHudOffsetY(),
-                    clientConfig.getHudWidth(),
-                    clientConfig.getHudHeight(),
-                    clientConfig.getHudCornerRadius(),
-                    HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
-                    VerticalAlign.valueOf(clientConfig.getHudVerticalPosition())
-            );
-            setBaseLayout(layout);
-        } catch (Exception e) {
-            if (logger == null) {
-                logger = MusicHud.getLogger(HudRendererManager.class);
-            }
-            logger.error("While configure HUD layout from config", e);
-        }
+        scene.updateLayoutFromConfig();
     }
 
-    public synchronized void refreshStyle() { refreshStyle(true); }
-
-    private void refreshStyle(boolean refreshImages) {
-        try {
-            layouts = HudLayouts.create(baseLayout);
-            configureBaseRenderer(baseLayout);
-            configureImageRenderer(layouts.getImageStyle());
-            configureProgressRenderer(layouts.getProgressStyle());
-            PLAYING_STATUS_RENDERER.configure(layouts.getStatusStyle());
-            PLAYER_HEAD_RENDERER.configure(layouts.getHeadStyle());
-            PLATFORM_ICON_RENDERER.configure(layouts.getPlatformStyle());
-            TITLE_RENDERER.configure(layouts.getTitleStyle(), Theme.EMPHASIZE_TEXT_COLOR, TextRenderer.Position.LEFT);
-            LYRICS_LINE_RENDERER.setLayout(layouts.getLyricsStyle());
-            LYRICS_LINE_RENDERER.setLine1Height(layouts.getLyricsSize());
-            LYRICS_LINE_RENDERER.setLine2Height(layouts.getSubLyricsSize());
-            LYRICS_LINE_RENDERER.setLineSpacing((int) layouts.getContentInterval());
-            ARTISTS_AND_ALBUM_RENDERER.configure(layouts.getArtistsStyle(), Theme.HUD_FADE_COLOR, TextRenderer.Position.LEFT);
-            PLAY_TIME_RENDERER.configure(layouts.getPlayTimeStyle(), Theme.HUD_FADE_COLOR, TextRenderer.Position.RIGHT);
-            layouts.arrange(PLATFORM_ICON_RENDERER.isVisible(), PLAYER_HEAD_RENDERER.isVisible(),
-                    PLAYING_STATUS_RENDERER.isVisible(), 0);
-
-            if (refreshImages) refreshThumbnailSize();
-        } catch (Exception e) {
-            if (logger == null) {
-                logger = MusicHud.getLogger(HudRendererManager.class);
-            }
-            logger.error("While refresh HUD style", e);
-        }
+    public synchronized void refreshStyle() {
+        scene.refreshStyle();
+        refreshThumbnailSize();
     }
 
     private void refreshThumbnailSize() {
         Window window = Minecraft.getInstance().getWindow();
         //noinspection ConstantValue
         if (window != null) {
-            int thumbnailSize = (int) (imageDisplayData.getLayout().getWidth() * window.getGuiScale());
+            // A document can hide the cover while retaining a fluid background. Bucket requests so
+            // animated geometry and the editor's preview zoom cannot trigger a download every frame.
+            int pixels = Math.clamp((int) Math.ceil(scene.coverSize() * window.getGuiScale()), 64, 1024);
+            int thumbnailSize = Integer.highestOneBit(pixels - 1) * 2;
             if (albumImageThumbnailSize != thumbnailSize) {
                 albumImageThumbnailSize = thumbnailSize;
                 MusicDetail currentlyPlayingMusicDetail = NowPlayingInfo.getInstance().getCurrentlyPlayingMusicDetail();
@@ -217,48 +172,6 @@ public class HudRendererManager {
                 }
             }
         }
-    }
-
-    private void configureProgressRenderer(Layout layout) {
-        PROGRESS_RENDERER.setProgressData(new ProgressBarData(
-                layout,
-                Theme.HUD_PROGRESS_LEFT,
-                Theme.HUD_PROGRESS_CURRENT,
-                Theme.HUD_PROGRESS_BACKGROUND,
-                layout.getHeight() * 6,
-                2f,
-                0.01f
-        ));
-    }
-
-    private void configureBaseRenderer(@NotNull Layout layout) {
-        BackgroundImages bgImage = getBackgroundImagesOrElse(null);
-        if (hudBaseData == null) {
-            hudBaseData = new HudRenderData(layout, bgImage);
-        } else {
-            hudBaseData.setLayout(layout);
-        }
-        BACKGROUND_RENDERER.configure(hudBaseData);
-    }
-
-    private void configureImageRenderer(Layout imageLayout) {
-        if (imageDisplayData == null) {
-            imageDisplayData = new HudRenderData(imageLayout);
-            imageDisplayData.setFallback(hudBaseData);
-        } else {
-            imageDisplayData.setLayout(imageLayout);
-        }
-        IMAGE_RENDERER.configure(imageDisplayData);
-    }
-
-    private BackgroundImages getBackgroundImagesOrElse(BackgroundImages bgImages) {
-        if (hudBaseData != null) {
-            BackgroundImages images = hudBaseData.getTransitionableBackground().getCurrent().image();
-            if (images != null) {
-                bgImages = images;
-            }
-        }
-        return bgImages;
     }
 
     public synchronized void switchMusic(MusicDetail musicDetail) {
@@ -277,13 +190,14 @@ public class HudRendererManager {
                 }
             } else {
                 pendingSwitchToEmpty = false;
-                TITLE_RENDERER.setText(musicDetail.getName());
                 PLATFORM_ICON_RENDERER.setPlatform(PlatformIconUtils.platform(musicDetail));
                 String artists = musicDetail.getArtists().stream()
                         .map(Artist::getName)
                         .reduce((a, b) -> a + " / " + b)
                         .orElse("");
-                ARTISTS_AND_ALBUM_RENDERER.setText(artists + " - " + musicDetail.getAlbum().getName());
+                text = HudText.track(musicDetail.getName(), artists, musicDetail.getAlbum().getName(),
+                        musicDetail.getDurationMillis() / 1000L);
+                scene.setText(text);
                 LYRICS_LINE_RENDERER.clear();
                 loadAndSwitchAlbumImageWithRetry(musicDetail);
             }
@@ -296,10 +210,6 @@ public class HudRendererManager {
     }
 
     private void loadAndSwitchAlbumImageWithRetry(MusicDetail musicDetail) {
-        long seconds = Math.max(0, musicDetail.getDurationMillis() / 1000);
-        musicDurationString = seconds >= 3600
-                ? String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                : String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
         artwork.load(() -> loadAlbumImage(musicDetail), data -> {
             if (musicDetail == nowPlayingInfo.getCurrentlyPlayingMusicDetail()) hudBaseData.getTransitionableBackground().startTransition(data);
         }, error -> {
@@ -331,12 +241,11 @@ public class HudRendererManager {
         lyrics.cancel();
         artwork.cancel();
         pendingSwitchToEmpty = false;
-        TITLE_RENDERER.setText(clientConfig.getHideHudWhenNotPlaying() ? "" : I18n.get(MusicHud.MOD_ID + ".text.idle"));
+        text = HudText.EMPTY.withIdleTitle(clientConfig.getHideHudWhenNotPlaying()
+                ? "" : I18n.get(MusicHud.MOD_ID + ".text.idle"));
+        scene.setText(text);
         PLATFORM_ICON_RENDERER.setPlatform(null);
-        ARTISTS_AND_ALBUM_RENDERER.setText("");
         LYRICS_LINE_RENDERER.clear();
-        PLAY_TIME_RENDERER.setText("");
-        musicDurationString = "";
         var nextData = BackgroundData.NONE;
         hudBaseData.getTransitionableBackground().startTransition(nextData);
     }
@@ -364,6 +273,7 @@ public class HudRendererManager {
 
     /** Shader uniforms place HUD geometry; GUI mesh bounds do not include that translation. */
     public synchronized @Nullable net.minecraft.client.gui.navigation.ScreenRectangle frameBounds() {
+        Layout baseLayout = scene.baseStyle();
         if (baseLayout == null || hudRenderContext.getGraphics() == null) return null;
         var position = baseLayout.calcAbsolutePosition(hudRenderContext);
         int left = (int) Math.floor(position.x()), top = (int) Math.floor(position.y());
@@ -377,19 +287,6 @@ public class HudRendererManager {
         renderFrame(graphics, null, true);
     }
 
-    public synchronized void renderPreview(GuiGraphicsExtractor graphics, HudEditorBounds bounds) {
-        Layout saved = baseLayout;
-        try {
-            baseLayout = new Layout("Base", bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                    Math.min(saved.getRadius(), bounds.height() / 2f));
-            refreshStyle(false);
-            renderFrame(graphics, null, true);
-        } finally {
-            baseLayout = saved;
-            refreshStyle(false);
-        }
-    }
-
     private synchronized void renderFrame(GuiGraphicsExtractor graphics, @Nullable DeltaTracker deltaTracker, boolean preview) {
         if (closed) return;
         try {
@@ -399,54 +296,25 @@ public class HudRendererManager {
             if (pendingSwitchToEmpty && (visibilityFade.hidden() || targetOpacity > 0f)) {
                 resetContent();
             }
-            baseLayout.setAlpha(preview ? 1f : opacity);
             if (!preview && (visibilityFade.hidden()
-                    || !hudRenderContext.isDesktopOrigin() && (Minecraft.getInstance().screen instanceof indi.mopelotus.musichud.client.ui.screen.MusicHudScreen
+                    || !hudRenderContext.isDesktopOrigin() && (
+                    scene.isScreenOwnedPreview() || Minecraft.getInstance().screen instanceof indi.mopelotus.musichud.client.ui.screen.MusicHudScreen
                     || Minecraft.getInstance().screen instanceof indi.mopelotus.musichud.client.ui.screen.HudLayoutEditorScreen))) {
-
                 return;
             }
-            if (!preview && albumImageThumbnailSize <= 0) {
-                refreshThumbnailSize();
-            }
-
-            NowPlayingInfo nowPlayingInfo = this.nowPlayingInfo;
+            if (!preview && !hudRenderContext.isDesktopOrigin()) refreshThumbnailSize();
             if (idle && !pendingSwitchToEmpty && !clientConfig.getHideHudWhenNotPlaying()) {
                 // Translation resources may become available after construction.
-                TITLE_RENDERER.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
+                text = text.withIdleTitle(I18n.get(MusicHud.MOD_ID + ".text.idle"));
+            } else if (!idle) {
+                var snapshot = nowPlayingInfo.snapshot();
+                text = text.at(snapshot.playedAt(java.time.ZonedDateTime.now()).toSeconds());
             }
+            scene.setText(text);
             hudBaseData.getTransitionableBackground().updateTransition();
-
-            Duration playedDuration = nowPlayingInfo.getPlayedDuration();
-            Duration musicDuration = nowPlayingInfo.getMusicDuration();
-            if (playedDuration != null && musicDuration != null && !musicDuration.isZero()) {
-                DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1 ?
-                        LONG_DATE_TIME_FORMATTER :
-                        SHORT_DATE_TIME_FORMATTER;
-                String playTimeString = formatter.format(
-                        LocalTime.MIDNIGHT.plusSeconds(playedDuration.toSeconds())
-                ) + " / " + musicDurationString;
-                PLAY_TIME_RENDERER.setText(playTimeString);
-            }
-
             hudRenderContext.clearContext();
             hudRenderContext.setGraphics(graphics);
-
-            PLAYER_HEAD_RENDERER.update();
-            layouts.arrange(PLATFORM_ICON_RENDERER.isVisible(), PLAYER_HEAD_RENDERER.isVisible(),
-                    PLAYING_STATUS_RENDERER.isVisible(), PLAY_TIME_RENDERER.measureDisplayWidth(layouts.getInfoTextSize()));
-
-            BACKGROUND_RENDERER.render(hudRenderContext);
-            IMAGE_RENDERER.render(hudRenderContext);
-            PLAYER_HEAD_RENDERER.render(hudRenderContext);
-            PLAYING_STATUS_RENDERER.render(hudRenderContext);
-            PROGRESS_RENDERER.render(hudRenderContext);
-            PLATFORM_ICON_RENDERER.render(hudRenderContext);
-            TITLE_RENDERER.render(hudRenderContext);
-            LYRICS_LINE_RENDERER.render(hudRenderContext);
-            ARTISTS_AND_ALBUM_RENDERER.render(hudRenderContext);
-            PLAY_TIME_RENDERER.render(hudRenderContext);
-
+            scene.drawFrame(hudRenderContext, preview ? 1f : opacity);
             hudRenderContext.prepareUniforms();
         } catch (Exception e) {
             if (logger == null) {
