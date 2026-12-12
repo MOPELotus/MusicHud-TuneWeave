@@ -5,6 +5,7 @@ import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
+import indi.mopelotus.musichud.client.utils.ui.StaggeredRevealQueue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -14,6 +15,7 @@ public class VirtualizedCardGrid<T> extends FrameLayout {
     private record Row<T>(long index, List<T> items) {}
     private final ViewportListLayout<Row<T>, LinearLayout> rows;
     private final int cellWidth;
+    private final StaggeredRevealQueue reveals = new StaggeredRevealQueue(this);
     private List<T> items = List.of();
     private int columns = 1;
 
@@ -25,14 +27,22 @@ public class VirtualizedCardGrid<T> extends FrameLayout {
             public LinearLayout createItem(ViewGroup parent) {
                 var view = new LinearLayout(context); view.setOrientation(LinearLayout.HORIZONTAL); return view;
             }
-            public void clearItem(LinearLayout view) { view.removeAllViews(); view.setTag(null); }
+            public boolean revealRows() { return false; }
+            public void clearItem(LinearLayout view) {
+                for (int i = 0; i < view.getChildCount(); i++) reveals.release(view.getChildAt(i));
+                view.removeAllViews();
+                view.setTag(null);
+            }
             public void bindItem(LinearLayout view, Row<T> row) {
-                view.removeAllViews(); view.setTag(row.index());
+                clearItem(view);
+                view.setTag(row.index());
+                long index = row.index() * columns;
                 for (T item : row.items()) {
                     View card = createCard.apply(item);
                     var params = new LinearLayout.LayoutParams(cellWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
                     params.setMargins(0, 0, 0, dp(12));
                     view.addView(card, params);
+                    reveals.queue(card, index++);
                 }
             }
             public long boundIdOf(LinearLayout view) { return view.getTag() instanceof Long id ? id : -1; }
@@ -43,6 +53,7 @@ public class VirtualizedCardGrid<T> extends FrameLayout {
     }
 
     public void setItems(List<T> items) {
+        reveals.clear();
         this.items = items == null ? List.of() : List.copyOf(items);
         rebuild();
     }

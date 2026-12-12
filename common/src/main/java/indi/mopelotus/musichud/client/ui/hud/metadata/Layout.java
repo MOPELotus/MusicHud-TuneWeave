@@ -5,6 +5,7 @@ import com.mojang.blaze3d.buffers.Std140SizeCalculator;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudUniform;
 import indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext;
 import indi.mopelotus.musichud.client.ui.hud.layout.LayoutTarget;
+import indi.mopelotus.musichud.client.ui.hud.layout.Corners;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import org.joml.Matrix3x2f;
@@ -15,7 +16,9 @@ import org.joml.Matrix4f;
 public class Layout implements HudUniform, LayoutTarget {
     public static final int UBO_SIZE = new Std140SizeCalculator().putMat4f().putVec4().align(16).get(); // pad to 16-byte alignment (std140)
     private volatile float x, y, width, height;
-    private volatile float radius;
+    private volatile Corners corners = Corners.NONE;
+    private volatile boolean hasClip;
+    private volatile float clipLeft, clipTop, clipRight, clipBottom;
     private volatile float alpha = 1f;
     private float lastEffectiveAlpha = Float.NaN;
     private volatile HorizontalAlign horizontalAlign;
@@ -31,7 +34,7 @@ public class Layout implements HudUniform, LayoutTarget {
         this.y = y;
         this.width = width;
         this.height = height;
-        this.radius = radius;
+        this.corners = Corners.all(radius);
         horizontalAlign = HorizontalAlign.LEFT;
         verticalAlign = VerticalAlign.TOP;
     }
@@ -42,7 +45,7 @@ public class Layout implements HudUniform, LayoutTarget {
         this.y = y;
         this.width = width;
         this.height = height;
-        this.radius = radius;
+        this.corners = Corners.all(radius);
         this.horizontalAlign = horizontalAlign;
         this.verticalAlign = verticalAlign;
     }
@@ -66,7 +69,7 @@ public class Layout implements HudUniform, LayoutTarget {
         Matrix3x2f localMatrix = new Matrix3x2f();
         Layout.AbsolutePosition absolutePosition = calcAbsoluteCenterPosition(HudRenderContext.getCurrent());
         localMatrix.translate(absolutePosition.x(), absolutePosition.y());
-        builder.putMat4f(new Matrix4f().mul(localMatrix)).putVec4(width / 2, height / 2, radius, getEffectiveAlpha());
+        builder.putMat4f(new Matrix4f().mul(localMatrix)).putVec4(width / 2, height / 2, getRadius(), getEffectiveAlpha());
         if (dirty) {
             dirty = false;
         }
@@ -162,9 +165,41 @@ public class Layout implements HudUniform, LayoutTarget {
         this.height = height;
     }
 
+    public float getRadius() { return corners.max(); }
+
+    public void setCornerRadii(Corners corners) {
+        this.corners = corners == null ? Corners.NONE : corners;
+        dirty = true;
+    }
+
+    public void setClip(float left, float top, float right, float bottom) {
+        clipLeft = left;
+        clipTop = top;
+        clipRight = Math.max(left, right);
+        clipBottom = Math.max(top, bottom);
+        hasClip = true;
+    }
+
+    public void clearClip() { hasClip = false; }
+
+    /** Clip coordinates are relative to the HUD, including in the desktop export. */
+    public void pushClip(HudRenderContext context) {
+        if (!hasClip) return;
+        AbsolutePosition origin = getRootLayout().calcAbsolutePosition(context);
+        int left = (int) Math.floor(origin.x() + clipLeft);
+        int top = (int) Math.floor(origin.y() + clipTop);
+        context.pushScissor(left, top,
+                clipLeft >= clipRight ? left : (int) Math.ceil(origin.x() + clipRight),
+                clipTop >= clipBottom ? top : (int) Math.ceil(origin.y() + clipBottom));
+    }
+
+    public void popClip(HudRenderContext context) {
+        if (hasClip) context.popScissor();
+    }
+
     public void setRadius(float radius) {
         this.dirty = true;
-        this.radius = radius;
+        this.corners = Corners.all(radius);
     }
 
     public void setHorizontalAlign(HorizontalAlign horizontalAlign) {

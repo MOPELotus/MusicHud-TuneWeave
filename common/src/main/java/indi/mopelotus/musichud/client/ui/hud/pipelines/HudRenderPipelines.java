@@ -35,7 +35,7 @@ public class HudRenderPipelines {
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler1").build())
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler2").build())
-                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build();
         ROUNDED_ALBUM = RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)

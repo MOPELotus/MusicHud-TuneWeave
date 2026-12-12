@@ -22,6 +22,8 @@ public class TextRenderer implements HudRenderer {
     private TextStyle currentTextData;
     private Layout layout;
     private int baseColor;
+    private float fontSize = -1;
+    private boolean marqueeEnabled = true;
     private Position position;
     private int marqueeIntervalMillis = 5000;
     private Easing marqueeStartAndEndUpSpeedEasing = Easing.EASE_IN_OUT_SINE;
@@ -47,6 +49,12 @@ public class TextRenderer implements HudRenderer {
     }
 
     public void configure(Layout layout, int baseColor, Position position) {
+        configure(layout, baseColor, position, -1f, clientConfig.getEnableMarqueeText());
+    }
+
+    public void configure(Layout layout, int baseColor, Position position, float fontSize, boolean marquee) {
+        this.fontSize = fontSize;
+        this.marqueeEnabled = marquee;
         this.layout = layout;
         this.baseColor = baseColor;
         this.position = position;
@@ -122,7 +130,7 @@ public class TextRenderer implements HudRenderer {
         // 更新过渡进度
         updateTransition();
 
-        if (currentTextData == null || layout.getHeight() <= 0 || layout.getWidth() <= 0) {
+        if (layout == null || currentTextData == null || layout.getHeight() <= 0 || layout.getWidth() <= 0) {
             return;
         }
 
@@ -130,22 +138,27 @@ public class TextRenderer implements HudRenderer {
             vanillaLineHeight = Minecraft.getInstance().font.lineHeight;
         }
 
-        float scale = layout.getHeight() / vanillaLineHeight;
+        float scale = (fontSize > 0 ? fontSize : layout.getHeight()) / vanillaLineHeight;
 
         Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
 
-        if (!isTransitioning || nextTextData == null) {
-            renderText(context, currentTextData, absolutePosition, scale, 1.0f);
-        } else {
-            float oldAlpha = 1.0f - transitionProgress;
-            if (oldAlpha > 0) {
-                renderText(context, currentTextData, absolutePosition, scale, oldAlpha);
-            }
+        layout.pushClip(context);
+        try {
+            if (!isTransitioning || nextTextData == null) {
+                renderText(context, currentTextData, absolutePosition, scale, 1.0f);
+            } else {
+                float oldAlpha = 1.0f - transitionProgress;
+                if (oldAlpha > 0) {
+                    renderText(context, currentTextData, absolutePosition, scale, oldAlpha);
+                }
 
-            float newAlpha = transitionProgress;
-            if (newAlpha > 0) {
-                renderText(context, nextTextData, absolutePosition, scale, newAlpha);
+                float newAlpha = transitionProgress;
+                if (newAlpha > 0) {
+                    renderText(context, nextTextData, absolutePosition, scale, newAlpha);
+                }
             }
+        } finally {
+            layout.popClip(context);
         }
     }
 
@@ -155,23 +168,29 @@ public class TextRenderer implements HudRenderer {
         if (text == null || text.isEmpty()) return;
 
         // 计算带透明度的颜色
-        int color = getColorWithAlpha(textData.baseColor, alpha * layout.getEffectiveAlpha());
+        int color = getColorWithAlpha(baseColor, alpha * layout.getEffectiveAlpha());
 
         // 计算位置
         float measuredWidth = measureWidth(text);
         float textRenderWidth = scale * measuredWidth;
         float layoutWidth = layout.getWidth();
-        float x = position.computeX(absolutePosition.x(), layoutWidth, textRenderWidth);
-        float y = absolutePosition.y();
+        float height = scale * vanillaLineHeight;
+        float y = absolutePosition.y() + Math.max(0, (layout.getHeight() - height) * 0.5f);
         boolean overflow = textRenderWidth > layoutWidth + 0.5f;
+        boolean marquee = overflow && marqueeEnabled;
+        if (overflow && !marquee) {
+            text = trimToWidth(text, layoutWidth / scale);
+            if (text.isEmpty()) return;
+            measuredWidth = measureWidth(text);
+            textRenderWidth = scale * measuredWidth;
+        }
         float fadeWidth = 0;
         float leftStrength = 0;
-
-        float x1 = x;
+        float x1 = marquee ? absolutePosition.x()
+                : position.computeX(absolutePosition.x(), layoutWidth, textRenderWidth);
         float marqueeWidth = 0;
         float marqueeOffset = 0;
-        boolean enableMarqueeText = clientConfig.getEnableMarqueeText();
-        if (enableMarqueeText && position == Position.LEFT) {
+        if (marquee) {
             marqueeWidth = textRenderWidth + layoutWidth * marqueeSpaceWeight;
             long elapsedTime = System.currentTimeMillis() - lastUpdateTime;
             long cycle = (long) (marqueeDuration + marqueeIntervalMillis);
@@ -179,21 +198,15 @@ public class TextRenderer implements HudRenderer {
             float marqueeElapsedTime = Math.max(0, phase - marqueeIntervalMillis);
             float marqueeProgress = marqueeDuration > 0
                     ? marqueeStartAndEndUpSpeedEasing.getInterpolation(marqueeElapsedTime / marqueeDuration) : 0;
-            marqueeOffset = overflow ? marqueeProgress * marqueeWidth : 0;
+            marqueeOffset = marqueeProgress * marqueeWidth;
             x1 -= marqueeOffset;
-            if (overflow) {
-                fadeWidth = Math.min(layout.getHeight() * 0.9f, layoutWidth * 0.4f);
-                if (marqueeOffset <= textRenderWidth + 0.5f) {
-                    float start = Math.max(0f, marqueeIntervalMillis - MARQUEE_FADE_IN_MS);
-                    leftStrength = TextEdgeFade.smoothstep((phase - start) / MARQUEE_FADE_IN_MS);
-                }
+            fadeWidth = Math.min(height * 0.9f, layoutWidth * 0.4f);
+            if (marqueeOffset <= textRenderWidth + 0.5f) {
+                float start = Math.max(0f, marqueeIntervalMillis - MARQUEE_FADE_IN_MS);
+                leftStrength = TextEdgeFade.smoothstep((phase - start) / MARQUEE_FADE_IN_MS);
             }
-        } else if (overflow && position != Position.RIGHT) {
-            float maxWidth = layout.getWidth() / scale;
-            text = trimToWidth(text, maxWidth);
-            if (text.isEmpty()) return;
         }
-        context.pushScissor((int) absolutePosition.x(), (int) y, (int) Math.ceil(absolutePosition.x() + layoutWidth), (int) (y + layout.getHeight() + 1));
+        context.pushScissor((int) absolutePosition.x(), (int) absolutePosition.y(), (int) Math.ceil(absolutePosition.x() + layoutWidth), (int) Math.ceil(absolutePosition.y() + layout.getHeight()));
         try {
             HudRenderContext.Transforming transform = context.transform();
             try {
@@ -206,7 +219,7 @@ public class TextRenderer implements HudRenderer {
                         leftStrength, rightStrength, x1, scale);
                 transform.translate(x1, y);
                 drawRun(context, transform, scale, text, colorSpec.withEdgeFade(fade, measuredWidth));
-                if (overflow && enableMarqueeText && position == Position.LEFT
+                if (marquee
                         && marqueeWidth - marqueeOffset < layoutWidth) {
                     TextEdgeFade wrapFade = TextEdgeFade.between(left, right, fadeWidth, rightWidth,
                             leftStrength, rightStrength, x1 + marqueeWidth, scale);
@@ -253,7 +266,7 @@ public class TextRenderer implements HudRenderer {
         return measuredDisplayWidth;
     }
 
-    private ModernStringSplitter tryGetSplitter() {
+    private static ModernStringSplitter tryGetSplitter() {
         try {
             return TextLayoutEngine.getInstance().getStringSplitter();
         } catch (Throwable t) {
@@ -305,7 +318,14 @@ public class TextRenderer implements HudRenderer {
         return base.substring(0, cut) + "...";
     }
 
-    private float measureWidth(String text) {
+    public static float measureTextWidth(String text, float fontSizePx) {
+        if (text == null || text.isEmpty() || fontSizePx <= 0) return 0;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.font == null || minecraft.font.lineHeight <= 0) return 0;
+        return measureWidth(text) * fontSizePx / minecraft.font.lineHeight;
+    }
+
+    private static float measureWidth(String text) {
         ModernStringSplitter splitter = tryGetSplitter();
         if (splitter != null) {
             return splitter.measureText(text);

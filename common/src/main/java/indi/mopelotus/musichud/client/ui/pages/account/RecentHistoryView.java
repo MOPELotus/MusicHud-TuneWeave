@@ -6,6 +6,7 @@ import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
+import indi.mopelotus.musichud.client.utils.ui.StaggeredRevealQueue;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicCollection;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
@@ -151,6 +152,7 @@ public class RecentHistoryView extends FrameLayout {
         private final TuneWeavePlatform platform;
         private final TuneWeaveRecentHistory.Kind kind;
         private final LinearLayout content;
+        private final StaggeredRevealQueue reveals = new StaggeredRevealQueue(this);
         private final ProgressBar progressBar;
         private final LinearLayout message;
         private final TextView status;
@@ -208,6 +210,7 @@ public class RecentHistoryView extends FrameLayout {
 
         void reload() {
             if (!tasks.isCurrent()) return;
+            reveals.clear();
             content.removeAllViews();
             cached = null;
             message.setVisibility(GONE);
@@ -234,6 +237,7 @@ public class RecentHistoryView extends FrameLayout {
             retry.setVisibility(GONE);
             message.setVisibility(history.entries().isEmpty() ? VISIBLE : GONE);
             status.setText(text(".text.history.empty"));
+            reveals.clear();
             content.removeAllViews();
             var token = tasks.capture();
             WaterfallLayout waterfall = new WaterfallLayout(getContext());
@@ -242,6 +246,7 @@ public class RecentHistoryView extends FrameLayout {
                 content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             }
             // Preserve repeated plays of the same resource as separate history entries.
+            long index = 0;
             for (var entry : history.entries()) {
                 if (entry.resource() instanceof MusicDetail track) {
                     MusicListItem row = MusicListFactory.createItem(this, ignored -> !tasks.isCurrent(token));
@@ -257,6 +262,7 @@ public class RecentHistoryView extends FrameLayout {
                     row.getInfoRow().addView(device);
                     row.setTooltipText(metadata(entry));
                     content.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                    reveals.queue(row, index++);
                 } else if (entry.resource() instanceof MusicCollection collection) {
                     LinearLayout item = new LinearLayout(getContext());
                     item.setOrientation(LinearLayout.VERTICAL);
@@ -268,6 +274,7 @@ public class RecentHistoryView extends FrameLayout {
                     details.setTooltipText(metadata(entry));
                     item.addView(details, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                     waterfall.addView(item);
+                    reveals.queue(item, index++);
                 }
             }
         }
