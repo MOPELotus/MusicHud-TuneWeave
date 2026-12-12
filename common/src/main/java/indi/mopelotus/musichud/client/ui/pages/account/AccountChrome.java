@@ -33,7 +33,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 final class AccountChrome {
     static final String ICONS = "/assets/musichud_tuneweave/textures/gui/icons/";
     private static final int ACCENT = Theme.PRIMARY_COLOR & 0x00FFFFFF;
-    private static final ColorStateList ACCENT_STATES = new ColorStateList(
+    static final ColorStateList ACCENT_STATES = new ColorStateList(
             new int[][]{{-R.attr.state_enabled}, {R.attr.state_pressed}, {R.attr.state_focused},
                     {R.attr.state_hovered}, StateSet.WILD_CARD},
             new int[]{0x10FFFFFF, 0x36000000 | ACCENT, 0x50000000 | ACCENT,
