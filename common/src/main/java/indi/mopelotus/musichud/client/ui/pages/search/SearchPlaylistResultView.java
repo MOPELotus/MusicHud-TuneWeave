@@ -20,7 +20,10 @@ public class SearchPlaylistResultView extends VirtualizedCardGrid<Playlist> {
         results.replace(values); if (instance != null) instance.refresh();
     }
     public void refresh() { setItems(results.snapshot()); }
-    public void append(List<Playlist> page) { results.append(page); refresh(); }
+    public static void append(List<Playlist> page) {
+        results.append(page);
+        if (instance != null) instance.syncItems(results.snapshot());
+    }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); instance = this; refresh(); }
     @Override protected void onDetachedFromWindow() { if (instance == this) instance = null; super.onDetachedFromWindow(); }
 }

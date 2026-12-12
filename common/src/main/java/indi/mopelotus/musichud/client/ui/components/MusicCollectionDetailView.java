@@ -50,6 +50,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     private final UrlImageView imageView;
     private final int imageSize = dp(280);
     private final TextView extraInfo;
+    private final TextView typeText;
     private TextView nameView;
     private TextView playedCountView;
     private TextView musicTrackCountView;
@@ -78,8 +79,6 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
 
         this.musicCollection = musicCollection;
         this.editablePlaylist = editablePlaylist;
-        setOrientation(VERTICAL);
-        String collectionNameI18n = musicCollection.getNameI18nKey();
 
         ImageButton backButton = new ImageButton(context);
         String tooltipText = I18n.get(MusicHud.MOD_ID + ".button.back");
@@ -93,80 +92,37 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             RouterContainer router = RouterContainer.getInstance();
             if (router != null) router.popNavigate();
         });
-        InsetBackgroundFactory drawable = InsetBackgroundFactory.builder()
-                .inset(0)
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(16), 0, dp(16), 0))
-                .build();
-        drawable.applyBackgroundTo(backButton);
+        backButton.setContentDescription(tooltipText);
+        InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
+                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(14)).build();
+        backgroundFactory.applyBackgroundTo(backButton);
         imageView = new UrlImageView(context);
         imageView.loadUrl(musicCollection.getImageThumbnailUrl(imageSize));
         imageView.setCornerRadius(dp(10));
 
-        LinearLayout row1 = new LinearLayout(context);
-        row1.setGravity(Gravity.CENTER_VERTICAL);
-        TextView typeText = new TextView(context);
-        typeText.setTextSize(Theme.TEXT_SIZE_LARGE);
-        typeText.setTextColor(Theme.NORMAL_TEXT_COLOR);
-        typeText.setText(I18n.get(collectionNameI18n));
-        LayoutParams typeParams = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        typeParams.setMargins(0, 0, dp(16), 0);
-        row1.addView(typeText, typeParams);
-
+        LinearLayout actions = new LinearLayout(context);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        typeText = sectionLabel("");
+        actions.addView(typeText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout stats = new LinearLayout(context);
+        stats.setGravity(Gravity.CENTER_VERTICAL);
+        musicTrackCountView = new TextView(context);
+        musicTrackCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        musicTrackCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        LayoutParams countParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        countParams.rightMargin = dp(12);
+        stats.addView(musicTrackCountView, countParams);
         if (musicCollection instanceof Playlist playlist) {
-            {
-                musicTrackCountView = new TextView(context);
-                musicTrackCountView.setTextSize(Theme.TEXT_SIZE_LARGE);
-                updatePlaylistTrackCountView(playlist);
-                LayoutParams params3 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
-                params3.setMargins(0, 0, dp(12), 0);
-                row1.addView(musicTrackCountView, params3);
-            }
-            {
-                playedCountView = new TextView(context);
-                playedCountView.setTextSize(Theme.TEXT_SIZE_LARGE);
-                SpannableString text = new SpannableString("  " + indi.mopelotus.musichud.client.utils.CountFormatter.formatCount(playlist.getDisplayPlayedCount()));
-                Image icon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/audio_lines.png");
-                if (icon != null) {
-                    ImageSpan iconSpan = ImageUtils.getIconSpan(icon);
-                    text.setSpan(iconSpan, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-                playedCountView.setText(text);
-                row1.addView(playedCountView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
-            }
+            updatePlaylistTrackCountView(playlist);
+            playedCountView = new TextView(context);
+            playedCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            playedCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+            stats.addView(playedCountView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         } else if (musicCollection instanceof Album album) {
-            {
-                musicTrackCountView = new TextView(context);
-                musicTrackCountView.setTextSize(Theme.TEXT_SIZE_LARGE);
-                updateAlbumTrackCountView(album);
-                LayoutParams params3 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
-                params3.setMargins(0, 0, dp(12), 0);
-                row1.addView(musicTrackCountView, params3);
-            }
-            String type = album.getType();
-            if (!type.isBlank()) {
-                TextView albumTypeText = new TextView(context);
-                albumTypeText.setTextSize(Theme.TEXT_SIZE_LARGE);
-                SpannableString text = new SpannableString("  " + mappedAlbumType(type));
-                Image icon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/disc_album.png");
-                if (icon != null) {
-                    ImageSpan iconSpan = ImageUtils.getIconSpan(icon);
-                    text.setSpan(iconSpan, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-                albumTypeText.setText(text);
-                row1.addView(albumTypeText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
-            }
+            updateAlbumTrackCountView(album);
         }
 
-        row1.addView(new View(context), new LayoutParams(dp(16), MATCH_PARENT, 0));
-
-        InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES)
-                .inset(0)
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(2), dp(2), dp(2), dp(2)))
-                .build();
-        int dp28 = dp(28);
+        int actionSize = dp(40);
         {
             ImageButton refreshButton = new ImageButton(context);
             backgroundFactory.applyBackgroundTo(refreshButton);
@@ -174,16 +130,16 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             refreshButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             var resources = getContext().getResources();
             Image image1 = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
-            refreshButton.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(resources, image1, dp(12), dp(16)), dp(3)));
+            if (image1 != null) refreshButton.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(resources, image1, dp(12), dp(16)), dp(3)));
             refreshButton.setOnClickListener((v) -> {
                 refreshData(!loadFailed);
             });
-            row1.addView(refreshButton, new LayoutParams(dp28, dp28));
+            actions.addView(refreshButton, new LayoutParams(actionSize, actionSize));
         }
         {
             ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
             backgroundFactory.applyBackgroundTo(toggleSubscribeButton);
-            row1.addView(toggleSubscribeButton, new LayoutParams(dp28, dp28, 0));
+            actions.addView(toggleSubscribeButton, new LayoutParams(actionSize, actionSize, 0));
             if (musicCollection instanceof Playlist playlist) {
                 Profile current = Profile.getCurrent();
                 if (current == null || current.equals(Profile.ANONYMOUS) || playlist.getCreator().getUserId() == current.getUserId()) {
@@ -197,8 +153,8 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                 toggleSubscribeButton.bindState(subscribeState);
             }
         }
-        row1.addView(new IdlePlaySourceWidget(context, musicCollection, dp28),
-                new LayoutParams(WRAP_CONTENT, dp28));
+        actions.addView(new IdlePlaySourceWidget(context, musicCollection, actionSize),
+                new LayoutParams(WRAP_CONTENT, actionSize));
 
         if (musicCollection instanceof Playlist playlist
                 && TuneWeaveClientService.getInstance().supportsFavoriteIntelligence(playlist)) {
@@ -206,7 +162,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                     new ToggleFavoriteIntelligenceButton(context);
             backgroundFactory.applyBackgroundTo(intelligenceButton);
             intelligenceButton.bindPlaylist(playlist);
-            row1.addView(intelligenceButton, new LayoutParams(dp28, dp28, 0));
+            actions.addView(intelligenceButton, new LayoutParams(actionSize, actionSize, 0));
         }
 
         nameView = new TextView(context);
@@ -220,7 +176,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         scrollView = new ClampingScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setFillViewport(true);
-        assemble(backButton, row1, imageView, nameView, extraInfo, scrollView, progressBar);
+        assemble(backButton, actions, imageView, nameView, stats, extraInfo, scrollView, progressBar);
 
         tracksListView = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
             public long idOf(MusicDetail track) { return track.getId(); }
@@ -321,6 +277,9 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void updateHeader(MusicCollection collection) {
+        String type = I18n.get(collection.getNameI18nKey());
+        String albumType = collection instanceof Album album ? mappedAlbumType(album.getType()) : "";
+        typeText.setText(albumType.isBlank() || albumType.equals(type) ? type : type + " - " + albumType);
         nameView.setText(collection.getName());
         setArtwork(collection.getImageThumbnailUrl(1024));
         if (collection instanceof Playlist playlist) {
@@ -488,7 +447,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void updateTrackWindow() {
-        tracksListView.updateWindow(scrollView.getScrollY(), scrollView.getHeight());
+        tracksListView.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), scrollView.getHeight());
     }
 
     private void syncTracksList(ObservableSequencedSet<MusicDetail> tracks) {
@@ -500,7 +459,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         var musicLayout = new MusicListItem(context);
         musicLayout.setShowPusherInfo(false);
         InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                .cornerRadius(dp(6))
+                .cornerRadius(dp(12))
                 .inset(dp(1))
                 .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4))).build();
         background.applyBackgroundTo(musicLayout);

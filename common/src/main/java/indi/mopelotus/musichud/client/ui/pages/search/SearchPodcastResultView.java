@@ -31,8 +31,9 @@ public final class SearchPodcastResultView extends indi.mopelotus.musichud.clien
         setItems(results.snapshot());
     }
 
-    public void append(List<TuneWeavePodcast> page) {
-        results.append(page); refresh();
+    public static void append(List<TuneWeavePodcast> page) {
+        results.append(page);
+        if (instance != null) instance.syncItems(results.snapshot());
     }
 
     private static PodcastProgramCard createCard(Context context, TuneWeavePodcast podcast) {

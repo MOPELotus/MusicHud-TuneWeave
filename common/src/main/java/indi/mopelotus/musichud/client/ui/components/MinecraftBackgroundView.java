@@ -1,10 +1,12 @@
 package indi.mopelotus.musichud.client.ui.components;
 
-import icyllis.arc3d.core.Rect2f;
 import icyllis.arc3d.core.RefCnt;
 import icyllis.arc3d.core.SamplingOptions;
 import icyllis.arc3d.sketch.Image;
 import icyllis.arc3d.sketch.Paint;
+import icyllis.arc3d.sketch.Vertices;
+import icyllis.arc3d.sketch.shaders.ImageShader;
+import icyllis.arc3d.sketch.shaders.Shader;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Canvas;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
@@ -12,8 +14,8 @@ import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.View;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
+import indi.mopelotus.musichud.client.audio.StreamAudioPlayer;
 import indi.mopelotus.musichud.client.ui.ImagePublication;
-import indi.mopelotus.musichud.client.ui.render.AudioReactiveScale;
 import indi.mopelotus.musichud.client.ui.render.FluidBackgroundSettings;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
 import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
@@ -37,6 +39,7 @@ public final class MinecraftBackgroundView extends View {
     private final ImagePublication<ImageTextureData> publication =
             new ImagePublication<>(MuiModApi::postToUiThread, ImageTextureData::close);
     private final Paint paint = new Paint();
+    private final CoverWarp warp = new CoverWarp();
     private Unregister subscription;
     private String requested;
     private Cover current;
@@ -49,14 +52,20 @@ public final class MinecraftBackgroundView extends View {
         setWillNotDraw(false);
     }
 
-    /** Detail pages are stacked. A late detach may remove its own entry only. */
+    /** A fully transparent background stops scheduling frames until the slider changes. */
+    public static void refreshOpacity() {
+        if (active != null) active.invalidate();
+    }
+
+    /** Register on attach, even with a null URL, so async updates preserve the route order. */
     public static void setArtworkOverride(Object owner, String url) {
         var target = active;
         if (target != null && target.overrides.set(owner, url)) target.refresh();
     }
 
     public static void clearArtworkOverride(Object owner) {
-        setArtworkOverride(owner, null);
+        var target = active;
+        if (target != null && target.overrides.remove(owner)) target.refresh();
     }
 
     @Override
@@ -134,7 +143,9 @@ public final class MinecraftBackgroundView extends View {
         float opacity = Math.clamp((float) config.getGuiBackgroundFluidOpacity(), 0f, 1f);
         if (opacity <= 0) return;
         int radius = config.getGuiBackgroundBlurRadius();
-        float extent = (float) Math.hypot(getWidth(), getHeight()) * AudioReactiveScale.current();
+        var player = StreamAudioPlayer.getInstance();
+        float extent = (float) Math.hypot(getWidth(), getHeight())
+                * CoverWarp.zoom(player.reactiveBass(), player.reactiveMid());
         if (previous != null) {
             // Source-over weights sum to opacity, including when the world is partially visible.
             float oldAlpha = current == null ? opacity * (1 - t)
@@ -157,7 +168,12 @@ public final class MinecraftBackgroundView extends View {
         if (image == null || opacity <= 0) return;
         float phase = seconds * FluidBackgroundSettings.COVER_DRIFT_SPEED;
         float angle = seconds * FluidBackgroundSettings.COVER_ROTATION_SPEED_DEGREES_PER_SECOND;
+        var mesh = warp.mesh(seconds, image.getWidth(), image.getHeight());
+        Shader shader = ImageShader.make(RefCnt.create(image), Shader.TILE_MODE_CLAMP,
+                Shader.TILE_MODE_CLAMP, SamplingOptions.LINEAR, null);
+        if (shader == null) return;
         var canvas = arc.getCanvas();
+        paint.setShader(shader);
         canvas.save();
         try {
             canvas.clipRect(0, 0, getWidth(), getHeight());
@@ -166,15 +182,16 @@ public final class MinecraftBackgroundView extends View {
             float driftY = (float) Math.cos(phase) * FluidBackgroundSettings.COVER_DRIFT_Y;
             // Compose two independently moving samples with the same combined opacity.
             float top = opacity * 0.38f;
-            drawLayer(canvas, image, angle, side, driftX, driftY, (opacity - top) / (1 - top));
-            drawLayer(canvas, image, -angle * 0.7f + 115f, side, -driftY, driftX, top);
+            drawLayer(canvas, mesh, angle, side, driftX, driftY, (opacity - top) / (1 - top));
+            drawLayer(canvas, mesh, -angle * 0.7f + 115f, side, -driftY, driftX, top);
             canvas.drawColor(0f, 0f, 0f, opacity * (1f - FluidBackgroundSettings.BACKGROUND_OVERALL_BRIGHTNESS));
         } finally {
+            paint.setShader(null);
             canvas.restore();
         }
     }
 
-    private void drawLayer(icyllis.arc3d.sketch.Canvas canvas, Image image, float angle, float side,
+    private void drawLayer(icyllis.arc3d.sketch.Canvas canvas, Vertices mesh, float angle, float side,
                            float dx, float dy, float opacity) {
         canvas.save();
         try {
@@ -182,7 +199,8 @@ public final class MinecraftBackgroundView extends View {
             canvas.translate(side * dx, side * dy);
             paint.setAlpha(opacity);
             float half = side * 1.05f;
-            canvas.drawImageRect(image, new Rect2f(-half, -half, half, half), SamplingOptions.LINEAR, paint);
+            canvas.scale(half, half);
+            canvas.drawVertices(mesh, null, paint);
         } finally {
             canvas.restore();
         }

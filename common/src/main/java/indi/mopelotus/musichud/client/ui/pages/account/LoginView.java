@@ -1,6 +1,9 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
+import icyllis.modernui.animation.MotionEasingUtils;
+import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.core.Context;
+import icyllis.modernui.view.OneShotPreDrawListener;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
@@ -29,6 +32,7 @@ public class LoginView extends LinearLayout implements ILoginView {
     private final TextView platformName;
     private final HorizontalScrollView tabRail;
     private SegmentedBar tabs;
+    private ObjectAnimator entry;
     private final TextView status;
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final CallbackGeneration callbacks = new CallbackGeneration();
@@ -49,14 +53,7 @@ public class LoginView extends LinearLayout implements ILoginView {
         platformName.setGravity(Gravity.CENTER);
         addView(platformName, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (showPlatforms) {
-            PlatformSelector selector = new PlatformSelector(context, TuneWeavePlatform.values());
-            selector.setSelectedPlatform(platform);
-            selector.setOnPlatformSelectedListener(value -> {
-                platform = value; tuneWeave.setDefaultPlatform(value); loadMethods();
-            });
-            HorizontalScrollView platforms = new HorizontalScrollView(context);
-            platforms.setHorizontalScrollBarEnabled(false);
-            platforms.addView(selector, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            var platforms = AccountChrome.platformRail(platformSelector());
             var platformParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             platformParams.setMargins(0, dp(10), 0, 0);
             addView(platforms, platformParams);
@@ -77,6 +74,7 @@ public class LoginView extends LinearLayout implements ILoginView {
         addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         tabRail = new HorizontalScrollView(context);
         tabRail.setHorizontalScrollBarEnabled(false);
+        AccountChrome.panel(tabRail, 2);
         addView(tabRail, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         // The selected form determines the height. Large secondary challenges can still scroll.
@@ -107,7 +105,7 @@ public class LoginView extends LinearLayout implements ILoginView {
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { instance = LoginView.this; loadMethods(); }
             @Override public void onViewDetachedFromWindow(View v) {
-                callbacks.next(); pager.setAdapter(null);
+                callbacks.next(); cancelEntry(); pager.setAdapter(null);
                 if (instance == LoginView.this) instance = null;
             }
         });
@@ -118,7 +116,27 @@ public class LoginView extends LinearLayout implements ILoginView {
         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
     }
 
+    PlatformSelector platformSelector() {
+        PlatformSelector selector = new PlatformSelector(getContext(), TuneWeavePlatform.values());
+        selector.setSelectedPlatform(platform);
+        selector.setOnPlatformSelectedListener(value -> {
+            platform = value;
+            tuneWeave.setDefaultPlatform(value);
+            loadMethods();
+        });
+        return selector;
+    }
+
+    private void cancelEntry() {
+        if (entry != null) {
+            entry.cancel();
+            entry = null;
+            pager.setRotationY(0);
+        }
+    }
+
     private void loadMethods() {
+        cancelEntry();
         long ticket = callbacks.next(); TuneWeavePlatform selected = platform;
         platformName.setText(I18n.get(MusicHud.MOD_ID + ".platform." + selected.apiName()));
         pager.setAdapter(null);
@@ -141,7 +159,14 @@ public class LoginView extends LinearLayout implements ILoginView {
                 Adapter adapter = new Adapter();
                 tabs = new SegmentedBar(getContext());
                 for (int i = 0; i < methods.size(); i++) {
-                    tabs.addItem(new SegmentedBar.Item(methods.get(i).name(), adapter.getPageTitle(i), null, null));
+                    String icon = switch (methods.get(i)) {
+                        case QR_CODE -> "qr_code.png";
+                        case DEVICE_CODE -> "smartphone.png";
+                        case PASSWORD -> "lock.png";
+                        case CREDENTIAL_IMPORT -> throw new IllegalStateException("Credential import has no login tab");
+                    };
+                    tabs.addItem(new SegmentedBar.Item(methods.get(i).name(), null,
+                            AccountChrome.ICONS + icon, adapter.getPageTitle(i)));
                 }
                 tabs.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
                 tabRail.addView(tabs, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
@@ -149,6 +174,12 @@ public class LoginView extends LinearLayout implements ILoginView {
                 pager.setAdapter(adapter);
                 pager.setCurrentItem(0, false);
                 pager.setVisibility(VISIBLE);
+                OneShotPreDrawListener.add(pager, () -> {
+                    if (!callbacks.isCurrent(ticket) || !isAttachedToWindow()) return;
+                    entry = ObjectAnimator.ofFloat(pager, View.ROTATION_Y, pager.isLayoutRtl() ? -45 : 45, 0);
+                    entry.setInterpolator(MotionEasingUtils.MOTION_EASING_EMPHASIZED);
+                    entry.start();
+                });
             }));
     }
     @Override public void reset() {

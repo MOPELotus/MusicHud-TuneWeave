@@ -7,6 +7,7 @@ import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.*;
+import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 
@@ -14,20 +15,21 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Keeps the same artwork, scroll position and actions when a detail page changes width. */
-abstract class LibraryDetailPane extends LinearLayout implements RouterContainer.RouteAware {
+public abstract class LibraryDetailPane extends LinearLayout implements RouterContainer.RouteAware {
     private final FrameLayout body;
     private String artwork;
     private boolean routeActive;
     private final LinearLayout info;
-    private final LinearLayout details;
+    private final ScrollView details;
+    private ScrollView trackScroll;
     private final FrameLayout tracks;
-    private final HorizontalScrollView tools;
+    private ProgressBar progress;
     private UrlImageView cover;
     private int lastCoverSize;
     private boolean wide;
     private boolean initialized;
 
-    LibraryDetailPane(Context context) {
+    protected LibraryDetailPane(Context context) {
         super(context);
         setOrientation(VERTICAL);
         setPadding(dp(8), dp(12), dp(12), dp(8));
@@ -35,45 +37,67 @@ abstract class LibraryDetailPane extends LinearLayout implements RouterContainer
         tracks = new FrameLayout(context);
         info = new LinearLayout(context);
         info.setGravity(Gravity.CENTER_HORIZONTAL);
-        details = new LinearLayout(context);
-        details.setOrientation(VERTICAL);
-        tools = new HorizontalScrollView(context);
-        tools.setHorizontalScrollBarEnabled(false);
-        tools.setFillViewport(true);
+        info.setClickable(true);
+        details = new ScrollView(context);
+        details.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
     }
 
-    protected void assemble(View back, View actions, UrlImageView image, TextView title, TextView description,
-                            ScrollView scroll, ProgressBar progress) {
+    protected void assemble(View back, View actions, UrlImageView image, TextView title, View stats,
+                            TextView description, ScrollView scroll, ProgressBar loading) {
         Context context = getContext();
-        LinearLayout bar = new LinearLayout(context);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(back, new LayoutParams(dp(40), dp(36)));
-        tools.addView(actions, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        bar.addView(tools, new LayoutParams(0, WRAP_CONTENT, 1));
-        style(bar, 4);
-        addView(bar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        var bodyParams = new LayoutParams(MATCH_PARENT, 0, 1);
-        bodyParams.topMargin = dp(10);
-        addView(body, bodyParams);
+        addView(body, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        trackScroll = scroll;
+        progress = loading;
+        scroll.setClipToPadding(false);
+        tracks.addView(scroll, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        if (loading != null) {
+            tracks.addView(loading, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        }
+        body.addView(tracks, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         cover = image;
         info.addView(cover);
         title.setTextStyle(TextPaint.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        details.addView(title, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        ScrollView summary = new ScrollView(context);
-        summary.setVerticalScrollBarEnabled(false);
-        summary.addView(description, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        var summaryParams = new LayoutParams(MATCH_PARENT, 0, 1);
-        summaryParams.topMargin = dp(6);
-        details.addView(summary, summaryParams);
+        LinearLayout summary = new LinearLayout(context);
+        summary.setOrientation(VERTICAL);
+        summary.addView(title, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        var statsParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        statsParams.topMargin = dp(6);
+        summary.addView(stats, statsParams);
+        var descriptionParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        descriptionParams.topMargin = dp(10);
+        summary.addView(description, descriptionParams);
+        details.addView(summary, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(details);
         style(info, 12);
-        tracks.addView(scroll, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        tracks.addView(progress, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         body.addView(info);
-        body.addView(tracks);
+
+        // Add the glass last so its backdrop samples the rows underneath. Only the
+        // actions scroll on very narrow screens, leaving the back button reachable.
+        LinearLayout bar = new LinearLayout(context);
+        bar.setClickable(true);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(back, new LayoutParams(dp(40), dp(40)));
+        HorizontalScrollView tools = new HorizontalScrollView(context);
+        tools.setHorizontalScrollBarEnabled(false);
+        tools.addView(actions, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        bar.addView(tools, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        style(bar, 2);
+        body.addView(bar, new FrameLayout.LayoutParams(WRAP_CONTENT, dp(44), Gravity.TOP | Gravity.START));
+    }
+
+    protected TextView sectionLabel(String text) {
+        TextView label = new TextView(getContext());
+        label.setText(text);
+        label.setTextSize(Theme.TEXT_SIZE_LARGE);
+        label.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setMaxWidth(dp(320));
+        label.setPadding(dp(4), 0, dp(4), 0);
+        return label;
     }
 
     protected void setArtwork(String url) {
@@ -96,8 +120,7 @@ abstract class LibraryDetailPane extends LinearLayout implements RouterContainer
 
     private void syncArtwork() {
         if (!routeActive) return;
-        if (artwork == null || artwork.isBlank()) MinecraftBackgroundView.clearArtworkOverride(this);
-        else MinecraftBackgroundView.setArtworkOverride(this, artwork);
+        MinecraftBackgroundView.setArtworkOverride(this, artwork);
     }
 
     @Override
@@ -130,15 +153,25 @@ abstract class LibraryDetailPane extends LinearLayout implements RouterContainer
             wide = side;
             lastCoverSize = size;
             info.setOrientation(side ? VERTICAL : HORIZONTAL);
-            info.setLayoutParams(side ? new FrameLayout.LayoutParams(size + dp(24), MATCH_PARENT, Gravity.RIGHT)
-                    : new FrameLayout.LayoutParams(MATCH_PARENT, size + dp(24)));
+            int toolbarInset = dp(44) + dp(12);
+            var panel = side ? new FrameLayout.LayoutParams(size + dp(24), MATCH_PARENT, Gravity.RIGHT)
+                    : new FrameLayout.LayoutParams(MATCH_PARENT, size + dp(24));
+            panel.topMargin = toolbarInset;
+            info.setLayoutParams(panel);
             cover.setLayoutParams(new LayoutParams(size, size));
             var textParams = side ? new LayoutParams(MATCH_PARENT, 0, 1) : new LayoutParams(0, MATCH_PARENT, 1);
             textParams.setMargins(side ? 0 : dp(12), side ? dp(12) : 0, 0, 0);
             details.setLayoutParams(textParams);
             var listParams = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
-            listParams.setMargins(0, side ? 0 : size + dp(34), side ? size + dp(36) : 0, 0);
+            listParams.rightMargin = side ? size + dp(36) : 0;
             tracks.setLayoutParams(listParams);
+            int top = toolbarInset + (side ? 0 : size + dp(36));
+            trackScroll.setPadding(0, top, 0, 0);
+            if (progress != null) {
+                var progressParams = (FrameLayout.LayoutParams) progress.getLayoutParams();
+                progressParams.topMargin = top / 2;
+                progress.setLayoutParams(progressParams);
+            }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }

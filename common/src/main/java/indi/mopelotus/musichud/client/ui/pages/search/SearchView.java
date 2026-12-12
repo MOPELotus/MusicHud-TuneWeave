@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.ui.pages.search;
 
 import icyllis.modernui.R;
+import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.SpannableString;
@@ -123,6 +124,9 @@ public class SearchView extends FrameLayout {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
             }
         };
+        LayoutTransition transition = new LayoutTransition();
+        transition.enableTransitionType(LayoutTransition.CHANGING);
+        topBar.setLayoutTransition(transition);
         topBar.setGravity(Gravity.CENTER);
         topBar.addView(tabSlot, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         topBar.addView(searchBar, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
@@ -365,61 +369,28 @@ public class SearchView extends FrameLayout {
     }
 
     public void setSearchMusicResult(int offset, List<MusicDetail> result) {
-        SearchType searchType = SearchType.MUSIC;
-        if (offset == 0) {
-            SearchMusicResultView.setResult(result);
-        } else {
-            SearchMusicResultView instance = SearchMusicResultView.getInstance();
-            if (instance != null) {
-                instance.append(result);
-            }
-        }
+        if (offset == 0) SearchMusicResultView.setResult(result);
+        else SearchMusicResultView.append(result);
     }
 
     public void setSearchPlaylistResult(int offset, List<Playlist> result) {
-        SearchType searchType = SearchType.PLAYLIST;
-        if (offset == 0) {
-            SearchPlaylistResultView.setResult(result);
-        } else {
-            SearchPlaylistResultView instance = SearchPlaylistResultView.getInstance();
-            if (instance != null) {
-                instance.append(result);
-            }
-        }
+        if (offset == 0) SearchPlaylistResultView.setResult(result);
+        else SearchPlaylistResultView.append(result);
     }
 
     public void setSearchAlbumResult(int offset, List<?> result) {
-        SearchType searchType = SearchType.ALBUM;
-        if (offset == 0) {
-            SearchAlbumResultView.setResult(result);
-        } else {
-            SearchAlbumResultView instance = SearchAlbumResultView.getInstance();
-            if (instance != null) {
-                instance.append(result);
-            }
-        }
+        if (offset == 0) SearchAlbumResultView.setResult(result);
+        else SearchAlbumResultView.append(result);
     }
 
     public void setSearchArtistResult(int offset, List<Artist> result) {
-        SearchType searchType = SearchType.ARTIST;
-        if (offset == 0) {
-            SearchArtistResultView.setResult(result);
-        } else {
-            SearchArtistResultView instance = SearchArtistResultView.getInstance();
-            if (instance != null) {
-                instance.append(result);
-            }
-        }
+        if (offset == 0) SearchArtistResultView.setResult(result);
+        else SearchArtistResultView.append(result);
     }
 
     public void setSearchRadioResult(int offset, List<TuneWeavePodcast> result) {
-        SearchType searchType = SearchType.RADIO;
-        if (offset == 0) {
-            SearchPodcastResultView.setResult(result);
-        } else {
-            SearchPodcastResultView instance = SearchPodcastResultView.getInstance();
-            if (instance != null) instance.append(result);
-        }
+        if (offset == 0) SearchPodcastResultView.setResult(result);
+        else SearchPodcastResultView.append(result);
     }
 
     public enum CompletingType {

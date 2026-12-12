@@ -55,13 +55,16 @@ public class ArtistDetailView extends LibraryDetailPane {
 
         LinearLayout actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        albums = stat(actions);
-        songs = stat(actions);
+        actions.addView(sectionLabel(I18n.get(MusicHud.MOD_ID + ".text.artist")), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        actions.addView(button("rotate_cw", ".button.refresh", view -> refresh(true)), new LayoutParams(dp(40), dp(40)));
+        LinearLayout stats = new LinearLayout(context);
+        stats.setGravity(Gravity.CENTER_VERTICAL);
+        albums = stat(stats);
+        songs = stat(stats);
         ToggleSubscribeButton subscribe = new ToggleSubscribeButton(context);
         subscribe.bindState(music.getArtistSubscribedState(artist));
         styleButton(subscribe);
-        actions.addView(subscribe, new LayoutParams(dp(32), dp(32)));
-        actions.addView(button("rotate_cw", ".button.refresh", view -> refresh(true)), new LayoutParams(dp(32), dp(32)));
+        actions.addView(subscribe, new LayoutParams(dp(40), dp(40)));
         var back = button("arrow_left", ".button.back", view -> {
             var router = RouterContainer.getInstance();
             if (router != null) router.popNavigate();
@@ -92,7 +95,7 @@ public class ArtistDetailView extends LibraryDetailPane {
         scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> updateWindow());
         rows.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> scroll.post(this::updateWindow));
         scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateWindow());
-        assemble(back, actions, avatar, name, description, scroll, progress);
+        assemble(back, actions, avatar, name, stats, description, scroll, progress);
         bindHeader(artist);
     }
 
@@ -100,13 +103,13 @@ public class ArtistDetailView extends LibraryDetailPane {
         TextView label = new TextView(getContext());
         label.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         label.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        label.setPadding(dp(8), 0, dp(8), 0);
+        label.setPadding(0, 0, dp(12), 0);
         parent.addView(label, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         return label;
     }
 
     private void styleButton(icyllis.modernui.view.View button) {
-        InsetBackgroundFactory.builder().inset(dp(1)).cornerRadius(dp(8))
+        InsetBackgroundFactory.builder().inset(dp(1)).cornerRadius(dp(14))
                 .backgroundColor(Theme.GHOST_BUTTON_STATES).build().applyBackgroundTo(button);
     }
 
@@ -192,8 +195,9 @@ public class ArtistDetailView extends LibraryDetailPane {
 
     private void updateWindow() {
         if (!tasks.isCurrent() || scroll.getHeight() <= 0) return;
-        rows.updateWindow(scroll.getScrollY(), scroll.getHeight());
-        if (!loading && !finished && rows.getHeight() - scroll.getScrollY() <= scroll.getHeight() + dp(100)) loadMore();
+        int visibleTop = scroll.getScrollY() - scroll.getPaddingTop();
+        rows.updateWindow(visibleTop, scroll.getHeight());
+        if (!loading && !finished && rows.getHeight() - visibleTop <= scroll.getHeight() + dp(100)) loadMore();
     }
 
     private void loadMore() {
