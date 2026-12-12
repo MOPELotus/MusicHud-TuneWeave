@@ -3,9 +3,6 @@ package indi.mopelotus.musichud.client.ui.components;
 import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.annotation.Nullable;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.text.SpannableString;
-import icyllis.modernui.text.Spanned;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.widget.LinearLayout;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
@@ -17,7 +14,6 @@ import indi.mopelotus.musichud.client.ui.components.ToggleTrackLikeStateButton;
 import indi.mopelotus.musichud.client.ui.components.VoteSkipButton;
 import indi.mopelotus.musichud.client.ui.components.volume.VolumeIconButton;
 import indi.mopelotus.musichud.client.ui.components.volume.VolumeUiController;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 
@@ -26,7 +22,6 @@ import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
  * Track binding is all-or-nothing, so the row never shows actions for another track.
  */
 public class MediaControlBar extends LinearLayout {
-    private static final String ICON_SOURCE = "/assets/musichud_tuneweave/textures/gui/icons/square_arrow_out_up_right.png";
     private static final int DEFAULT_BUTTON_SIZE_DP = 36;
     private static final int PUSHER_PADDING_DP = 8;
 
@@ -60,7 +55,7 @@ public class MediaControlBar extends LinearLayout {
         int buttonSize = dp(buttonSizeDp);
 
         pusherWidget = new PusherWidget(context);
-        pusherWidget.setVisibility(GONE);
+        pusherWidget.setIconOnly(true);
         buttonBackground.applyBackgroundTo(pusherWidget);
         int pusherPadding = dp(PUSHER_PADDING_DP);
         pusherWidget.setPadding(pusherPadding, pusherPadding, pusherPadding, pusherPadding);
@@ -71,7 +66,7 @@ public class MediaControlBar extends LinearLayout {
         addView(volumeButton, new LinearLayout.LayoutParams(buttonSize, buttonSize));
 
         sourceButton = new PlaybackSourceLink(context);
-        sourceButton.setGravity(Gravity.CENTER);
+        sourceButton.setIconOnly(true);
         buttonBackground.applyBackgroundTo(sourceButton);
         addView(sourceButton, new LinearLayout.LayoutParams(buttonSize, buttonSize));
 
@@ -110,12 +105,6 @@ public class MediaControlBar extends LinearLayout {
         addToPlaylistButton.bindMusicDetail(program ? null : detail);
         bindPusher(detail);
         sourceButton.bind(detail.getPlaybackSource());
-        Image icon = ImageUtils.getImageFromResource(ICON_SOURCE);
-        if (icon != null && sourceButton.getVisibility() == VISIBLE) {
-            SpannableString label = new SpannableString(" ");
-            label.setSpan(ImageUtils.getIconSpan(icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sourceButton.setText(label);
-        }
         setVisibility(VISIBLE);
     }
 
@@ -138,8 +127,6 @@ public class MediaControlBar extends LinearLayout {
             pusherWidget.setVisibility(GONE);
         } else {
             pusherWidget.bind(pusherInfo);
-            pusherWidget.getPusherText().setVisibility(GONE);
-            Tooltip.attach(pusherWidget, pusherInfo.getPlayerName());
         }
     }
 }

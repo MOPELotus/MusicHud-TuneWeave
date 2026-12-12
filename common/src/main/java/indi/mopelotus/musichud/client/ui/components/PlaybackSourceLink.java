@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 public final class PlaybackSourceLink extends Button {
     private final CallbackGeneration callbacks = new CallbackGeneration();
     private PlaybackSource source = PlaybackSource.NONE;
+    private boolean iconOnly;
 
     public PlaybackSourceLink(Context context) {
         super(context);
@@ -38,14 +39,40 @@ public final class PlaybackSourceLink extends Button {
         setOnClickListener(view -> open());
     }
 
+    public void setIconOnly(boolean iconOnly) {
+        if (this.iconOnly == iconOnly) return;
+        this.iconOnly = iconOnly;
+        setGravity((iconOnly ? Gravity.CENTER : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
+        updateLabel();
+    }
+
     public void bind(PlaybackSource next) {
         if (next == null) next = PlaybackSource.NONE;
         if (source.equals(next)) return;
         callbacks.next();
         source = next;
         setVisibility(source.name().isBlank() ? GONE : VISIBLE);
+        setEnabled(source.navigable());
+        updateLabel();
+    }
+
+    private void updateLabel() {
+        if (source.name().isBlank()) {
+            setText("");
+            setTooltipText(null);
+            setContentDescription(null);
+            return;
+        }
         String name = source.kind().equals("private") ? I18n.get(MusicHud.MOD_ID + ".source.private") : source.name();
         String mode = I18n.get(MusicHud.MOD_ID + ".source.mode." + source.mode());
+        setTooltipText(mode + " · " + name);
+        setContentDescription(mode + " · " + name);
+        if (iconOnly) {
+            SpannableString icon = new SpannableString(" ");
+            addIcon(icon, 0, "square_arrow_out_up_right.png");
+            setText(icon);
+            return;
+        }
         SpannableString label = new SpannableString("    " + name);
         addIcon(label, 0, source.kind().equals("album") ? "disc_album.png" : "list_music.png");
         addIcon(label, 2, switch (source.mode()) {
@@ -55,9 +82,6 @@ public final class PlaybackSourceLink extends Button {
             default -> "audio_lines.png";
         });
         setText(label);
-        setTooltipText(mode + " · " + name);
-        setContentDescription(mode + " · " + name);
-        setEnabled(source.navigable());
     }
 
     private void addIcon(SpannableString label, int offset, String filename) {
