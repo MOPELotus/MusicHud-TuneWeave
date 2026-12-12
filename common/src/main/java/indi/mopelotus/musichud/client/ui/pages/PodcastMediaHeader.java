@@ -17,6 +17,7 @@ import icyllis.modernui.widget.TextView;
 
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
@@ -39,6 +40,7 @@ final class PodcastMediaHeader extends FrameLayout {
     private final TextView description;
     private final ScrollView synopsis;
     private String currentCover;
+    private boolean routeActive;
 
     PodcastMediaHeader(Context context, String section, boolean wide, Button primary, Runnable refresh) {
         super(context);
@@ -56,7 +58,9 @@ final class PodcastMediaHeader extends FrameLayout {
         controlsParams.setMargins(dp(12), dp(12), dp(12), 0);
         TextView sectionName = text(context, Theme.TEXT_SIZE_LARGE, Theme.EMPHASIZE_TEXT_COLOR);
         sectionName.setText(I18n.get(MusicHud.MOD_ID + section));
-        addView(controls(context, sectionName, primary, refresh), controlsParams);
+        LinearLayout toolbar = controls(context, sectionName, primary, refresh);
+        insetUnderToolbar(scroll, toolbar);
+        addView(toolbar, controlsParams);
 
         LinearLayout summary = new LinearLayout(context);
         summary.setGravity(Gravity.CENTER_VERTICAL);
@@ -100,10 +104,43 @@ final class PodcastMediaHeader extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
+    static void insetUnderToolbar(ScrollView scroll, View toolbar) {
+        toolbar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int top = b + v.dp(12);
+            if (scroll.getPaddingTop() != top) {
+                scroll.setPadding(scroll.getPaddingLeft(), top, scroll.getPaddingRight(), scroll.getPaddingBottom());
+            }
+        });
+    }
+
+    void setRouteActive(boolean active) {
+        routeActive = active;
+        if (active) syncArtwork();
+        else MinecraftBackgroundView.clearArtworkOverride(this);
+    }
+
+    private void syncArtwork() {
+        if (routeActive && isAttachedToWindow()) {
+            MinecraftBackgroundView.setArtworkOverride(this,
+                    MusicHud.ICON_BASE64.equals(currentCover) ? null : currentCover);
+        }
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        syncArtwork();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        MinecraftBackgroundView.clearArtworkOverride(this);
+        super.onDetachedFromWindow();
+    }
+
     void bind(String name, String cover, String metadata, String body) {
         if (cover == null || cover.isBlank()) cover = MusicHud.ICON_BASE64;
         if (!cover.equals(currentCover)) {
             currentCover = cover;
+            syncArtwork();
             artwork.loadUrl(cover);
         }
         title.setText(name);

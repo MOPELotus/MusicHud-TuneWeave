@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.client.ui.pages.account;
 
 import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
+import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.*;
@@ -67,15 +68,17 @@ public class AccountBaseView extends LinearLayout {
             status = status1;
             removeAllViews();
 
-            var scrollView = new ScrollView(context);
+            var surface = new FrameLayout(context);
+            addView(surface, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            var scrollView = new ClampingScrollView(context);
             scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
             scrollView.setFillViewport(true);
-            addView(scrollView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            surface.addView(scrollView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
             LinearLayout view = new LinearLayout(context);
             view.setOrientation(LinearLayout.VERTICAL);
             view.setGravity(Gravity.CENTER_HORIZONTAL);
-            scrollView.addView(view, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            scrollView.addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
             if (status == Status.UNAVAILABLE) {
                 view.setGravity(Gravity.CENTER);
@@ -86,11 +89,25 @@ public class AccountBaseView extends LinearLayout {
                 buildLoadingView(view);
             } else {
                 setGravity(Gravity.CENTER_HORIZONTAL);
+                // Keep platform navigation reachable over long libraries and login challenges.
+                // Paint it last, so the glass samples the scrolling content beneath the selector.
+                var header = new FrameLayout(context);
+                var headerParams = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                headerParams.topMargin = dp(12);
+                surface.addView(header, headerParams);
+                scrollView.setClipToPadding(false);
+                scrollView.setPadding(0, dp(68), 0, dp(12));
+                header.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    int inset = b + dp(12);
+                    if (scrollView.getPaddingTop() != inset) scrollView.setPadding(0, inset, 0, dp(12));
+                });
                 if (status == Status.LOGGED) {
-                    AccountView accountView = new AccountView(context);
+                    AccountView accountView = new AccountView(context, header);
                     view.addView(accountView);
                 } else {
-                    LoginView loginView = new LoginView(context);
+                    LoginView loginView = new LoginView(context, false);
+                    header.addView(AccountChrome.platformRail(loginView.platformSelector()));
                     view.setGravity(Gravity.CENTER);
                     LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
                     loginParams.setMargins(0, dp(16), 0, dp(16));

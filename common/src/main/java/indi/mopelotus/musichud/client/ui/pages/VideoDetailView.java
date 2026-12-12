@@ -8,6 +8,7 @@ import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveVideo;
@@ -28,13 +29,17 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** TuneWeave video detail with explicit multi-part audio playback. */
-public final class VideoDetailView extends LinearLayout {
+public final class VideoDetailView extends LinearLayout implements RouterContainer.RouteAware {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final MusicDetail source;
     private final LinearLayout partsLayout;
     private final Button playAllButton;
     private final PodcastMediaHeader header;
+
+    @Override public void onRoutePushed() { header.setRouteActive(true); }
+    @Override public void onRoutePopped() { header.setRouteActive(false); }
+
     private final TextView status;
     private TuneWeaveVideo video;
     private List<TuneWeaveVideoPart> parts = List.of();
