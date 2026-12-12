@@ -113,6 +113,12 @@ public interface ClientConfig {
 
     void setHudHeight(int hudHeight);
 
+    default String getDefaultActiveLayout() { return "default"; }
+    String getActiveLayout();
+    void setActiveLayout(String id);
+    boolean isHudLayoutMigrated();
+    void setHudLayoutMigrated(boolean migrated);
+
     int getHudCornerRadius();
 
     void setHudCornerRadius(int hudCornerRadius);
