@@ -45,6 +45,10 @@ final class TuneWeaveCatalogService {
     private final ResumableOffsetCollection<PageKey, MusicDetail> pages = new ResumableOffsetCollection<>();
 
     private final PagedCollectionLoader videoPages;
+    boolean isFavoritePlaylist(Playlist playlist) {
+        return account.isFavoritePlaylist(playlist);
+    }
+
     void clear() { pages.clear(); videoPages.clear(); }
 
     Album loadKnownAlbumForImport(String reference) {
