@@ -3,8 +3,6 @@ package indi.mopelotus.musichud.client.ui.pages;
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
-import icyllis.modernui.text.SpannableString;
-import icyllis.modernui.text.style.URLSpan;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
@@ -14,6 +12,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.ui.components.Modal;
+import indi.mopelotus.musichud.client.ui.components.SettingsPanel;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.interfaces.ServerConfig;
 import indi.mopelotus.musichud.server.api.*;
@@ -29,7 +28,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.*;
 import static icyllis.modernui.view.View.*;
-import static icyllis.modernui.widget.LinearLayout.HORIZONTAL;
 
 /** Download controls compiled only into the standard distribution. */
 public final class ApiDistributionUi {
@@ -66,7 +64,8 @@ public final class ApiDistributionUi {
         Button downloadApiServerButton = new Button(context);
         downloadApiServerButton.setText(I18n.get(MusicHud.MOD_ID + ".button.downloadApiServer"));
         downloadApiServerButton.setTextColor(Theme.PRIMARY_COLOR);
-        downloadApiServerButton.setTextSize(14);
+        downloadApiServerButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        downloadApiServerButton.setMinimumHeight(downloadApiServerButton.dp(36));
         backgroundFactory.applyBackgroundTo(downloadApiServerButton);
 
         final String downloadingText = I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.downloading");
@@ -88,18 +87,21 @@ public final class ApiDistributionUi {
         description.setText(desc);
         description.setTextSize(Theme.TEXT_SIZE_NORMAL);
 
-        TextView descriptionUrl = new TextView(context);
-        String url = I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.description.url");
-        int indexOfUrl = url.indexOf("{url}");
-        String manifestUrl = ApiServerFetcher.TUNEWEAVE_MANIFEST_URL;
-        String replace = url.replace("{url}", manifestUrl);
-        SpannableString spannableString = new SpannableString(replace);
-        spannableString.setSpan(new URLSpan(manifestUrl), indexOfUrl, indexOfUrl + manifestUrl.length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
-        descriptionUrl.setText(spannableString);
-        descriptionUrl.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        descriptionUrl.setOnClickListener(v -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(manifestUrl)));
+        description.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        Button manifest = new Button(context);
+        manifest.setText(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.manifest"));
+        manifest.setTextColor(Theme.PRIMARY_COLOR);
+        manifest.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        backgroundFactory.applyBackgroundTo(manifest);
+        manifest.setOnClickListener(v -> net.minecraft.Util.getPlatform().openUri(
+                java.net.URI.create(ApiServerFetcher.TUNEWEAVE_MANIFEST_URL)));
 
-        Path path = Paths.get(serverConfig.getServerApiBinaryExecutablePath());
+        Path path;
+        try {
+            path = Paths.get(serverConfig.getServerApiBinaryExecutablePath());
+        } catch (java.nio.file.InvalidPathException invalid) {
+            path = Paths.get("tuneweave-music-client");
+        }
         while (!Files.isDirectory(path)) {
             path = path.getParent();
             if (path == null) {
@@ -126,6 +128,8 @@ public final class ApiDistributionUi {
         directoryTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.dir.field.hint"));
         directoryTextInput.setTextSize(Theme.TEXT_SIZE_NORMAL);
         directoryTextInput.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        directoryTextInput.setMinimumWidth(0);
+        directoryTextInput.setSingleLine(true);
         directoryTextInput.setText(targetDir[0].toString());
 
         Button selectDirectoryButton = new Button(context);
@@ -144,23 +148,15 @@ public final class ApiDistributionUi {
             }
         });
 
-        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
-        params1.setMargins(0, 0, downloadApiServerButton.dp(8), 0);
-        directoryLayout.addView(directoryText, params1);
+        directoryLayout.setGravity(Gravity.CENTER_VERTICAL);
         directoryLayout.addView(directoryTextInput, new LayoutParams(0, WRAP_CONTENT, 1));
-        directoryLayout.addView(selectDirectoryButton, new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 0));
-
-        LinearLayout proxyLayout = new LinearLayout(context);
-        proxyLayout.setOrientation(HORIZONTAL);
-        proxyLayout.setGravity(Gravity.CENTER_VERTICAL);
+        directoryLayout.addView(selectDirectoryButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         TextView proxyText = new TextView(context);
         proxyText.setTextSize(Theme.TEXT_SIZE_NORMAL);
         proxyText.setText(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.proxy"));
 
         Spinner proxySpinner = new Spinner(context);
-        final Spinner[] proxySpinnerRef = {null};
-        proxySpinnerRef[0] = proxySpinner;
         String[] proxyLabels = Arrays.stream(ApiServerFetcher.DownloadProxy.values())
                 .map(dp -> I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.proxy." + dp.name())).toArray(String[]::new);
         ArrayAdapter<String> proxyAdapter = new ArrayAdapter<>(context, proxyLabels) {
@@ -185,21 +181,13 @@ public final class ApiDistributionUi {
         proxySpinner.setAdapter(proxyAdapter);
         proxySpinner.setSelection(0);
 
-        LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
-        params.setMargins(0, 0, downloadApiServerButton.dp(8), 0);
-        proxyLayout.addView(proxyText, params);
-        proxyLayout.addView(proxySpinner, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1));
-
-        LayoutParams proxyParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        proxyParams.setMargins(0, 0, 0, downloadApiServerButton.dp(8));
-
         LinearLayout releaseInfoLayout = new LinearLayout(context);
         releaseInfoLayout.setOrientation(LinearLayout.HORIZONTAL);
         releaseInfoLayout.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView releaseNameLabel = new TextView(context);
-        releaseNameLabel.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        releaseNameLabel.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        releaseNameLabel.setTextSize(Theme.TEXT_SIZE_LARGE);
+        releaseNameLabel.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         releaseNameLabel.setText(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.release.fetching"));
 
         Button refreshReleaseButton = new Button(context);
@@ -214,41 +202,24 @@ public final class ApiDistributionUi {
         releaseInfoLayout.addView(releaseNameLabel, new LayoutParams(0, WRAP_CONTENT, 1));
         releaseInfoLayout.addView(refreshReleaseButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
-        LinearLayout progressLayout = new LinearLayout(context);
-        progressLayout.setOrientation(LinearLayout.HORIZONTAL);
-        progressLayout.setGravity(Gravity.CENTER_VERTICAL);
-
-        ProgressBar progressBar = new ProgressBar(context, null, R.attr.progressBarStyleHorizontal);
-        progressBar.setMin(0);
-        progressBar.setMax(100);
-
+        var progressBar = SettingsPanel.progress(context);
         TextView progressText = new TextView(context);
         progressText.setTextSize(Theme.TEXT_SIZE_NORMAL);
         progressText.setTextColor(Theme.NORMAL_TEXT_COLOR);
-
-        LayoutParams progParams = new LayoutParams(0, downloadApiServerButton.dp(24), 1);
-        progParams.setMargins(0, 0, progressBar.dp(4), 0);
-        progressLayout.addView(progressBar, progParams);
-        progressLayout.addView(progressText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-//        LayoutParams params4 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-//        params4.setMargins(0, 0, 0, downloadApiServerButton.dp(8));
-        LayoutParams params5 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        params5.setMargins(0, downloadApiServerButton.dp(4), 0, downloadApiServerButton.dp(4));
+        progressText.setGravity(Gravity.END);
 
         LinearLayout idlePage = new LinearLayout(context);
         idlePage.setOrientation(LinearLayout.VERTICAL);
-//        idlePage.addView(title, params4);
+        idlePage.addView(releaseInfoLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         idlePage.addView(description);
-        idlePage.addView(descriptionUrl);
-        idlePage.addView(directoryLayout, params5);
-        idlePage.addView(proxyLayout, proxyParams);
-        idlePage.addView(releaseInfoLayout);
+        idlePage.addView(manifest, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        directoryText.setPadding(0, content.dp(12), 0, content.dp(4));
+        idlePage.addView(directoryText);
+        idlePage.addView(directoryLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         idlePage.addView(existingVersionWarning);
-
-//        TextView dlTitle = new TextView(context);
-//        dlTitle.setText(baseTitle);
-//        dlTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
+        proxyText.setPadding(0, content.dp(12), 0, content.dp(4));
+        idlePage.addView(proxyText);
+        idlePage.addView(proxySpinner, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         TextView dlDesc = new TextView(context);
         dlDesc.setText(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.downloading.description"));
@@ -257,11 +228,11 @@ public final class ApiDistributionUi {
         LinearLayout progressPage = new LinearLayout(context);
         progressPage.setOrientation(LinearLayout.VERTICAL);
         progressPage.setVisibility(GONE);
-//        LayoutParams params6 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-//        params6.setMargins(0, 0, 0, downloadApiServerButton.dp(8));
-//        progressPage.addView(dlTitle, params6);
         progressPage.addView(dlDesc);
-        progressPage.addView(progressLayout);
+        var barParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        barParams.setMargins(0, content.dp(12), 0, content.dp(4));
+        progressPage.addView(progressBar, barParams);
+        progressPage.addView(progressText, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         LinearLayout donePage = new LinearLayout(context);
         donePage.setOrientation(LinearLayout.VERTICAL);
@@ -283,6 +254,7 @@ public final class ApiDistributionUi {
 
         String baseTitle = I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.title");
         java.util.function.Consumer<ApiDownloadSession.Page> setPage = page -> {
+            if (page != ApiDownloadSession.Page.DOWNLOADING) progressBar.setIndeterminate(false);
             switch (page) {
                 case IDLE -> {
                     title.setText(baseTitle);
@@ -317,12 +289,23 @@ public final class ApiDistributionUi {
         Modal.ActionButton confirmButton = new Modal.ActionButton(button1Text, (btn, dialog) -> {
             ApiDownloadSession.Page page = downloadSession.snapshot().page();
             if (ApiDownloadSession.Page.IDLE.equals(page)) {
-                targetDir[0] = Paths.get(directoryTextInput.getText().toString().trim());
+                String destination = directoryTextInput.getText().toString().trim();
+                try {
+                    if (destination.isEmpty()) throw new IllegalArgumentException();
+                    Path selected = Paths.get(destination);
+                    if (Files.exists(selected) && !Files.isDirectory(selected)) throw new IllegalArgumentException();
+                    targetDir[0] = selected;
+                } catch (IllegalArgumentException error) {
+                    existingVersionWarning.setText(I18n.get(MusicHud.MOD_ID + ".modal.downloadApiServer.invalidDirectory"));
+                    existingVersionWarning.setVisibility(VISIBLE);
+                    return;
+                }
                 if (!downloadSession.tryStart(targetDir[0])) return;
                 btn.setText(button1CancelText);
                 cancelBtn.setText(button2hideText);
                 setPage.accept(ApiDownloadSession.Page.DOWNLOADING);
-                progressBar.setProgress(0);
+                progressBar.setProgressFraction(0);
+                progressBar.setIndeterminate(true);
                 progressText.setText("");
                 downloadApiServerButton.setText(downloadingText);
 
@@ -332,7 +315,9 @@ public final class ApiDistributionUi {
 
                 ApiBinaryUpdateService updateService = ApiBinaryUpdateService.getInstance();
 
-                ApiServerFetcher.DownloadProxy selectedProxy = ApiServerFetcher.DownloadProxy.values()[proxySpinner.getSelectedItemPosition()];
+                // Onboarding may start before the spinner receives its first layout.
+                int selectedIndex = Math.max(0, proxySpinner.getSelectedItemPosition());
+                ApiServerFetcher.DownloadProxy selectedProxy = ApiServerFetcher.DownloadProxy.values()[selectedIndex];
                 long sessionGeneration = downloadSession.generation();
 
                 CompletableFuture<ApiBinaryUpdateService.DownloadedRelease> future = updateService.downloadToTemp(targetDir[0], selectedProxy,
@@ -428,8 +413,8 @@ public final class ApiDistributionUi {
             if (snapshot.page() == ApiDownloadSession.Page.DOWNLOADING) {
                 confirmButton.setText(button1CancelText);
                 cancelBtn.setText(button2hideText);
-                progressBar.setProgress(snapshot.total() > 0
-                        ? (int) Math.min(100, snapshot.downloaded() * 100 / snapshot.total()) : 0);
+                progressBar.setIndeterminate(snapshot.total() <= 0);
+                if (snapshot.total() > 0) progressBar.setProgressFraction((float) snapshot.downloaded() / snapshot.total());
                 progressText.setText(snapshot.total() > 0
                         ? formatBytes(snapshot.downloaded()) + " / " + formatBytes(snapshot.total())
                         : formatBytes(snapshot.downloaded()));

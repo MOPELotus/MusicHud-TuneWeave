@@ -24,11 +24,13 @@ class HudPortableUniformsTest {
         assertEquals(16, position.get("u_Translation").length);
         assertEquals(16, position.get("u_Translation")[15]);
         assertArrayEquals(new float[]{17, 18, 19, 20}, position.get("u_Style"));
-        var colors = transport("MHNowPlayingThemeColor", 64);
+        var colors = transport("MHNowPlayingThemeColor", 96);
         assertEquals(1, colors.get("u_Primary")[0]);
         assertEquals(5, colors.get("u_Secondary")[0]);
         assertEquals(9, colors.get("u_Bright")[0]);
         assertEquals(13, colors.get("u_Dark")[0]);
+        assertArrayEquals(new float[]{17, 18, 19, 20}, colors.get("u_Backdrop"));
+        assertArrayEquals(new float[]{21, 22, 23, 24}, colors.get("u_Artwork"));
         assertArrayEquals(new float[]{1, 2, 3, 4}, transport("MHDynamicStatus", 16).get("u_Dynamic1"));
     }
 

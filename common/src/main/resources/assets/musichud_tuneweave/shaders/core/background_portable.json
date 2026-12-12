@@ -5,7 +5,17 @@
     "Position",
     "Color"
   ],
-  "samplers": [],
+  "samplers": [
+    {
+      "name": "Sampler0"
+    },
+    {
+      "name": "Sampler1"
+    },
+    {
+      "name": "Sampler2"
+    }
+  ],
   "uniforms": [
     {
       "name": "ModelViewMat",
@@ -133,6 +143,28 @@
     },
     {
       "name": "u_Dynamic1",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "u_Backdrop",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "u_Artwork",
       "type": "float",
       "count": 4,
       "values": [

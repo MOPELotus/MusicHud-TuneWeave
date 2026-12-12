@@ -9,6 +9,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 public class PlayerHeadRenderer implements HudRenderer {
@@ -24,16 +25,20 @@ public class PlayerHeadRenderer implements HudRenderer {
         this.playerSkinSupplier = playerSkinSupplier;
     }
 
-    public boolean isVisible() { return transition.isVisible(); }
+    private List<SkinTransition.Layer<ResourceLocation>> layers = List.of();
+
+    public boolean isVisible() { return !layers.isEmpty(); }
 
     public void configure(Layout layout) {
         this.layout = layout;
     }
 
-    @Override
-    public void render(HudRenderContext context) {
+    public void update() {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) return;
+        if (minecraft.level == null || minecraft.player == null) {
+            layers = List.of();
+            return;
+        }
         ResourceLocation skin = null;
         Supplier<ResourceLocation> supplier = playerSkinSupplier;
         if (supplier != null) {
@@ -43,8 +48,12 @@ public class PlayerHeadRenderer implements HudRenderer {
                 // A stale player lookup must not abort extraction of the HUD frame.
             }
         }
-        var layers = transition.sample(skin, System.nanoTime());
-        if (layers.isEmpty()) return;
+        layers = transition.sample(skin, System.nanoTime());
+    }
+
+    @Override
+    public void render(HudRenderContext context) {
+        if (layers.isEmpty() || layout.getWidth() < 1 || layout.getHeight() < 1) return;
 
         Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
         int w = (int) layout.getWidth();

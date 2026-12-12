@@ -40,7 +40,7 @@ public final class PlatformIconRenderer implements HudRenderer {
 
     @Override
     public void render(HudRenderContext context) {
-        if (layout == null || platform == null) return;
+        if (layout == null || platform == null || layout.getWidth() < 1 || layout.getHeight() < 1) return;
         Layout.AbsolutePosition position = layout.calcAbsolutePosition(context);
         int x = (int) position.x();
         int y = (int) position.y();

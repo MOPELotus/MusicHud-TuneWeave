@@ -1,55 +1,47 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
-import indi.mopelotus.musichud.client.ui.ClientViewTasks;
-
 import icyllis.modernui.R;
-import icyllis.modernui.animation.LayoutTransition;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.graphics.drawable.InsetDrawable;
-import icyllis.modernui.widget.*;
-import icyllis.modernui.view.ViewGroup;
-import icyllis.modernui.mc.ui.ClampingScrollView;
-import indi.mopelotus.musichud.client.ui.components.CloudTrackItem;
-import indi.mopelotus.musichud.client.ui.dto.CloudTrackEntry;
-import indi.mopelotus.musichud.client.ui.dto.CloudEntryState;
-import indi.mopelotus.musichud.client.services.cloud.CloudUploadService;
-import indi.mopelotus.musichud.client.services.cloud.CloudUploadTask;
-import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
-import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
-import indi.mopelotus.musichud.interfaces.Unregister;
-import java.util.*;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.mc.ui.ClampingScrollView;
+import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
+import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.EditText;
+import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
+import icyllis.modernui.widget.ProgressBar;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.Artist;
-import indi.mopelotus.musichud.beans.music.LyricInfo;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
-import indi.mopelotus.musichud.client.services.music.MusicService;
+import indi.mopelotus.musichud.client.services.cloud.CloudUploadService;
+import indi.mopelotus.musichud.client.services.cloud.CloudUploadTask;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveCloudLibrary;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveCloudTrack;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
+import indi.mopelotus.musichud.client.ui.components.CloudTrackItem;
+import indi.mopelotus.musichud.client.ui.components.LinearProgressBar;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
-import indi.mopelotus.musichud.client.ui.components.UrlImageView;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
+import indi.mopelotus.musichud.client.ui.dto.CloudEntryState;
+import indi.mopelotus.musichud.client.ui.dto.CloudTrackEntry;
+import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
+import indi.mopelotus.musichud.interfaces.Unregister;
 import net.minecraft.client.resources.language.I18n;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import java.nio.file.Path;
+import java.util.*;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -61,10 +53,9 @@ public final class CloudView extends LinearLayout {
     private final VirtualizedListLayout<CloudTrackEntry, CloudTrackItem> rows;
     private final ClampingScrollView scrollView;
     private final ProgressBar loadingRing;
-    private final ProgressBar usageBar;
+    private final LinearProgressBar usageBar;
     private final LinearLayout usageInfo;
     private final TextView usageText;
-    private final int usageBarWidth;
     private final CloudUploadService uploads = CloudUploadService.getInstance();
     private Unregister uploadSubscription;
     private List<TuneWeaveCloudTrack> libraryTracks = List.of();
@@ -84,109 +75,11 @@ public final class CloudView extends LinearLayout {
         setOrientation(VERTICAL);
         setLayoutParams(new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-        LinearLayout topBar = new LinearLayout(context);
-        topBar.setOrientation(HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setMinimumHeight(dp(48));
-        topBar.setLayoutTransition(new LayoutTransition());
-        LayoutParams topBarParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        topBarParams.setMargins(0, dp(24), 0, dp(16));
-        addView(topBar, topBarParams);
-
-        ImageButton backButton = new ImageButton(context);
-        backButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.back"));
-        Image backIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
-        if (backIcon != null) {
-            backButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            backButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), backIcon, dp(16), dp(16)));
-        }
-        backButton.setOnClickListener(view -> {
-            RouterContainer routerContainer = RouterContainer.getInstance();
-            if (routerContainer != null) {
-                routerContainer.popNavigate();
-            }
-        });
-        InsetBackgroundFactory.builder()
-                .inset(0)
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(16), 0, dp(16), 0))
-                .build()
-                .applyBackgroundTo(backButton);
-        LayoutParams backButtonParams = new LayoutParams(WRAP_CONTENT, MATCH_PARENT);
-        backButtonParams.setMargins(0, 0, dp(4), 0);
-        topBar.addView(backButton, backButtonParams);
-
-        TextView title = new TextView(context);
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".button.cloud"));
-        LayoutParams titleParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        titleParams.setMargins(dp(12), 0, dp(12), 0);
-        topBar.addView(title, titleParams);
-
-        InsetBackgroundFactory iconBackgroundFactory = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES)
-                .inset(dp(1))
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4)))
-                .build();
-
-        ImageButton refreshButton = new ImageButton(context);
-        iconBackgroundFactory.applyBackgroundTo(refreshButton);
-        refreshButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.refresh"));
-        refreshButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image refreshIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
-        if (refreshIcon != null) {
-            refreshButton.setImageDrawable(new InsetDrawable(
-                    new ScaledImageDrawable(getContext().getResources(), refreshIcon, dp(12), dp(16)), dp(3)));
-        }
-        refreshButton.setOnClickListener(view -> refresh());
-        topBar.addView(refreshButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-        ImageButton uploadButton = new ImageButton(context);
-        iconBackgroundFactory.applyBackgroundTo(uploadButton);
-        uploadButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.upload"));
-        uploadButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image uploadIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/upload.png");
-        if (uploadIcon != null) {
-            uploadButton.setImageDrawable(new InsetDrawable(
-                    new ScaledImageDrawable(getContext().getResources(), uploadIcon, dp(12), dp(16)), dp(3)));
-        }
-        uploadButton.setOnClickListener(view -> selectUpload());
-        topBar.addView(uploadButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-        topBar.addView(action(".button.import", v -> showImport()), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        usageInfo = new LinearLayout(context);
-        usageInfo.setVisibility(GONE);
-        usageInfo.setOrientation(HORIZONTAL);
-        usageInfo.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        params.setMargins(dp(12), 0, 0, 0);
-        topBar.addView(usageInfo, params);
-        {
-            usageBar = new ProgressBar(context, null, R.attr.progressBarStyleHorizontal);
-            usageBarWidth = dp(160);
-            usageBar.setMax(usageBarWidth);
-            LayoutParams params1 = new LayoutParams(usageBarWidth, WRAP_CONTENT);
-            params1.setMargins(0, 0, dp(8), 0);
-            usageInfo.addView(usageBar, params1);
-        }
-        {
-            usageText = new TextView(context, null);
-            usageText.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            usageText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            usageInfo.addView(usageText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        }
-
-        status = new TextView(context);
-        status.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        status.setPadding(dp(12), 0, dp(12), dp(8));
-        addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         FrameLayout content = new FrameLayout(context);
-        addView(content, new LayoutParams(MATCH_PARENT, 0, 1));
+        addView(content, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         scrollView = new ClampingScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        scrollView.setClipToPadding(false);
         content.addView(scrollView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         rows = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
             public long idOf(CloudTrackEntry entry) { return entry.id(); }
@@ -213,6 +106,58 @@ public final class CloudView extends LinearLayout {
         FrameLayout.LayoutParams loadingParams = new FrameLayout.LayoutParams(dp(48), dp(48));
         loadingParams.gravity = Gravity.CENTER;
         content.addView(loadingRing, loadingParams);
+
+        // Draw last: the panel should sample the scrolling library underneath it.
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(VERTICAL);
+        panel.setClickable(true);
+        UniLibraryStyle.panel(panel, 4);
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        panelParams.setMargins(dp(12), dp(12), dp(12), 0);
+        content.addView(panel, panelParams);
+
+        LinearLayout toolbar = new LinearLayout(context);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        toolbar.addView(UniLibraryStyle.icon(context, ".button.back", "arrow_left.png", v -> {
+            RouterContainer router = RouterContainer.getInstance();
+            if (router != null) router.popNavigate();
+        }), new LayoutParams(dp(40), dp(40)));
+        TextView title = UniLibraryStyle.heading(context, I18n.get(MusicHud.MOD_ID + ".text.cloud.title"));
+        toolbar.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
+        toolbar.addView(UniLibraryStyle.icon(context, ".button.refresh", "rotate_cw.png", v -> refresh()),
+                new LayoutParams(dp(40), dp(40)));
+        toolbar.addView(UniLibraryStyle.icon(context, ".text.cloud.upload", "upload.png", v -> selectUpload()),
+                new LayoutParams(dp(40), dp(40)));
+        toolbar.addView(UniLibraryStyle.icon(context, ".text.cloud.import", "link.png", v -> {
+            if (tasks.canMutate()) showImport();
+        }), new LayoutParams(dp(40), dp(40)));
+
+        status = UniLibraryStyle.caption(context, "");
+        status.setPadding(dp(12), 0, dp(12), dp(6));
+        status.setMaxLines(2);
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        usageInfo = new LinearLayout(context);
+        usageInfo.setVisibility(GONE);
+        usageInfo.setGravity(Gravity.CENTER_VERTICAL);
+        usageInfo.setPadding(dp(12), 0, dp(12), dp(6));
+        usageBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        usageInfo.addView(usageBar, new LayoutParams(0, WRAP_CONTENT, 1));
+        usageText = UniLibraryStyle.caption(context, "");
+        usageText.setPadding(dp(8), 0, 0, 0);
+        usageInfo.addView(usageText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        panel.addView(usageInfo, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        panel.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int inset = bottom + dp(8);
+            if (scrollView.getPaddingTop() != inset) {
+                scrollView.setPadding(0, inset, 0, dp(12));
+                loadingParams.topMargin = inset;
+                loadingRing.setLayoutParams(loadingParams);
+            }
+        });
+
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {
                 tasks.attach();
@@ -254,6 +199,7 @@ public final class CloudView extends LinearLayout {
             if (isCompleted(task)) refreshedUploads.add(task.getId());
         }
         showStatus(I18n.get(MusicHud.MOD_ID + ".text.cloud.loading"));
+        status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         loadingRing.setVisibility(libraryTracks.isEmpty() ? VISIBLE : GONE);
         tasks.load(progress -> tuneWeave.loadCloudLibrary(refresh, progress), this::render,
                 error -> { loadingRing.setVisibility(GONE); showStatus(message(error)); });
@@ -263,10 +209,12 @@ public final class CloudView extends LinearLayout {
         loadingRing.setVisibility(GONE);
         libraryTracks = library.tracks();
         usageInfo.setVisibility(library.storageSize() >= 0 ? VISIBLE : GONE);
-        usageText.setText(formatBytes(library.storageSize()) + " / " + formatBytes(library.storageMaxSize()));
+        usageText.setText(I18n.get(MusicHud.MOD_ID + ".text.cloud.capacity")
+                .replace("{used}", formatBytes(library.storageSize()))
+                .replace("{max}", formatBytes(library.storageMaxSize())));
         usageBar.setVisibility(library.storageMaxSize() > 0 ? VISIBLE : GONE);
-        usageBar.setProgress(library.storageMaxSize() > 0
-                ? (int) Math.clamp(Math.round((double) library.storageSize() / library.storageMaxSize() * usageBarWidth), 0, usageBarWidth) : 0);
+        usageBar.setProgressFraction(library.storageMaxSize() > 0
+                ? (float) library.storageSize() / library.storageMaxSize() : 0);
         showStatus(library.tracks().isEmpty() ? I18n.get(MusicHud.MOD_ID + ".text.cloud.empty")
                 : I18n.get(MusicHud.MOD_ID + ".text.cloud.count").replace("{}", Long.toString(library.total())));
         Set<String> loaded = new HashSet<>();
@@ -359,6 +307,10 @@ public final class CloudView extends LinearLayout {
     private void showTrackActions(TuneWeaveCloudTrack track) {
         if (!tasks.canMutate()) return;
         LinearLayout actions = form();
+        TextView metadata = UniLibraryStyle.caption(getContext(), cloudMetadata(track));
+        metadata.setMaxLines(3);
+        metadata.setEllipsize(TextUtils.TruncateAt.END);
+        actions.addView(metadata, UniLibraryStyle.field(actions));
         Modal[] holder = new Modal[1];
         actions.addView(action(".button.download", v -> { holder[0].dismiss(); selectDownload(track); }));
         actions.addView(action(".button.match", v -> { holder[0].dismiss(); showMatch(track); }));
@@ -382,7 +334,7 @@ public final class CloudView extends LinearLayout {
         var binding = tasks.capture();
         if (!tasks.canMutate()) return;
         LinearLayout form = form();
-        EditText song = input(".text.cloud.songHint");
+        EditText song = input(".text.cloud.requiredSong");
         EditText artist = input(".text.cloud.artistHint");
         EditText album = input(".text.cloud.albumHint");
         EditText md5 = input(".text.cloud.md5Hint");
@@ -390,15 +342,24 @@ public final class CloudView extends LinearLayout {
         EditText bitrate = input(".text.cloud.bitrateHint");
         EditText size = input(".text.cloud.sizeHint");
         EditText type = input(".text.cloud.typeHint");
-        for (EditText value : List.of(song, artist, album, md5, source, bitrate, size, type)) form.addView(value);
-        new Modal(getContext(), title(".text.cloud.import"), form,
+        TextView validation = UniLibraryStyle.caption(getContext(), I18n.get(MusicHud.MOD_ID + ".text.cloud.invalidFields"));
+        validation.setTextColor(Theme.ERROR_TEXT_COLOR);
+        validation.setVisibility(GONE);
+        form.addView(validation, UniLibraryStyle.field(form));
+        for (EditText value : List.of(song, md5, bitrate, size, type, artist, album, source)) {
+            form.addView(value, UniLibraryStyle.field(form));
+        }
+        ScrollView fields = new ScrollView(getContext());
+        fields.addView(form, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        new Modal(getContext(), title(".text.cloud.import"), fields,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.import"), (button, modal) -> {
                     try {
                         long bitrateValue = Long.parseLong(text(bitrate));
                         long sizeValue = Long.parseLong(text(size));
                         if (text(song).isBlank() || text(md5).isBlank() || text(type).isBlank()
                                 || bitrateValue < 1000 || sizeValue <= 0) {
-                            showStatus(I18n.get(MusicHud.MOD_ID + ".text.cloud.invalidFields"));
+                            validation.setVisibility(VISIBLE);
+                            fields.scrollTo(0, 0);
                             return;
                         }
                         modal.dismiss();
@@ -407,7 +368,8 @@ public final class CloudView extends LinearLayout {
                         mutate(binding, ".text.cloud.saving", () -> tuneWeave.importCloudTrack(md5Value, sourceValue,
                                 bitrateValue, sizeValue, typeValue, songValue, artistValue, albumValue));
                     } catch (NumberFormatException ignored) {
-                        showStatus(I18n.get(MusicHud.MOD_ID + ".text.cloud.invalidFields"));
+                        validation.setVisibility(VISIBLE);
+                        fields.scrollTo(0, 0);
                     }
                 }), cancel()).show();
     }
@@ -461,18 +423,10 @@ public final class CloudView extends LinearLayout {
     }
 
     private Button action(String key, View.OnClickListener listener) {
-        Button button = new Button(getContext());
-        button.setText(I18n.get(MusicHud.MOD_ID + key));
-        button.setTextSize(Theme.TEXT_SIZE_SMALL);
-        button.setTextColor(Theme.PRIMARY_COLOR);
-        InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(1))
-                .build().applyBackgroundTo(button);
         var binding = tasks.capture();
-        button.setOnClickListener(view -> {
-            if (key.endsWith(".back") || key.endsWith(".refresh")
-                    || (binding == null ? tasks.isCurrent() : tasks.isCurrent(binding))) listener.onClick(view);
+        return UniLibraryStyle.command(getContext(), key, view -> {
+            if (tasks.isCurrent(binding)) listener.onClick(view);
         });
-        return button;
     }
 
     private EditText input(String key) {
@@ -499,13 +453,9 @@ public final class CloudView extends LinearLayout {
                 (button, modal) -> modal.dismiss());
     }
 
-    private LayoutParams rowParams() {
-        LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        params.setMargins(0, 0, 0, dp(6));
-        return params;
-    }
-
     private void showStatus(String value) {
+        status.setTextColor(tasks.failed() ? Theme.ERROR_TEXT_COLOR : Theme.SECONDARY_TEXT_COLOR);
+        Tooltip.attach(status, value);
         status.setText(value == null ? "" : value);
     }
 

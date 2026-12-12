@@ -4,7 +4,6 @@ import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
-import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.ArrayAdapter;
 import icyllis.modernui.widget.Spinner;
@@ -21,7 +20,6 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
 import indi.mopelotus.musichud.client.utils.image.QrImageUtils;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 
@@ -53,20 +51,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         setOrientation(LinearLayout.VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
 
-        TextView title = new TextView(context);
-        title.setTextSize(Theme.TEXT_SIZE_LARGE);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".text.login.qrCode"));
-        addView(title, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-        TextView description = new TextView(context);
-        description.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        description.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        description.setText(I18n.get(MusicHud.MOD_ID + ".text.login.description"));
-        LayoutParams descriptionParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        descriptionParams.setMargins(0, dp(4), 0, 0);
-        addView(description, descriptionParams);
-
         LinearLayout platformLayout = new LinearLayout(context);
         platformLayout.setOrientation(LinearLayout.HORIZONTAL);
         platformLayout.setGravity(Gravity.CENTER);
@@ -86,27 +70,24 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         addView(platformLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         qrImageView = new UrlImageView(context);
-        LayoutParams imageParams = new LayoutParams(dp(240), dp(240));
-        imageParams.setMargins(0, dp(20), 0, 0);
+        qrImageView.setCornerRadius(0);
+        qrImageView.setTransitionDuration(0);
+        qrImageView.setVisibility(GONE);
+        LayoutParams imageParams = new LayoutParams(dp(224), dp(224));
+        imageParams.setMargins(0, dp(12), 0, 0);
         addView(qrImageView, imageParams);
 
         loginButton = new Button(context);
-        loginButton.setTextColor(Theme.PRIMARY_COLOR);
-        loginButton.setHeight(dp(36));
-        loginButton.setWidth(dp(112));
-        loginButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        AccountChrome.styleButton(loginButton, true);
         loginButton.setText(I18n.get(MusicHud.MOD_ID + ".button.loadQRCode"));
-        InsetBackgroundFactory.builder()
-                .padding(new InsetBackgroundFactory.Padding(0, 0, 0, 0))
-                .cornerRadius(dp(4)).inset(dp(1)).build().applyBackgroundTo(loginButton);
-        LayoutParams buttonParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        LayoutParams buttonParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         buttonParams.setMargins(0, dp(8), 0, 0);
         addView(loginButton, buttonParams);
 
         messageTextView = new TextView(context);
         messageTextView.setTextSize(Theme.TEXT_SIZE_NORMAL);
         messageTextView.setMaxWidth(dp(400));
-        messageTextView.setMinHeight(36);
+        messageTextView.setMinHeight(dp(24));
         messageTextView.setSingleLine(false);
         messageTextView.setGravity(Gravity.CENTER_HORIZONTAL);
         messageTextView.setVisibility(GONE);
@@ -138,6 +119,7 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         stopPolling();
         setBusy(true);
         qrImageView.clear();
+        qrImageView.setVisibility(VISIBLE);
         messageTextView.setVisibility(GONE);
         TuneWeavePlatform platform = selectedPlatform();
         TuneWeaveLoginAttempt token = attempt = tuneWeave.beginLogin(platform);
@@ -255,12 +237,12 @@ public class QRLoginView extends LinearLayout implements ILoginView {
 
     private void setBusy(boolean busy) {
         callbacks.post(MuiModApi::postToUiThread, generation, () -> {
+            loginButton.setVisibility(busy ? GONE : VISIBLE);
             loginButton.setClickable(!busy);
-            loginButton.setAlpha(busy ? 0.55f : 1f);
             platformSelector.setEnabled(!busy);
             qqLoginTypeSpinner.setClickable(!busy);
             if (busy) {
-                qrImageView.setLoading(true);
+                if (activeSession == null) qrImageView.setLoading(true);
             }
         });
     }
@@ -269,7 +251,8 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         generation = callbacks.next();
         verifying = false;
         if (verificationView != null) verificationView.clear();
-        qrImageView.setVisibility(VISIBLE);
+        qrImageView.clear();
+        qrImageView.setVisibility(GONE);
         tuneWeave.cancelLogin(attempt);
         attempt = null;
         MusicHud.ScheduledTask task = pollingTask;
@@ -294,7 +277,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         stopPolling();
         loginButton.setVisibility(VISIBLE);
         setBusy(false);
-        qrImageView.clear();
         messageTextView.setVisibility(GONE);
     }
 

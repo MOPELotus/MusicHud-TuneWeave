@@ -7,8 +7,8 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
 import indi.mopelotus.musichud.client.ui.hud.metadata.ThemedColors;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderPipelines;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
 import net.minecraft.client.Minecraft;
-
 
 public class BackgroundRenderer implements HudRenderer {
     private static volatile BackgroundRenderer instance;
@@ -61,20 +61,30 @@ public class BackgroundRenderer implements HudRenderer {
         if (currentData == null) return;
 
         Layout layout = currentData.getLayout();
-        dynamicStatusUniform.setTransitionable(currentData.getTransitionableBackground());
+        var transition = currentData.getTransitionableBackground();
+        dynamicStatusUniform.setTransitionable(transition);
+        var mixed = transition.getMixed();
+        var art = AlbumImageRenderer.getInstance().artwork(transition);
+        var scene = HudSceneCapture.reserve(hudRenderContext.isDesktopOrigin(),
+                !art.available() || ClientConfig.getInstance().getHudBackgroundFluidOpacity() < 1.0);
+        mixed.setCoverAvailable(art.available());
+        mixed.setCaptureAvailable(scene != null);
+        // All declared samplers must be bound on Vulkan, even when their branch is inactive.
+        Integer[] textures = { scene != null ? scene : art.current().getId(),
+                art.current().getId(), art.next().getId() };
 
         HudRenderState hudRenderState = new HudRenderState(
                 HudRenderPipelines.background(),
-                null,
+                textures,
                 hudRenderContext.currentPose(),
                 layout,
                 layout,
-                currentData.getTransitionableBackground().getMixed(),
+                mixed,
                 dynamicStatusUniform
         );
 
         if (ModernUIMod.isDeveloperMode()) {
-            drawColorDebug(hudRenderContext, currentData.getTransitionableBackground().getMixed().color());
+            drawColorDebug(hudRenderContext, mixed.color());
         }
 
         hudRenderContext.submitHudRenderState(hudRenderState);

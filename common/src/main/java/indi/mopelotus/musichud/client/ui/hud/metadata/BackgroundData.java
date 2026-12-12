@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.hud.metadata;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.Std140BufferWriter;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.Std140BufferWriter.Calculator;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudUniform;
+import indi.mopelotus.musichud.client.ui.render.AudioReactiveScale;
 import indi.mopelotus.musichud.client.utils.ui.ColorExtractor;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.Mixable;
@@ -10,7 +11,7 @@ import indi.mopelotus.musichud.client.utils.ui.UniformDataUtils;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.EqualsAndHashCode;
 
-import java.util.Objects;
+import lombok.Setter;
 
 @EqualsAndHashCode
 public final class BackgroundData implements Mixable<BackgroundData>, HudUniform {
@@ -19,6 +20,10 @@ public final class BackgroundData implements Mixable<BackgroundData>, HudUniform
     private ThemedColors mixedColors;
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private float mixAlpha;
+    @Setter @EqualsAndHashCode.Exclude
+    private boolean captureAvailable;
+    @Setter @EqualsAndHashCode.Exclude
+    private boolean coverAvailable;
     public static final BackgroundData NONE = new BackgroundData(null, ColorExtractor.getDefaultColors());
 
     public BackgroundData(
@@ -88,7 +93,7 @@ public final class BackgroundData implements Mixable<BackgroundData>, HudUniform
         return (alpha << 24) | rgb;
     }
 
-    public static final int UBO_SIZE = new Calculator().putVec4().putVec4().putVec4().putVec4().align(16).get();
+    public static final int UBO_SIZE = new Calculator().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().align(16).get();
 
     @Override
     public String getUBOName() {
@@ -102,25 +107,24 @@ public final class BackgroundData implements Mixable<BackgroundData>, HudUniform
 
     @Override
     public void write(Std140BufferWriter builder) {
+        // Each extraction captures these values, including desktop frames that have no world texture.
+        float strength = (float) clientConfig.getHudBackgroundMixAlpha();
+        if (strength != mixAlpha) {
+            mixAlpha = strength;
+            mixedColors = ColorExtractor.mixBaseColorsWithAlpha(themedColors, 0xFF1A1A1A, mixAlpha);
+        }
         builder.putVec4(UniformDataUtils.colorToVector(mixedColors.primary));
         builder.putVec4(UniformDataUtils.colorToVector(mixedColors.secondary));
         builder.putVec4(UniformDataUtils.colorToVector(mixedColors.bright));
         builder.putVec4(UniformDataUtils.colorToVector(mixedColors.dark));
+        builder.putVec4(clientConfig.getHudBackgroundBlurRadius(), (float) clientConfig.getHudBackgroundFluidOpacity(),
+                (float) clientConfig.getHudBackgroundSamplingBlackOverlay(), captureAvailable ? 1f : 0f);
+        builder.putVec4(coverAvailable ? 1f : 0f, mixAlpha, AudioReactiveScale.current(), 0f);
     }
 
     @Override
     public boolean shouldUseBuffer(HudUniform lastBuffered) {
-        if (lastBuffered instanceof BackgroundData data) {
-            float mixAlpha = (float) clientConfig.getHudBackgroundMixAlpha();
-            if (mixAlpha != this.mixAlpha) {
-                this.mixAlpha = mixAlpha;
-                mixedColors = ColorExtractor.mixBaseColorsWithAlpha(themedColors, 0xFF1A1A1A, mixAlpha);
-                return false;
-            } else {
-                return Objects.equals(mixedColors, data.mixedColors);
-            }
-        } else {
-            return false;
-        }
+        // The immutable GPU snapshot still deduplicates byte-identical frames.
+        return false;
     }
 }

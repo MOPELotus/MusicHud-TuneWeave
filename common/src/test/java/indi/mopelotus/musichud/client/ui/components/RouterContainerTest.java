@@ -85,6 +85,57 @@ class RouterContainerTest {
         assertEquals("Home", router.getEffectivePageKey());
     }
 
+    @Test void floatingNavigatorCanReturnToItsCheckedTabFromNestedDetails() {
+        var router = new Router();
+        var navigator = new NavigatorWidget(context, router);
+        var section = navigator.createNavigationPage("Library", null, "Library", View::new);
+        icyllis.modernui.widget.RadioButton tab = navigator.findViewById(1);
+        tab.setStateListAnimator(null);
+        section.select();
+        router.drain();
+        View root = router.getCurrentPage();
+        var events = new java.util.ArrayList<String>();
+        router.pushNavigate(new Detail("album", events), RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        router.pushNavigate(new Detail("artist", events), RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        assertTrue(tab.isChecked());
+        tab.performClick();
+        router.drain();
+        assertSame(root, router.getCurrentPage());
+        assertEquals(java.util.List.of("+album", "+artist", "-artist", "-album"), events);
+        assertEquals(1, router.getChildCount());
+    }
+
+    @Test void clearingPendingDetailBalancesLifecycleWithoutResurrectingIt() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library");
+        router.drain();
+        var events = new java.util.ArrayList<String>();
+        var detail = new Detail("detail", events);
+        router.pushNavigate(detail, RouterContainer.AnimationStyle.NONE);
+        router.clearAllPageCache();
+        router.navigateToRoot("library");
+        router.drain();
+        assertEquals(java.util.List.of("+detail", "-detail"), events);
+        assertNull(detail.getParent());
+        assertEquals("library", router.getCurrentPageKey());
+        assertEquals(1, router.getChildCount());
+    }
+
+    private final class Detail extends View implements RouterContainer.RouteAware {
+        private final String name;
+        private final java.util.List<String> events;
+        Detail(String name, java.util.List<String> events) {
+            super(RouterContainerTest.this.context);
+            this.name = name;
+            this.events = events;
+        }
+        @Override public void onRoutePushed() { events.add("+" + name); }
+        @Override public void onRoutePopped() { events.add("-" + name); }
+    }
+
     private final class Router extends RouterContainer {
         final ArrayDeque<Runnable> frames = new ArrayDeque<>();
         Router() { super(context); setAnimationStyle(AnimationStyle.NONE); }

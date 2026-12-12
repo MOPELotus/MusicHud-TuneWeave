@@ -1,8 +1,6 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
@@ -19,12 +17,8 @@ import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
-import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.components.MusicCollectionCard;
 import indi.mopelotus.musichud.client.ui.components.WaterfallLayout;
-import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient.TuneWeaveException;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import java.time.ZoneId;
@@ -34,116 +28,92 @@ import net.minecraft.client.resources.language.I18n;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Set;
+import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/**
- * Full-screen account play-history page with three tabs (songs / albums / playlists).
- * Opened from {@link AccountView} through {@link RouterContainer#pushNavigate(View)}.
- */
-public class RecentHistoryView extends LinearLayout {
+/** The history overlay follows the platform's advertised record types. */
+public class RecentHistoryView extends FrameLayout {
     private final TuneWeavePlatform platform;
-    private ViewPager pager;
+    private final List<TuneWeaveRecentHistory.Kind> kinds;
+    private final ViewPager pager;
+    private final LinearLayout topBar;
+    private final HistoryPagerAdapter adapter = new HistoryPagerAdapter();
 
     public RecentHistoryView(Context context, TuneWeavePlatform platform) {
+        this(context, platform, List.of(TuneWeaveRecentHistory.Kind.values()));
+    }
+
+    static List<TuneWeaveRecentHistory.Kind> supportedKinds(Set<String> capabilities) {
+        return java.util.Arrays.stream(TuneWeaveRecentHistory.Kind.values())
+                .filter(kind -> capabilities.contains(switch (kind) {
+                    case TRACKS -> "recent_track_history";
+                    case ALBUMS -> "recent_album_history";
+                    case PLAYLISTS -> "recent_playlist_history";
+                })).toList();
+    }
+
+    RecentHistoryView(Context context, TuneWeavePlatform platform, List<TuneWeaveRecentHistory.Kind> kinds) {
         super(context);
         this.platform = platform;
-        setLayoutParams(new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        setOrientation(VERTICAL);
-
-        LinearLayout topBar = new LinearLayout(context);
-        topBar.setOrientation(HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutParams topBarParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        topBarParams.setMargins(0, dp(24), 0, dp(16));
-        addView(topBar, topBarParams);
-
-        ImageButton backButton = new ImageButton(context);
-        backButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.back"));
-        Image backIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
-        if (backIcon != null) {
-            backButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            backButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), backIcon, dp(16), dp(16)));
-        }
-        backButton.setOnClickListener(view -> {
-            RouterContainer routerContainer = RouterContainer.getInstance();
-            if (routerContainer != null) {
-                routerContainer.popNavigate();
-            }
-        });
-        InsetBackgroundFactory.builder()
-                .inset(0)
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(16), 0, dp(16), 0))
-                .build()
-                .applyBackgroundTo(backButton);
-        LayoutParams backButtonParams = new LayoutParams(WRAP_CONTENT, MATCH_PARENT);
-        backButtonParams.setMargins(0, 0, dp(4), 0);
-        topBar.addView(backButton, backButtonParams);
-
-        TextView title = new TextView(context);
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".button.history"));
-        LayoutParams titleParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        titleParams.setMargins(dp(12), 0, dp(4), 0);
-        topBar.addView(title, titleParams);
-
-        InsetBackgroundFactory refreshBackgroundFactory = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES)
-                .inset(dp(1))
-                .cornerRadius(dp(4))
-                .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4)))
-                .build();
-        ImageButton refreshButton = new ImageButton(context);
-        refreshBackgroundFactory.applyBackgroundTo(refreshButton);
-        refreshButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.refresh"));
-        refreshButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image refreshIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
-        if (refreshIcon != null) {
-            refreshButton.setImageDrawable(new InsetDrawable(
-                    new ScaledImageDrawable(getContext().getResources(), refreshIcon, dp(12), dp(16)), dp(3)));
-        }
-        refreshButton.setOnClickListener(view -> {
-            if (pager != null && pager.getAdapter() instanceof HistoryPagerAdapter adapter) {
-                HistoryPage page = adapter.getPage(pager.getCurrentItem());
-                if (page != null) {
-                    page.reload();
-                }
-            }
-        });
-        topBar.addView(refreshButton, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-        TabLayout tabLayout = new TabLayout(context);
-        tabLayout.setElevation(dp(3));
-        tabLayout.setTabMode(TabLayout.MODE_AUTO);
-        tabLayout.setTabGravity(TabLayout.GRAVITY_CENTER);
-        tabLayout.setBackground(null);
-        LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        params.setMargins(dp(16), 0, 0, 0);
-        topBar.addView(tabLayout, params);
-
+        this.kinds = List.copyOf(kinds);
         pager = new ViewPager(context);
-        pager.setAdapter(new HistoryPagerAdapter());
         pager.setFocusableInTouchMode(true);
         pager.setKeyboardNavigationCluster(true);
-        tabLayout.setupWithViewPager(pager);
-        addView(pager, new LayoutParams(MATCH_PARENT, 0, 1));
+        pager.setAdapter(adapter);
+        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        topBar = AccountChrome.toolbar(context, I18n.get(MusicHud.MOD_ID + ".text.history.title"), () -> {
+            HistoryPage page = adapter.getPage(pager.getCurrentItem());
+            if (page != null) page.reload();
+        });
+        SegmentedBar tabs = new SegmentedBar(context);
+        for (var kind : kinds) {
+            String icon = switch (kind) {
+                case TRACKS -> "audio_lines.png";
+                case ALBUMS -> "disc_album.png";
+                case PLAYLISTS -> "list_music.png";
+            };
+            tabs.addItem(new SegmentedBar.Item(kind.path(), null, AccountChrome.ICONS + icon,
+                    I18n.get(MusicHud.MOD_ID + ".text.history." + kind.path())));
+        }
+        topBar.addView(tabs, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        tabs.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
+        pager.addOnPageChangeListener(new ViewPager.OnPageChangeListener() {
+            @Override public void onPageSelected(int position) { tabs.setSelectedIndex(position, true); }
+        });
+        var params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        params.setMargins(0, dp(12), 0, dp(12));
+        // Paint last so the glass samples the page rather than obscuring the first row.
+        addView(topBar, params);
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        LayoutParams lp = (LayoutParams) topBar.getLayoutParams();
+        adapter.setContentInset(lp.topMargin + topBar.getMeasuredHeight() + lp.bottomMargin);
+        super.onLayout(changed, left, top, right, bottom);
     }
 
     private class HistoryPagerAdapter extends PagerAdapter {
         private final Map<Integer, HistoryPage> pages = new HashMap<>();
+        private int contentInset;
 
-        @Override
-        public int getCount() {
-            return 3;
+        void setContentInset(int inset) {
+            if (inset == contentInset) return;
+            contentInset = inset;
+            pages.values().forEach(page -> page.setContentInset(inset));
         }
+
+        @Override public int getCount() { return kinds.size(); }
 
         @NonNull
         @Override
         public Object instantiateItem(@NonNull ViewGroup container, int position) {
-            HistoryPage page = new HistoryPage(container.getContext(), platform, position);
+            HistoryPage page = new HistoryPage(container.getContext(), platform, kinds.get(position));
+            page.setContentInset(contentInset);
             pages.put(position, page);
             container.addView(page, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
             return page;
@@ -168,12 +138,7 @@ public class RecentHistoryView extends LinearLayout {
 
         @Override
         public CharSequence getPageTitle(int position) {
-            return I18n.get(switch (position) {
-                case 0 -> MusicHud.MOD_ID + ".text.history.tracks";
-                case 1 -> MusicHud.MOD_ID + ".text.history.albums";
-                case 2 -> MusicHud.MOD_ID + ".text.history.playlists";
-                default -> "";
-            });
+            return I18n.get(MusicHud.MOD_ID + ".text.history." + kinds.get(position).path());
         }
     }
 
@@ -195,15 +160,15 @@ public class RecentHistoryView extends LinearLayout {
         private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
                 .withZone(ZoneId.systemDefault());
 
-        HistoryPage(Context context, TuneWeavePlatform platform, int position) {
+        HistoryPage(Context context, TuneWeavePlatform platform, TuneWeaveRecentHistory.Kind kind) {
             super(context);
             this.platform = platform;
-            kind = TuneWeaveRecentHistory.Kind.values()[position];
+            this.kind = kind;
             ClampingScrollView scrollView = new ClampingScrollView(context);
             scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
             addView(scrollView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
             content = new LinearLayout(context);
-            content.setOrientation(VERTICAL);
+            content.setOrientation(LinearLayout.VERTICAL);
             scrollView.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
             progressBar = new ProgressBar(context);
@@ -213,7 +178,7 @@ public class RecentHistoryView extends LinearLayout {
             addView(progressBar, progressParams);
 
             message = new LinearLayout(context);
-            message.setOrientation(VERTICAL);
+            message.setOrientation(LinearLayout.VERTICAL);
             message.setGravity(Gravity.CENTER);
             message.setVisibility(GONE);
             LayoutParams messageParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
@@ -223,11 +188,7 @@ public class RecentHistoryView extends LinearLayout {
             message.addView(status, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             retry = new Button(context);
             retry.setText(text(".button.retry"));
-            retry.setTextColor(Theme.PRIMARY_COLOR);
-            retry.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            InsetBackgroundFactory.builder().inset(dp(2)).cornerRadius(dp(4))
-                    .padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8)))
-                    .build().applyBackgroundTo(retry);
+            AccountChrome.styleButton(retry, true);
             retry.setOnClickListener(v -> reload());
             message.addView(retry, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
@@ -239,6 +200,10 @@ public class RecentHistoryView extends LinearLayout {
                 }
                 @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
             });
+        }
+
+        void setContentInset(int inset) {
+            content.setPadding(0, inset, 0, dp(12));
         }
 
         void reload() {
@@ -286,13 +251,15 @@ public class RecentHistoryView extends LinearLayout {
                     TextView device = label(entry.device() == null ? "" : entry.device().displayName());
                     if (entry.playedAt() == null) device.setText(text(".text.history.unknownTime") + " " + device.getText());
                     device.setSingleLine(true);
+                    device.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
+                    device.setMaxWidth(dp(144));
                     device.setPadding(dp(8), 0, 0, 0);
                     row.getInfoRow().addView(device);
                     row.setTooltipText(metadata(entry));
                     content.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                 } else if (entry.resource() instanceof MusicCollection collection) {
                     LinearLayout item = new LinearLayout(getContext());
-                    item.setOrientation(VERTICAL);
+                    item.setOrientation(LinearLayout.VERTICAL);
                     item.addView(new MusicCollectionCard(getContext(), collection));
                     TextView details = label(metadata(entry));
                     details.setMaxWidth(dp(164));

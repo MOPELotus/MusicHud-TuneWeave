@@ -4,6 +4,7 @@ import indi.mopelotus.musichud.client.ui.hud.pipelines.Std140BufferWriter;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.Std140BufferWriter.Calculator;
 import indi.mopelotus.musichud.client.ui.hud.pipelines.HudUniform;
 import indi.mopelotus.musichud.client.ui.hud.renderer.HudRenderContext;
+import indi.mopelotus.musichud.client.ui.hud.layout.LayoutTarget;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import org.joml.Matrix3x2f;
@@ -11,7 +12,7 @@ import org.joml.Matrix4f;
 
 @EqualsAndHashCode
 @Getter
-public class Layout implements HudUniform {
+public class Layout implements HudUniform, LayoutTarget {
     public static final int UBO_SIZE = new Calculator().putMat4f().putVec4().align(16).get(); // pad to 16-byte alignment (std140)
     private volatile float x, y, width, height;
     private volatile float radius;
@@ -129,6 +130,16 @@ public class Layout implements HudUniform {
     public void setAlpha(float alpha) {
         this.alpha = Float.isFinite(alpha) ? Math.clamp(alpha, 0f, 1f) : 0f;
         this.dirty = true;
+    }
+
+    @Override
+    public void setBounds(float x, float y, float width, float height) {
+        if (this.x == x && this.y == y && this.width == width && this.height == height) return;
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+        dirty = true;
     }
 
     public void setX(float x) {

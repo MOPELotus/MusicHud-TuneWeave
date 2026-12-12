@@ -142,6 +142,29 @@ class StaggeredLyricLifecycleTest {
         }
     }
 
+    @Test void staticLyricsReplaceTimedRowsWithoutFollowingOrRetainingAStaleHighlight() throws Exception {
+        try (var e = new Environment(fixtures, context)) {
+            e.switchTo(1, first);
+            e.highlight(first);
+            var detail = MusicDetail.fromTuneWeave(2, "qq:2", "plain", "album", 3000, null, List.of());
+            e.now.getClass().getField("detail").set(e.now, detail);
+            var plain = List.of(LyricLine.builder().type(LyricLine.Type.UNSYNCED).text("A").build(),
+                    LyricLine.builder().type(LyricLine.Type.UNSYNCED).text("B").build());
+            e.viewType.getMethod("switchLyrics", MusicDetail.class, Collection.class).invoke(e.view, detail, plain);
+            e.attached(true);
+            e.drainHighlights();
+            e.call("resyncToCurrentLyric");
+            assertTrue(e.rows().isEmpty());
+            assertEquals("A\nB", ((icyllis.modernui.widget.TextView) e.field("plainTextView")).getText().toString());
+            assertNull(e.field("justHighlightedLyricLine"));
+            assertEquals(false, e.field("continueUpdate"));
+            e.clear();
+            assertNull(e.field("plainTextView"));
+            e.switchTo(3, second);
+            e.assertRows(second);
+        }
+    }
+
     static final class Environment extends URLClassLoader {
         private static final String ROOT = "indi.mopelotus.musichud.";
         private static final String COMPONENT = ROOT + "client.ui.components.";

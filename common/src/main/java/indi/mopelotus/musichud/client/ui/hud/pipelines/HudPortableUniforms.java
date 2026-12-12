@@ -21,6 +21,8 @@ public final class HudPortableUniforms {
                 emit(bytes, sink, "u_Secondary", 16, 4);
                 emit(bytes, sink, "u_Bright", 32, 4);
                 emit(bytes, sink, "u_Dark", 48, 4);
+                emit(bytes, sink, "u_Backdrop", 64, 4);
+                emit(bytes, sink, "u_Artwork", 80, 4);
             }
             case "MHProgressStyle" -> {
                 emit(bytes, sink, "u_Gradient", 0, 3);

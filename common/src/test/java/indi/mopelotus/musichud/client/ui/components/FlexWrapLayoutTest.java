@@ -78,6 +78,22 @@ class FlexWrapLayoutTest {
         assertEquals(0f, b.getTranslationY());
     }
 
+    @Test void thresholdWrapKeepsLaterActionsInOrderAndReflowsAfterResize() {
+        var layout = layout();
+        View title = child(30, 20), controls = child(60, 20), trailing = child(10, 20);
+        layout.addView(title);
+        layout.addView(controls);
+        layout.addView(trailing);
+        layout.setWrapThresholdRatio(controls, .5f);
+        measureAndLayout(layout, 100);
+        assertEquals(20, controls.getTop());
+        assertEquals(20, trailing.getTop());
+        assertEquals(60, trailing.getLeft());
+        measureAndLayout(layout, 140);
+        assertEquals(0, controls.getTop());
+        assertEquals(90, trailing.getLeft());
+    }
+
     private FlexWrapLayout layout() {
         var layout = new FlexWrapLayout(context);
         layout.setAnimationsEnabled(false);
