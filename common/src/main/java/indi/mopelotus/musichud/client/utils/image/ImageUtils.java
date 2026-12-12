@@ -233,7 +233,7 @@ public class ImageUtils {
         headers.put("User-Agent", "MusicHud TuneWeave/1 (+" + MusicHud.PROJECT_URL + ")");
         headers.put("Accept", qqCdn ? "image/jpeg,image/png;q=0.9" : "image/png,image/jpeg,image/*;q=0.8");
         if (qqCdn) headers.put("Referer", "https://y.qq.com/");
-        try (InputStream stream = indi.mopelotus.musichud.client.audio.decoder.PcmAudioInput.openPublicMedia(url, headers)) {
+        try (InputStream stream = indi.mopelotus.musichud.client.audio.decoder.PcmAudioInput.openPublicMedia(artworkRequestUrl(uri), headers)) {
             byte[] bytes = ImageInputLimits.read(stream);
             return streamProcessor.apply(new java.io.ByteArrayInputStream(bytes));
         }
@@ -242,6 +242,20 @@ public class ImageUtils {
     private static Bitmap decodeBounded(byte[] bytes, BitmapFactory.Options options) throws IOException {
         bytes = WebpImages.normalize(bytes);
         return ModernUiBitmapAdapter.decodeBounded(bytes, options);
+    }
+
+    // Unsized NetEase covers can exceed the pixel budget even on normal albums.
+    // Leave explicit thumbnails, signed queries, and all other origins untouched.
+    static String artworkRequestUrl(URI uri) {
+        String host = uri.getHost();
+        if (host != null && host.toLowerCase(java.util.Locale.ROOT).matches("p[0-9]+[.]music[.]126[.]net")
+                && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                && uri.getRawUserInfo() == null && uri.getPort() == -1
+                && uri.getRawQuery() == null && uri.getRawFragment() == null
+                && !uri.getRawPath().isEmpty()) {
+            return uri + "?param=1600y1600";
+        }
+        return uri.toString();
     }
 
     static boolean isQqImageHost(String host) {
