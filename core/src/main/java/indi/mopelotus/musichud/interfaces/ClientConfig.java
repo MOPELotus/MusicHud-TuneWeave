@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.interfaces;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.api.AutoConnectServerFilterType;
 import indi.mopelotus.musichud.beans.music.Quality;
+import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.ScrobbleMode;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
 import indi.mopelotus.musichud.platform.Environment;
@@ -55,6 +56,10 @@ public interface ClientConfig {
     boolean getEnableHud();
 
     void setEnableHud(boolean enableHud);
+
+    default QualityPriority getQualityPriority() { return QualityPriority.orderFromLegacy(getPrimaryChosenQuality()); }
+
+    default void setQualityPriority(QualityPriority priority) { setPrimaryChosenQuality(priority.first()); }
 
     Quality getPrimaryChosenQuality();
 
@@ -173,6 +178,38 @@ public interface ClientConfig {
     boolean isConfigured();
 
     void setConfigured(boolean configured);
+
+    int getGuiBackgroundBlurRadius();
+    default int getDefaultGuiBackgroundBlurRadius() { return 256; }
+    void setGuiBackgroundBlurRadius(int value);
+
+    int getHudBackgroundBlurRadius();
+    default int getDefaultHudBackgroundBlurRadius() { return 64; }
+    void setHudBackgroundBlurRadius(int value);
+
+    double getGuiBackgroundFluidOpacity();
+    default double getDefaultGuiBackgroundFluidOpacity() { return 1.0; }
+    void setGuiBackgroundFluidOpacity(double value);
+
+    double getHudBackgroundFluidOpacity();
+    default double getDefaultHudBackgroundFluidOpacity() { return 1.0; }
+    void setHudBackgroundFluidOpacity(double value);
+
+    double getGuiBackgroundSamplingBlackOverlay();
+    default double getDefaultGuiBackgroundSamplingBlackOverlay() { return 0.7; }
+    void setGuiBackgroundSamplingBlackOverlay(double value);
+
+    double getHudBackgroundSamplingBlackOverlay();
+    default double getDefaultHudBackgroundSamplingBlackOverlay() { return 0.7; }
+    void setHudBackgroundSamplingBlackOverlay(double value);
+
+    double getPanelOpacity();
+    default double getDefaultPanelOpacity() { return 0.2; }
+    void setPanelOpacity(double value);
+
+    double getPanelBrightness();
+    default double getDefaultPanelBrightness() { return 0.25; }
+    void setPanelBrightness(double value);
 
     double getMainScreenAdditionalBackgroundDarken();
 

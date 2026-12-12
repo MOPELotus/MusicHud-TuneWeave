@@ -12,6 +12,7 @@ import indi.mopelotus.musichud.beans.music.FormatType;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.MusicResourceInfo;
 import indi.mopelotus.musichud.beans.music.Quality;
+import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
@@ -36,6 +37,47 @@ final class TuneWeavePlaybackService {
 
     TuneWeavePlaybackService(TuneWeaveGateway gateway) {
         this.gateway = Objects.requireNonNull(gateway);
+    }
+
+    MusicResourceInfo resolvePreferred(MusicDetail track, QualityPriority priority) {
+        // TuneWeave owns provider selection and may already return a usable fallback. Never repeat
+        // a Uni POST, a live station lookup or an account/network failure as a quality probe.
+        if (track == null || track.isClientHostedUni() || track.isCloudSource()
+                || !"track".equals(track.getSourceKind())) {
+            return resolve(track, priority.first());
+        }
+        return chooseStream(priority, quality -> resolve(track, quality));
+    }
+
+    static MusicResourceInfo chooseStream(QualityPriority priority,
+                                          java.util.function.Function<Quality, MusicResourceInfo> resolve) {
+        List<Quality> order = priority.enabledOrder();
+        MusicResourceInfo best = MusicResourceInfo.NONE;
+        int bestRank = order.size();
+        for (int i = 0; i < bestRank; i++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            MusicResourceInfo candidate;
+            try {
+                candidate = resolve.apply(order.get(i));
+            } catch (TuneWeaveApiClient.TuneWeaveException failure) {
+                if (best == MusicResourceInfo.NONE || failure.getStatusCode() == 401
+                        || failure.getStatusCode() == 403 || Thread.currentThread().isInterrupted()) throw failure;
+                return best;
+            }
+            if (candidate == null || candidate.getUrl().isBlank()) continue;
+            Quality actual = candidate.getActualQuality().canonical();
+            if (actual == Quality.NONE) return best == MusicResourceInfo.NONE ? candidate : best;
+            int rank = order.indexOf(actual);
+            if (rank < 0) {
+                // Disabled qualities are never requested. Keep a service-selected substitute
+                // playable as a last resort if the provider offers no preferred tier.
+                if (best == MusicResourceInfo.NONE) best = candidate;
+            } else if (rank < bestRank) {
+                best = candidate;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 
     MusicResourceInfo resolve(MusicDetail musicDetail, Quality quality) {

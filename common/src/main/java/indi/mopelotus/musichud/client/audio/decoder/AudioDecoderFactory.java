@@ -85,12 +85,8 @@ public final class AudioDecoderFactory {
       return new AudioDecodeProbe(
           normalizedIdentifier,
           declaredFormat,
-          decoder instanceof ManagedAudioDecoder managed
-              ? managed.detectedFormat()
-              : FormatType.GENERIC,
-          decoder instanceof ManagedAudioDecoder managed
-              ? managed.backendName()
-              : decoder.getClass().getSimpleName(),
+          decoder.detectedFormat(),
+          decoder.backendName(),
           decoder.getFrameSize()
               / (decoder.getSampleEncoding() == AudioDecoder.SampleEncoding.PCM_F32_LE ? 4 : 2),
           decoder.getSampleRate(),
