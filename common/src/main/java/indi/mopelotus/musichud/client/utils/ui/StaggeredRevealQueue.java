@@ -51,6 +51,14 @@ public final class StaggeredRevealQueue implements View.OnAttachStateChangeListe
         revealed.remove(id);
     }
 
+    /** Scrolling faster than the entrance wave must never hide the destination viewport. */
+    public void finishBatch() {
+        stopObserving();
+        revealed.addAll(pending.values());
+        pending.clear();
+        finishRunning();
+    }
+
     public void clear() {
         stopObserving();
         pending.clear();
