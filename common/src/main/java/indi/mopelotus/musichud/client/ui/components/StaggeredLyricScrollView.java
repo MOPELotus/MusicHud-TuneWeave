@@ -25,7 +25,6 @@ import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.lyric.LineBlurRenderer;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneOffscreen;
-import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
 import indi.mopelotus.musichud.client.utils.ui.SpringValue;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
@@ -165,7 +164,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     private volatile long rowsGeneration;
     private boolean followingSuspended;
     private ObjectAnimator switchAnimator;
-    private ObjectAnimator alphaAnimator;
     private Collection<LyricLine> requestedLyrics;
     @Setter
     @Getter
@@ -207,8 +205,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         super(context);
         setVerticalScrollBarEnabled(false);
         setHorizontalScrollBarEnabled(false);
-
-        setAlpha(0);
 
         container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -293,7 +289,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         requestedLyrics = List.of();
         ++rowsGeneration;
         cancelSwitchAnimation();
-        cancelAlphaAnimation();
         stopUpdateLoop();
         removeCallbacks(autoRecenterRunnable);
         pendingHighlightLine.set(null);
@@ -309,7 +304,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         requestedLyrics = next;
         long expectedRows = ++rowsGeneration;
         cancelSwitchAnimation();
-        cancelAlphaAnimation();
         stopUpdateLoop();
         removeCallbacks(autoRecenterRunnable);
         if (container.getChildCount() == 0 || !isAttachedToWindow() || followingSuspended) {
@@ -366,12 +360,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         if (animation != null) animation.cancel();
     }
 
-    private void cancelAlphaAnimation() {
-        ObjectAnimator animation = alphaAnimator;
-        alphaAnimator = null;
-        if (animation != null) animation.cancel();
-    }
-
     private void postCurrentRows(Runnable action) {
         long expectedRows = rowsGeneration;
         post(() -> {
@@ -389,6 +377,9 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         plainTextView = null;
         plainTextMode = false;
 
+        // HomeView animates the outer view. Hide only the new rows until their scroll
+        // position has been synchronized, so a track change never flashes the old offset.
+        container.setAlpha(0f);
         if (lyrics == null || lyrics.isEmpty()) return;
         Context context = getContext();
         if (isStaticLyrics(lyrics)) {
@@ -492,12 +483,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             startUpdateLoop();
         }
 
-        cancelAlphaAnimation();
-        ObjectAnimator alpha = ObjectAnimator.ofFloat(this, View.ALPHA, getAlpha(), 1f);
-        alphaAnimator = alpha;
-        alpha.setDuration(300);
-        alpha.setInterpolator(Easing.EASE_OUT_QUAD);
-        alpha.start();
+        container.setAlpha(1f);
     }
 
     private boolean isContentLaidOut() {
@@ -808,7 +794,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         releaseFadeResources();
         ++rowsGeneration;
         cancelSwitchAnimation();
-        cancelAlphaAnimation();
         container.setTranslationX(0);
         pointerDown = false;
         super.onDetachedFromWindow();
@@ -1350,7 +1335,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         followingSuspended = true;
         lyricLineViewList.forEach(LyricLineView::releaseBlurSurfaces);
         releaseFadeResources();
-        cancelAlphaAnimation();
         cancelSwitchAnimation();
         if (!Objects.equals(currentLyrics, requestedLyrics)) replaceRows(requestedLyrics);
         container.setTranslationX(0);

@@ -1372,22 +1372,14 @@ public class SidebarView extends LinearLayout {
         musicListItem.bindData(musicDetail);
         musicListItem.setTag(item.queueUniqueID());
         LayoutParams layoutParams = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP_CONTENT);
-        layoutParams.setMargins(0, 0, 0, dp(4));
-
-        if (Minecraft.getInstance().player != null && musicDetail.getPusherInfo().getPlayerUUID().equals(Minecraft.getInstance().player.getUUID())) {
-            ImageButton removeButton = new ImageButton(getContext());
-            Image removeIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/trash_2.png");
-            removeButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            removeButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), removeIcon, dp(16), dp(16)));
-            InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                    .inset(dp(2))
-                    .cornerRadius(dp(4))
-                    .build();
-            background.applyBackgroundTo(removeButton);
-            removeButton.setOnClickListener(v -> {
-                MusicService.getInstance().sendRemoveMusicFromQueue(playQueueView.indexOfChild(musicListItem), item);
-            });
-            musicListItem.getButtonsLayout().addView(removeButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
+        layoutParams.setMargins(0, 0, 0, dp(10));
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && musicDetail.getPusherInfo().getPlayerUUID().equals(player.getUUID())) {
+            musicListItem.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/trash_2.png",
+                    I18n.get(MusicHud.MOD_ID + ".button.remove"), v -> {
+                        int index = playQueueView.indexOfChild(musicListItem);
+                        if (index >= 0) MusicService.getInstance().sendRemoveMusicFromQueue(index, item);
+                    });
         }
         musicListItem.setLayoutParams(layoutParams);
         playQueueView.addView(musicListItem, layoutParams);

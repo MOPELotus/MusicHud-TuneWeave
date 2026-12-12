@@ -22,7 +22,6 @@ import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.resources.language.I18n;
@@ -39,7 +38,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 public class MusicListItem extends LinearLayout {
-    public static final int imageSize = 56;
+    public static final int imageSize = 58;
     private static final MusicService musicService = MusicService.getInstance();
     private static final DateTimeFormatter PLAY_RECORD_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -48,9 +47,9 @@ public class MusicListItem extends LinearLayout {
     @Getter
     private UrlImageView albumImageView;
     private MarqueeTextView musicName;
-    private LinearLayout detailsRow;
-    private boolean compactActions;
-    private final int minimumDetailsWidth;
+    private LinearLayout thirdRow;
+    private LinearLayout provenance;
+    private TrackActionLayout actions;
     private boolean platformActionsEnabled = true;
 
     public void setPlatformActionsEnabled(boolean enabled) {
@@ -77,9 +76,6 @@ public class MusicListItem extends LinearLayout {
 
     public MusicListItem(Context context) {
         super(context);
-        // Match the pixel dimensions assigned to this row, even if GUI density changes
-        // while an existing virtualized item is reused.
-        minimumDetailsWidth = dp(imageSize + 8 + 160 + 10);
         initView(context);
     }
 
@@ -89,22 +85,17 @@ public class MusicListItem extends LinearLayout {
         setLayoutParams(musicLayoutParams);
         setGravity(Gravity.CENTER_VERTICAL);
 
-        detailsRow = new LinearLayout(context);
-        detailsRow.setOrientation(HORIZONTAL);
-        detailsRow.setGravity(Gravity.CENTER_VERTICAL);
-        addView(detailsRow, new LayoutParams(0, WRAP_CONTENT, 1));
-
         albumImageView = new UrlImageView(context);
         albumImageView.setCornerRadius(dp(4));
         albumImageView.setAspectRatio(1);
-        detailsRow.addView(albumImageView, new LayoutParams(dp(imageSize), dp(imageSize)));
+        addView(albumImageView, new LayoutParams(dp(imageSize), dp(imageSize)));
 
         LinearLayout musicTexts = new LinearLayout(context);
         musicTexts.setOrientation(VERTICAL);
         musicTexts.setGravity(Gravity.CENTER_VERTICAL);
         LayoutParams textsParams = new LayoutParams(0, WRAP_CONTENT, 1);
         textsParams.setMargins(dp(8), 0, 0, 0);
-        detailsRow.addView(musicTexts, textsParams);
+        addView(musicTexts, textsParams);
 
         LinearLayout row1 = new LinearLayout(context);
         row1.setOrientation(HORIZONTAL);
@@ -124,10 +115,14 @@ public class MusicListItem extends LinearLayout {
         row2.setMovementMethod(LinkMovementMethod.getInstance());
         musicTexts.addView(row2, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
+        thirdRow = new LinearLayout(context);
+        thirdRow.setGravity(Gravity.CENTER_VERTICAL);
+        musicTexts.addView(thirdRow, new LayoutParams(MATCH_PARENT, dp(22)));
+
         infoRow = new LinearLayout(context);
         infoRow.setOrientation(HORIZONTAL);
         infoRow.setGravity(Gravity.CENTER_VERTICAL);
-        musicTexts.addView(infoRow);
+        thirdRow.addView(infoRow, new LayoutParams(WRAP_CONTENT, MATCH_PARENT));
 
         durationText = new TextView(context);
         durationText.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -147,14 +142,6 @@ public class MusicListItem extends LinearLayout {
         params1.setMargins(0, 0, dp(12), 0);
         infoRow.addView(feeLabel, params1);
 
-        pusherInfo = new PusherWidget(context);
-        LayoutParams params2 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        params2.setMargins(0, 0, dp(12), 0);
-        infoRow.addView(pusherInfo, params2);
-
-        sourceButton = new PlaybackSourceLink(context);
-        infoRow.addView(sourceButton, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
         playRecordTimeText = new TextView(context);
         playRecordTimeText.setSingleLine(true);
         playRecordTimeText.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -163,24 +150,32 @@ public class MusicListItem extends LinearLayout {
         LayoutParams recordTimeParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         infoRow.addView(playRecordTimeText, recordTimeParams);
 
+        provenance = new LinearLayout(context);
+        provenance.setGravity(Gravity.CENTER_VERTICAL);
+        thirdRow.addView(provenance, new LayoutParams(0, MATCH_PARENT, 1));
+        pusherInfo = new PusherWidget(context);
+        sourceButton = new PlaybackSourceLink(context);
+        provenance.addView(pusherInfo);
+        provenance.addView(sourceButton);
+
         buttonsLayout = new LinearLayout(context);
-        buttonsLayout.setOrientation(HORIZONTAL);
         buttonsLayout.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutParams buttonsLayoutParams = new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 0);
-        buttonsLayoutParams.setMargins(0, 0, dp(10), 0);
-        addView(buttonsLayout, buttonsLayoutParams);
-
-        InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
-                .inset(dp(2))
-                .backgroundColor(Theme.GHOST_BUTTON_STATES)
-                .cornerRadius(dp(4)).build();
         addToPlaylistButton = new ModifyPlaylistTrackModalButton(context);
-        backgroundFactory.applyBackgroundTo(addToPlaylistButton);
-        buttonsLayout.addView(addToPlaylistButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
-
         likeButton = new ToggleTrackLikeStateButton(context);
-        backgroundFactory.applyBackgroundTo(likeButton);
-        buttonsLayout.addView(likeButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
+        buttonsLayout.addView(addToPlaylistButton, new LayoutParams(dp(40), dp(40)));
+        buttonsLayout.addView(likeButton, new LayoutParams(dp(40), dp(40)));
+        actions = new TrackActionLayout(this, thirdRow, infoRow, provenance, buttonsLayout);
+        applyCompactMode(false);
+    }
+
+    private void applyCompactMode(boolean compact) {
+        musicName.setTextSize(compact ? Theme.TEXT_SIZE_NORMAL : Theme.TEXT_SIZE_LARGE);
+        pusherInfo.setIconOnly(compact);
+        sourceButton.setIconOnly(compact);
+        LayoutParams requester = new LayoutParams(compact ? dp(22) : WRAP_CONTENT, MATCH_PARENT);
+        requester.rightMargin = compact ? 0 : dp(12);
+        pusherInfo.setLayoutParams(requester);
+        sourceButton.setLayoutParams(new LayoutParams(compact ? dp(22) : WRAP_CONTENT, MATCH_PARENT));
     }
 
     public ImageButton addActionButton(String iconPath, CharSequence tooltip, View.OnClickListener listener) {
@@ -193,8 +188,6 @@ public class MusicListItem extends LinearLayout {
         button.setContentDescription(tooltip);
         Tooltip.attach(button, tooltip);
         button.setOnClickListener(listener);
-        InsetBackgroundFactory.builder().inset(dp(1)).cornerRadius(dp(4))
-                .backgroundColor(Theme.GHOST_BUTTON_STATES).build().applyBackgroundTo(button);
         buttonsLayout.addView(button, new LayoutParams(dp(40), dp(40)));
         return button;
     }
@@ -205,26 +198,9 @@ public class MusicListItem extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        buttonsLayout.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        int available = MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight();
-        boolean compact = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
-                && buttonsLayout.getVisibility() != GONE
-                && available < minimumDetailsWidth + buttonsLayout.getMeasuredWidth() + (compactActions ? dp(16) : 0);
-        if (compact != compactActions) {
-            compactActions = compact;
-            setOrientation(compact ? VERTICAL : HORIZONTAL);
-            LayoutParams details = (LayoutParams) detailsRow.getLayoutParams();
-            details.width = compact ? MATCH_PARENT : 0;
-            details.weight = compact ? 0 : 1;
-            detailsRow.setLayoutParams(details);
-            LayoutParams actions = (LayoutParams) buttonsLayout.getLayoutParams();
-            actions.height = compact ? WRAP_CONTENT : MATCH_PARENT;
-            actions.gravity = compact ? Gravity.END : Gravity.CENTER_VERTICAL;
-            actions.topMargin = compact ? dp(4) : 0;
-            buttonsLayout.setLayoutParams(actions);
-            musicName.setTextSize(compact ? Theme.TEXT_SIZE_NORMAL : Theme.TEXT_SIZE_LARGE);
-        }
+        int width = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                ? getWidth() : MeasureSpec.getSize(widthMeasureSpec);
+        if (actions.update(width)) applyCompactMode(actions.isCompact());
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
