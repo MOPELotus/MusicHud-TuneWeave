@@ -49,8 +49,11 @@ public class SearchMusicResultView extends ViewportListLayout<MusicDetail, Music
     public static void setResult(List<MusicDetail> values) {
         results.replace(values); if (instance != null) instance.refresh();
     }
-    public void refresh() { resetItems(results.snapshot() == null ? List.of() : results.snapshot()); }
-    public void append(List<MusicDetail> page) { results.append(page); syncItems(results.snapshot()); }
+    public void refresh() { resetItems(results.snapshot()); }
+    public static void append(List<MusicDetail> page) {
+        results.append(page);
+        if (instance != null) instance.syncItems(results.snapshot());
+    }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); instance = this; refresh(); }
     @Override protected void onDetachedFromWindow() { if (instance == this) instance = null; super.onDetachedFromWindow(); }
 }

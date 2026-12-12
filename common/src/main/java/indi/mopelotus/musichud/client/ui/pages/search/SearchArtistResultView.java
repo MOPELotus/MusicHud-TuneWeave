@@ -20,7 +20,10 @@ public class SearchArtistResultView extends VirtualizedCardGrid<Artist> {
         results.replace(values); if (instance != null) instance.refresh();
     }
     public void refresh() { setItems(results.snapshot()); }
-    public void append(List<Artist> page) { results.append(page); refresh(); }
+    public static void append(List<Artist> page) {
+        results.append(page);
+        if (instance != null) instance.syncItems(results.snapshot());
+    }
     private static ArtistCard artistCard(Context context, Artist item) {
         var card = new ArtistCard(context); card.bindData(item); return card;
     }

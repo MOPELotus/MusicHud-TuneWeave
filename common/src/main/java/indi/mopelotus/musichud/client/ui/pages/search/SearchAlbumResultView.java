@@ -35,7 +35,10 @@ public class SearchAlbumResultView extends VirtualizedCardGrid<Object> {
         results.replace(values == null ? null : new java.util.ArrayList<>(values)); if (instance != null) instance.refresh();
     }
     public void refresh() { setItems(results.snapshot()); }
-    public void append(List<?> page) { results.append(new java.util.ArrayList<>(page)); refresh(); }
+    public static void append(List<?> page) {
+        results.append(new java.util.ArrayList<>(page));
+        if (instance != null) instance.syncItems(results.snapshot());
+    }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); instance = this; refresh(); }
     @Override protected void onDetachedFromWindow() { if (instance == this) instance = null; super.onDetachedFromWindow(); }
 }
