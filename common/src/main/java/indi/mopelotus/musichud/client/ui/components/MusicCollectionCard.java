@@ -122,6 +122,7 @@ public class MusicCollectionCard extends LinearLayout {
             {
                 musicTrackCountView = new TextView(context);
                 musicTrackCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+                musicTrackCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
                 musicTrackCountView.setText(buildCountText(String.valueOf(playlist.getMusicTrackCount()), playlistIcon(playlist)));
                 LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
                 params1.setMargins(0, 0, dp(8), 0);
@@ -130,6 +131,7 @@ public class MusicCollectionCard extends LinearLayout {
             {
                 playedCountView = new TextView(context);
                 playedCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+                playedCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
                 playedCountView.setText(buildCountText(indi.mopelotus.musichud.client.utils.CountFormatter.formatCount(playlist.getDisplayPlayedCount()), ICON_AUDIO_LINES));
                 texts.addView(playedCountView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
             }
@@ -137,6 +139,7 @@ public class MusicCollectionCard extends LinearLayout {
             {
                 musicTrackCountView = new TextView(context);
                 musicTrackCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+                musicTrackCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
                 musicTrackCountView.setText(buildCountText(String.valueOf(album.getMusicTrackCount()), ICON_DISC_ALBUM));
                 LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
                 params1.setMargins(0, 0, dp(8), 0);
@@ -146,6 +149,7 @@ public class MusicCollectionCard extends LinearLayout {
             if (!type.isBlank()) {
                 albumTypeView = new TextView(context);
                 albumTypeView.setTextSize(Theme.TEXT_SIZE_NORMAL);
+                albumTypeView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
                 albumTypeView.setText(buildCountText(mappedAlbumType(type), ICON_LAYOUT_GRID));
                 texts.addView(albumTypeView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
             }
@@ -211,11 +215,9 @@ public class MusicCollectionCard extends LinearLayout {
             }
         } else {
             PusherWidget pusherRow = new PusherWidget(context);
+            pusherRow.setIconOnly(true);
             pusherRow.bind(pusherInfo);
-
-            LayoutParams pusherParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            pusherParams.setMargins(dp(4), dp(4), 0, dp(4));
-            content.addView(pusherRow, pusherParams);
+            buttons.addView(pusherRow, new LayoutParams(dp(22), dp(22)));
         }
 
         if (!isPrivatePlaylistToUser) {

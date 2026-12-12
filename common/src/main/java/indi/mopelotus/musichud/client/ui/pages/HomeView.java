@@ -202,6 +202,7 @@ public class HomeView extends ViewGroup {
         layoutTransition.setDuration(LAYOUT_TRANSITION_DURATION);
         // Start the reflow together with the lyric fade instead of waiting a whole default cycle.
         layoutTransition.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0);
+        layoutTransition.setStartDelay(LayoutTransition.APPEARING, 0);
         // Attached only after the initial children exist so building the page does not animate.
         setLayoutTransition(layoutTransition);
 

@@ -30,7 +30,6 @@ import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
-import indi.mopelotus.musichud.interfaces.IClientLoginService;
 import indi.mopelotus.musichud.interfaces.Unregister;
 import net.minecraft.client.resources.language.I18n;
 import org.apache.logging.log4j.Logger;
@@ -61,14 +60,24 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
             var resources = getContext().getResources();
             setImageDrawable(new ScaledImageDrawable(resources, icon, dp(16), dp(16)));
         }
-        loginStateUnregister = LoginService.getInstance().addLoginStateListener(state ->
-                MuiModApi.postToUiThread(() -> updateLoginState(state == IClientLoginService.LoginState.LOGGED_IN)));
         updateLoginState(LoginService.getInstance().isLogined());
         setOnClickListener(v -> {
             if (musicDetail != null && !musicDetail.equals(MusicDetail.NONE)) {
                 showModal();
             }
         });
+    }
+
+    // Compact layout moves the same button between containers. Reconnect on every attach.
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        var login = LoginService.getInstance();
+        loginStateUnregister = login.addLoginStateListener(ignored ->
+                MuiModApi.postToUiThread(() -> {
+                    if (isAttachedToWindow()) updateLoginState(login.isLogined());
+                }));
+        updateLoginState(login.isLogined());
     }
 
     private void updateLoginState(boolean loggedIn) {
