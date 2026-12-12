@@ -9,6 +9,7 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.hud.renderer.EditorBackdropRegions;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneCanvasLayer;
@@ -25,6 +26,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
 
     private final int cornerRadius;
     private final int blurRadius;
+    private final Object screenPanel;
     private final SceneBlurSlot blurSlot = new SceneBlurSlot();
     private final SceneBlurPainter painter = new SceneBlurPainter();
     /** Device-pixel blur region; only grows, so animated bounds do not rebuild the pyramid. */
@@ -38,7 +40,8 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     private boolean loggedLayerFailure;
     private boolean loggedSnapshotFailure;
 
-    public LayerBackdropBlurDrawable(int cornerRadius, int blurRadius) {
+    public LayerBackdropBlurDrawable(int cornerRadius, int blurRadius, boolean screen) {
+        screenPanel = screen ? new Object() : null;
         this.cornerRadius = Math.max(0, cornerRadius);
         this.blurRadius = Math.max(0, blurRadius);
     }
@@ -80,6 +83,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     }
 
     private void releaseSurfaces() {
+        if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
         blurSlot.unregister();
         painter.close();
     }
@@ -88,6 +92,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     public void setAlpha(float alpha) {
         if (this.alpha != alpha) {
             this.alpha = alpha;
+            if (screenPanel != null && alpha <= 0.001f) EditorBackdropRegions.hide(screenPanel);
             invalidateSelf();
         }
     }
@@ -101,6 +106,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     public boolean setVisible(boolean visible, boolean restart) {
         boolean changed = super.setVisible(visible, restart);
         if (!visible) {
+            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
             // Hidden panels keep their slot registered, so the result of the last visible frame
             // would otherwise be drawn again before a fresh one is ready.
             blurSlot.discardPublished();
@@ -110,24 +116,36 @@ public final class LayerBackdropBlurDrawable extends Drawable {
 
     @Override
     public void draw(@NotNull Canvas canvas) {
-        if (released || failed || blurRadius <= 0 || alpha <= 0.001f) {
+        if (released || (failed && screenPanel == null) || blurRadius <= 0 || alpha <= 0.001f || !isVisible()) {
+            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
             return;
         }
         var bounds = getBounds();
         if (bounds.width() <= 0 || bounds.height() <= 0 || !(canvas instanceof ArcCanvas arc)) {
-            return;
-        }
-        Surface layer = SceneCanvasLayer.resolve(arc.getCanvas());
-        if (!(layer instanceof GraniteSurface)) {
-            if (!loggedLayerFailure) {
-                loggedLayerFailure = true;
-                LOGGER.warn("Drop blur: cannot resolve the UI layer surface");
-            }
+            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
             return;
         }
         Rect2i device = new Rect2i();
         arc.getMatrix().mapRect(bounds.left, bounds.top, bounds.right, bounds.bottom, device);
         if (device.width() <= 0 || device.height() <= 0) {
+            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
+            return;
+        }
+        Surface layer = SceneCanvasLayer.resolve(arc.getCanvas());
+        if (screenPanel != null) {
+            // Screen blur only needs the footprint, even if there is no readable UI layer.
+            EditorBackdropRegions.show(screenPanel, new EditorBackdropRegions.Panel(
+                    layer != null ? layer.getWidth() : arc.getCanvas().getBaseLayerWidth(),
+                    layer != null ? layer.getHeight() : arc.getCanvas().getBaseLayerHeight(),
+                    device.left(), device.top(), device.right(), device.bottom(),
+                    cornerRadius, blurRadius, alpha));
+        }
+        if (failed) return;
+        if (!(layer instanceof GraniteSurface)) {
+            if (!loggedLayerFailure) {
+                loggedLayerFailure = true;
+                LOGGER.warn("Drop blur: cannot resolve the UI layer surface");
+            }
             return;
         }
         // The blur bleeds outside the bounds, so capture a padded region when the layer allows it.
