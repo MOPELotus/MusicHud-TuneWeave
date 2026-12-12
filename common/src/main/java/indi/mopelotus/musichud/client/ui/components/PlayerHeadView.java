@@ -43,6 +43,16 @@ public class PlayerHeadView extends FrameLayout {
     private Identifier lastRenderedSkin;
     private Image faceImage;
     private Image hatImage;
+    private Runnable onAvatarStateChanged;
+
+    public void setOnAvatarStateChangedListener(Runnable listener) {
+        onAvatarStateChanged = listener;
+    }
+
+    public boolean isAvatarReady() {
+        return faceImage != null;
+    }
+
     private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
 //        if (RenderSystem.isOnRenderThread()) {
         updateHeadImage();
@@ -153,6 +163,7 @@ public class PlayerHeadView extends FrameLayout {
                     hatImage = nextHat;
                     nextFace = nextHat = null;
                     lastRenderedSkin = skin;
+                    if (onAvatarStateChanged != null) onAvatarStateChanged.run();
                 } finally {
                     ClientGraphicsResources.releaseImage(nextFace);
                     ClientGraphicsResources.releaseImage(nextHat);
@@ -170,11 +181,13 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     private void clearImages() {
+        boolean wasReady = isAvatarReady();
         faceView.setImageDrawable(null);
         hatView.setImageDrawable(null);
         ClientGraphicsResources.releaseImage(faceImage);
         ClientGraphicsResources.releaseImage(hatImage);
         faceImage = hatImage = null;
+        if (wasReady && onAvatarStateChanged != null) onAvatarStateChanged.run();
     }
 
     private @NotNull PlayerHeadView.SkinImageResult loadSkinImage() {

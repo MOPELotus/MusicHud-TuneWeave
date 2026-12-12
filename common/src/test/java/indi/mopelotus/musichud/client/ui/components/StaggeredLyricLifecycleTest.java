@@ -153,7 +153,13 @@ class StaggeredLyricLifecycleTest {
             e.viewType.getMethod("switchLyrics", MusicDetail.class, Collection.class).invoke(e.view, detail, plain);
             e.attached(true);
             e.drainHighlights();
+            var content = (icyllis.modernui.widget.LinearLayout) e.field("container");
+            var outer = (icyllis.modernui.view.View) e.view;
+            outer.setAlpha(0.6f);
+            assertEquals(0f, content.getAlpha());
             e.call("resyncToCurrentLyric");
+            assertEquals(1f, content.getAlpha());
+            assertEquals(0.6f, outer.getAlpha());
             assertTrue(e.rows().isEmpty());
             assertEquals("A\nB", ((icyllis.modernui.widget.TextView) e.field("plainTextView")).getText().toString());
             assertNull(e.field("justHighlightedLyricLine"));
