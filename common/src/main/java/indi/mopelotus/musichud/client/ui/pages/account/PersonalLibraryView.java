@@ -5,6 +5,10 @@ import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.ViewGroup;
+import icyllis.modernui.view.Gravity;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.TextUtils;
+import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.*;
@@ -36,19 +40,8 @@ public final class PersonalLibraryView extends LinearLayout {
                                 TuneWeavePersonalLibrary.Entry collection) {
         super(context); this.platform = platform; this.kind = kind; this.collection = collection;
         setOrientation(VERTICAL);
-        LinearLayout header = new LinearLayout(context);
-        Button back = new Button(context); back.setText(I18n.get(MusicHud.MOD_ID + ".button.back"));
-        back.setOnClickListener(v -> { var router = RouterContainer.getInstance(); if (router != null) router.popNavigate(); });
-        indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(0)
-                .padding(new indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory.Padding(dp(12), dp(6), dp(12), dp(6)))
-                .build().applyBackgroundTo(back);
-        header.addView(back, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        TextView title = new TextView(context); title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR); title.setTextSize(Theme.TEXT_SIZE_LARGE);
-        title.setText(collection == null ? I18n.get(MusicHud.MOD_ID + ".library." + kind.key()) : collection.name());
-        var titleParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
-        titleParams.setMargins(dp(12), 0, dp(8), 0);
-        header.addView(title, titleParams);
-        Button refresh = new Button(context); refresh.setText(I18n.get(MusicHud.MOD_ID + ".button.refresh")); refresh.setOnClickListener(v -> load()); styleAction(refresh); header.addView(refresh);
+        String section = I18n.get(MusicHud.MOD_ID + ".library." + kind.key());
+        LinearLayout header = AccountChrome.toolbar(context, section, this::load);
         if (collection != null && collection.resourceKind().equals("digital_album") && platform == TuneWeavePlatform.MIGU) {
             ToggleSubscribeButton subscription = new ToggleSubscribeButton(context);
             subscription.bindState(new indi.mopelotus.musichud.beans.state.ISubscribeState<TuneWeavePersonalLibrary.Entry>() {
@@ -75,14 +68,42 @@ public final class PersonalLibraryView extends LinearLayout {
             });
             header.addView(subscription, new LayoutParams(dp(40), dp(40)));
         }
-        header.setGravity(icyllis.modernui.view.Gravity.CENTER_VERTICAL);
-        var headerParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        headerParams.setMargins(0, dp(24), 0, dp(16)); addView(header, headerParams);
-        status = new TextView(context); status.setTextColor(Theme.SECONDARY_TEXT_COLOR); status.setOnClickListener(v -> load()); addView(status);
         ClampingScrollView scroll = new ClampingScrollView(context);
-        content = new LinearLayout(context); content.setOrientation(VERTICAL);
-        scroll.addView(content, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(VERTICAL);
+        scroll.addView(body, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        addView(AccountChrome.route(header, scroll), new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        if (collection != null) {
+            LinearLayout identity = new LinearLayout(context);
+            identity.setGravity(Gravity.CENTER_VERTICAL);
+            identity.setPadding(dp(6), dp(4), dp(6), dp(16));
+            UrlImageView artwork = new UrlImageView(context);
+            artwork.setCornerRadius(dp(12));
+            artwork.loadUrl(collection.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : collection.coverUrl());
+            identity.addView(artwork, new LayoutParams(dp(96), dp(96)));
+            TextView title = new TextView(context);
+            title.setText(collection.name());
+            title.setTextStyle(TextPaint.BOLD);
+            title.setTextSize(Theme.TEXT_SIZE_LARGER);
+            title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+            title.setMaxLines(3);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setTooltipText(collection.name());
+            LayoutParams titleParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+            titleParams.leftMargin = dp(16);
+            identity.addView(title, titleParams);
+            body.addView(identity, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        }
+        status = new TextView(context);
+        status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        status.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(12), dp(16), dp(12), dp(16));
+        status.setOnClickListener(v -> load());
+        body.addView(status, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        content = new LinearLayout(context);
+        content.setOrientation(VERTICAL);
+        body.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); tasks.attach(); load(); }
     @Override protected void onDetachedFromWindow() { tasks.detach(); super.onDetachedFromWindow(); }
@@ -94,19 +115,49 @@ public final class PersonalLibraryView extends LinearLayout {
         }, failure -> failed());
         else tasks.load(partial -> service.loadPersonalLibraryTracks(collection), this::renderTracks, failure -> failed());
     }
-    private void failed() { status.setVisibility(VISIBLE); status.setText(I18n.get(MusicHud.MOD_ID + ".button.loadingError")); }
-    private void ready(boolean empty) { status.setVisibility(empty ? VISIBLE : GONE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.searchNoMoreResult")); }
+    private void failed() {
+        status.setVisibility(VISIBLE);
+        status.setText(I18n.get(MusicHud.MOD_ID + ".button.loadingError") + " · " + I18n.get(MusicHud.MOD_ID + ".button.retry"));
+    }
+    private void ready(boolean empty) { status.setVisibility(empty ? VISIBLE : GONE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.programs.empty")); }
     private void renderEntries(List<TuneWeavePersonalLibrary.Entry> entries) {
         currentEntries = List.copyOf(entries);
         content.removeAllViews(); ready(entries.isEmpty());
         Object account = MusicEntityCache.captureGeneration();
         VirtualizedCardGrid<TuneWeavePersonalLibrary.Entry> grid = new VirtualizedCardGrid<>(getContext(), 174, 280, entry -> {
             String detail = entry.status().isBlank() ? "" : I18n.get(MusicHud.MOD_ID + ".library.status." + entry.status());
-            var card = new CollectionPreviewCard(getContext(), entry.coverUrl(), entry.name(), detail, "");
+            LinearLayout card = new LinearLayout(getContext());
+            card.setOrientation(VERTICAL);
+            InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(1))
+                    .padding(new InsetBackgroundFactory.Padding(dp(6), dp(6), dp(6), dp(6)))
+                    .build().applyBackgroundTo(card);
+            UrlImageView artwork = new UrlImageView(getContext());
+            artwork.setCornerRadius(dp(10));
+            artwork.loadUrl(entry.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : entry.coverUrl());
+            card.addView(artwork, new LayoutParams(dp(160), dp(160)));
+            TextView title = new TextView(getContext());
+            title.setText(entry.name());
+            title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+            title.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            title.setTextStyle(TextPaint.BOLD);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setPadding(dp(2), dp(8), dp(2), dp(4));
+            card.addView(title, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            card.setTooltipText(detail.isBlank() ? entry.name() : entry.name() + "\n" + detail);
             if (!detail.isBlank()) {
-                var label = new TextView(getContext()); label.setText(detail); label.setMaxLines(3);
-                label.setTextSize(Theme.TEXT_SIZE_SMALL); label.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-                card.addView(label, new LinearLayout.LayoutParams(dp(156), LayoutParams.WRAP_CONTENT));
+                TextView label = new TextView(getContext());
+                label.setText(detail);
+                label.setMaxLines(3);
+                label.setTextSize(Theme.TEXT_SIZE_SMALL);
+                label.setTextColor(switch (entry.status()) {
+                    case "pending" -> Theme.WARN_TEXT_COLOR;
+                    case "rejected" -> Theme.ERROR_TEXT_COLOR;
+                    case "approved" -> Theme.PRIMARY_COLOR;
+                    default -> Theme.SECONDARY_TEXT_COLOR;
+                });
+                label.setPadding(dp(2), 0, dp(2), dp(6));
+                card.addView(label, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
             }
             if (!entry.reference().isBlank()) card.setOnClickListener(v -> {
                 if (!tasks.isCurrent() || account != MusicEntityCache.captureGeneration()) return;
@@ -119,18 +170,13 @@ public final class PersonalLibraryView extends LinearLayout {
                 Button delete = new Button(getContext());
                 delete.setText(I18n.get(MusicHud.MOD_ID + ".button.deleteSubmissionRecords"));
                 delete.setOnClickListener(v -> confirmDeleteRecords(entry));
-                styleAction(delete);
+                AccountChrome.styleButton(delete, false);
+                delete.setTextColor(Theme.ERROR_TEXT_COLOR);
                 card.addView(delete, new LayoutParams(dp(156), LayoutParams.WRAP_CONTENT));
             }
             return card;
         });
         grid.setItems(entries); content.addView(grid, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-    }
-    private void styleAction(Button button) {
-        indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory.builder()
-                .cornerRadius(dp(4)).inset(dp(1))
-                .padding(new indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
-                .build().applyBackgroundTo(button);
     }
     private void confirmDeleteRecords(TuneWeavePersonalLibrary.Entry entry) {
         var binding = tasks.capture();

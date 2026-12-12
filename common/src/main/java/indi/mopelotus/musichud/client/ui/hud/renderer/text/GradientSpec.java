@@ -17,8 +17,16 @@ import java.util.Arrays;
 public final class GradientSpec {
     private final float[] positions;
     private final int[] colors;
+    private final TextEdgeFade edgeFade;
+    private final float advance;
 
     private GradientSpec(float[] positions, int[] colors) {
+        this(positions, colors, TextEdgeFade.NONE, 0f);
+    }
+
+    private GradientSpec(float[] positions, int[] colors, TextEdgeFade edgeFade, float advance) {
+        this.edgeFade = edgeFade;
+        this.advance = advance;
         this.positions = positions;
         this.colors = colors;
     }
@@ -36,6 +44,12 @@ public final class GradientSpec {
      */
     public static GradientSpec flat(int argb) {
         return twoStop(argb, argb);
+    }
+
+    /** Use the same alpha mask for vanilla glyphs, Modern UI glyphs and color emoji. */
+    public GradientSpec withEdgeFade(TextEdgeFade fade, float advance) {
+        if (fade == TextEdgeFade.NONE || !(advance > 0f)) return this;
+        return new GradientSpec(positions, colors, fade, advance);
     }
 
     /**
@@ -113,6 +127,9 @@ public final class GradientSpec {
      */
     public int sample(float t, float alpha) {
         float clamped = Float.isNaN(t) ? 0f : Math.clamp(t, 0f, 1f);
+        if (edgeFade != TextEdgeFade.NONE) {
+            alpha *= edgeFade.factorAt((Float.isNaN(t) ? 0f : t) * advance);
+        }
         int last = positions.length - 1;
         if (clamped <= positions[0]) {
             return applyAlpha(colors[0], alpha);

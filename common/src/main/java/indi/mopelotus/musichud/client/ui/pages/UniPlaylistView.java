@@ -1,41 +1,26 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
-import indi.mopelotus.musichud.client.ui.ClientViewTasks;
-
-import icyllis.modernui.R;
-import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.Image;
-import icyllis.modernui.graphics.drawable.InsetDrawable;
-import icyllis.modernui.mc.MuiModApi;
-import icyllis.modernui.view.Gravity;
-import icyllis.modernui.view.View;
-import icyllis.modernui.widget.EditText;
-import icyllis.modernui.widget.ImageButton;
-import icyllis.modernui.widget.ImageView;
-import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.ScrollView;
-import icyllis.modernui.widget.ArrayAdapter;
-import icyllis.modernui.widget.Spinner;
-import icyllis.modernui.widget.TextView;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import icyllis.modernui.core.Context;
+import icyllis.modernui.graphics.drawable.ShapeDrawable;
+import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.text.TextUtils;
+import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.View;
+import icyllis.modernui.widget.LinearLayout;
+import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.beans.api.SearchType;
-import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
-import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniImportSource;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniPlaylist;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
-import indi.mopelotus.musichud.client.ui.components.CollectionPreviewCard;
-import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
+import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
-import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
-import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
@@ -43,9 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.ArrayList;
-import java.util.function.Consumer;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -56,48 +38,46 @@ public final class UniPlaylistView extends LinearLayout {
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final FlexWrapLayout list;
     private final TextView progress;
+    private final TextView count;
 
     public UniPlaylistView(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        setPadding(dp(16), dp(24), dp(16), dp(24));
+        setPadding(dp(12), dp(12), dp(12), dp(24));
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(VERTICAL);
+        UniLibraryStyle.panel(header, 10);
+        addView(header, UniLibraryStyle.field(this));
 
         LinearLayout toolbar = new LinearLayout(context);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".text.page.uniPlaylists"));
+        TextView title = UniLibraryStyle.heading(context, I18n.get(MusicHud.MOD_ID + ".text.page.uniPlaylists"));
         title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         toolbar.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
-        toolbar.addView(actionButton(context, "refresh", v -> refresh()), actionParams());
-        addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        count = UniLibraryStyle.caption(context, "");
+        toolbar.addView(count, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        toolbar.addView(UniLibraryStyle.icon(context, ".button.refresh", "rotate_cw.png", v -> refresh()),
+                new LayoutParams(dp(40), dp(40)));
+        header.addView(toolbar, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        header.addView(UniLibraryStyle.caption(context, I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.description")),
+                UniLibraryStyle.field(this));
 
-        LinearLayout actions = new LinearLayout(context);
-        actions.setGravity(Gravity.RIGHT);
-            actions.addView(actionButton(context, "create", v -> showCreateDialog()),
-                actionParams());
-            actions.addView(actionButton(context, "import", v -> showMultiImportDialog()),
-                actionParams());
-        actions.addView(actionButton(context, "importDocument", v -> importDocument()), actionParams());
-        LayoutParams actionsParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        actionsParams.setMargins(0, dp(8), 0, 0);
-        addView(actions, actionsParams);
+        FlexWrapLayout commands = new FlexWrapLayout(context);
+        commands.addView(UniLibraryStyle.command(context, ".button.create", v -> showCreateDialog()), commandParams());
+        commands.addView(UniLibraryStyle.command(context, ".button.import", v -> {
+            if (tasks.canMutate()) showMultiImportDialog();
+        }), commandParams());
+        commands.addView(UniLibraryStyle.command(context, ".button.importDocument", v -> importDocument()), commandParams());
+        header.addView(commands, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        TextView hint = new TextView(context);
-        hint.setText(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.description"));
-        hint.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        hint.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        LayoutParams hintParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        hintParams.setMargins(0, dp(4), 0, dp(16));
-        addView(hint, hintParams);
-
+        progress = UniLibraryStyle.caption(context, "");
+        progress.setGravity(Gravity.CENTER);
+        progress.setPadding(dp(8), dp(12), dp(8), dp(12));
+        progress.setVisibility(GONE);
+        addView(progress, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         list = new FlexWrapLayout(context);
         addView(list, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        progress = new TextView(context);
-        progress.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        progress.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        progress.setVisibility(View.GONE);
-        addView(progress, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
@@ -106,12 +86,15 @@ public final class UniPlaylistView extends LinearLayout {
     }
 
     public void refresh() {
-        showProgress(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.loading"));
+        progress.setText(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.loading"));
+        progress.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        progress.setVisibility(VISIBLE);
         tasks.load(progress -> tuneWeave.listUniPlaylists(), this::render, error -> showProgress(error.getMessage()));
     }
 
     private void render(List<TuneWeaveUniPlaylist> playlists) {
         list.removeAllViews();
+        count.setText(Integer.toString(playlists.size()));
         if (playlists.isEmpty()) {
             showProgress(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.empty"));
             return;
@@ -119,67 +102,68 @@ public final class UniPlaylistView extends LinearLayout {
         progress.setVisibility(View.GONE);
         for (TuneWeaveUniPlaylist playlist : playlists) {
             var binding = tasks.capture();
-            CollectionPreviewCard card = new CollectionPreviewCard(getContext(), MusicHud.ICON_BASE64,
-                    playlist.name(), playlist.description(), Integer.toString(playlist.itemCount()));
+            LinearLayout card = new LinearLayout(getContext());
+            card.setOrientation(VERTICAL);
+            InsetBackgroundFactory.builder().cornerRadius(dp(16)).inset(dp(1))
+                    .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
+                    .build().applyBackgroundTo(card);
+            Tooltip.attach(card, playlist.description().isBlank() ? playlist.name()
+                    : playlist.name() + "\n" + playlist.description());
             card.setOnClickListener(view -> {
                 if (!tasks.isCurrent(binding)) return;
                 RouterContainer router = RouterContainer.getInstance();
                 if (router != null) router.pushNavigate(new UniPlaylistDetailView(getContext(), playlist));
             });
-            card.getActions().addView(actionButton(getContext(), "edit", v -> showEditDialog(playlist)), actionParams());
-            card.getActions().addView(actionButton(getContext(), "export", v -> export(playlist)), actionParams());
-            card.getActions().addView(actionButton(getContext(), "delete", v -> confirmDelete(playlist)), actionParams());
-            list.addView(card);
 
+            // Directory results contain no artwork. A local monogram avoids one detail request per card.
+            String name = playlist.name().strip();
+            TextView artwork = new TextView(getContext());
+            artwork.setGravity(Gravity.CENTER);
+            artwork.setText(name.isEmpty() ? "♪" : name.substring(0, name.offsetByCodePoints(0, 1)));
+            artwork.setTextSize(40);
+            artwork.setTextStyle(TextPaint.BOLD);
+            artwork.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+            ShapeDrawable tile = new ShapeDrawable();
+            tile.setCornerRadius(dp(12));
+            tile.setColor(TILE_COLORS[Math.floorMod(playlist.reference().hashCode(), TILE_COLORS.length)]);
+            artwork.setBackground(tile);
+            card.addView(artwork, new LayoutParams(MATCH_PARENT, dp(112)));
+
+            TextView label = UniLibraryStyle.heading(getContext(), playlist.name());
+            label.setPadding(dp(4), dp(8), dp(4), 0);
+            card.addView(label, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView caption = UniLibraryStyle.caption(getContext(), playlist.description().isBlank()
+                    ? I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.noDescription") : playlist.description());
+            caption.setSingleLine(true);
+            caption.setEllipsize(TextUtils.TruncateAt.END);
+            caption.setPadding(dp(4), dp(2), dp(4), dp(6));
+            card.addView(caption, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            LinearLayout actions = new LinearLayout(getContext());
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            TextView size = UniLibraryStyle.caption(getContext(), Integer.toString(playlist.itemCount()));
+            size.setPadding(dp(4), 0, 0, 0);
+            size.setSingleLine(true);
+            actions.addView(size, new LayoutParams(0, WRAP_CONTENT, 1));
+            actions.addView(UniLibraryStyle.icon(getContext(), ".button.edit", "settings.png",
+                    v -> { if (tasks.isCurrent(binding)) showEditDialog(playlist); }), actionParams());
+            actions.addView(UniLibraryStyle.icon(getContext(), ".button.export", "upload.png",
+                    v -> { if (tasks.isCurrent(binding)) export(playlist); }), actionParams());
+            actions.addView(UniLibraryStyle.icon(getContext(), ".button.delete", "trash_2.png",
+                    v -> { if (tasks.isCurrent(binding)) confirmDelete(playlist); }), actionParams());
+            card.addView(actions, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            list.addView(card, new LayoutParams(dp(184), WRAP_CONTENT));
         }
     }
 
-    private ImageButton actionButton(Context context, String action, View.OnClickListener listener) {
-        String key = switch (action) {
-            case "create" -> ".button.create";
-            case "import" -> ".button.import";
-            case "open" -> ".button.open";
-            case "edit" -> ".button.edit";
-            case "delete" -> ".button.delete";
-            case "export" -> ".button.export";
-            case "importDocument" -> ".button.importDocument";
-            default -> ".button.refresh";
-        };
-        String icon = switch (action) {
-            case "create" -> "list_plus.png";
-            case "import" -> "link.png";
-            case "importDocument" -> "unlink.png";
-            case "open" -> "arrow_left.png";
-            case "edit" -> "settings.png";
-            case "export" -> "link.png";
-            case "delete" -> "trash_2.png";
-            default -> "rotate_cw.png";
-        };
-        ImageButton button = new ImageButton(context);
-        String label = I18n.get(MusicHud.MOD_ID + key);
-        button.setTooltipText(label);
-        button.setContentDescription(label);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image image = ImageUtils.getImageFromResource(
-                "/assets/musichud_tuneweave/textures/gui/icons/" + icon);
-        if (image != null) {
-            button.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(
-                    context.getResources(), image, dp(16), dp(16)), dp(5)));
-        }
-        if ("open".equals(action)) button.setRotation(180);
-        InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(1)).build().applyBackgroundTo(button);
-        var binding = tasks.capture();
-        button.setOnClickListener(view -> {
-            if (key.endsWith(".back") || key.endsWith(".refresh")
-                    || (binding == null ? tasks.isCurrent() : tasks.isCurrent(binding))) listener.onClick(view);
-        });
-        return button;
-    }
+    private static final int[] TILE_COLORS = {0xAB755853, 0xAB405E62, 0xAB525D79, 0xAB6C526E, 0xAB506453};
 
     private LayoutParams actionParams() {
-        LayoutParams params = new LayoutParams(dp(32), dp(32));
-        params.setMargins(dp(1), 0, dp(1), 0);
-        return params;
+        return new LayoutParams(dp(36), dp(36));
+    }
+
+    private LayoutParams commandParams() {
+        return new LayoutParams(WRAP_CONTENT, dp(38));
     }
 
     private void showCreateDialog() {
@@ -249,5 +233,13 @@ public final class UniPlaylistView extends LinearLayout {
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.cancel"), (button, dialog) -> dialog.dismiss())).show();
     }
 
-    private void showProgress(String message) { progress.setText(message); progress.setVisibility(View.VISIBLE); }
+    private void showProgress(String message) {
+        if (tasks.failed()) {
+            list.removeAllViews();
+            count.setText("");
+        }
+        progress.setTextColor(tasks.failed() ? Theme.ERROR_TEXT_COLOR : Theme.SECONDARY_TEXT_COLOR);
+        progress.setText(message == null || message.isBlank() ? I18n.get(MusicHud.MOD_ID + ".button.loadingError") : message);
+        progress.setVisibility(VISIBLE);
+    }
 }

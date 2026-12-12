@@ -14,7 +14,6 @@ import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveChallengeSessi
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginAttempt;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 
@@ -50,22 +49,6 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         super(context);
         setOrientation(LinearLayout.VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView textView = new TextView(context);
-        textView.setTextSize(Theme.TEXT_SIZE_LARGE);
-        textView.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        textView.setText(I18n.get(MusicHud.MOD_ID + ".text.login.deviceCode"));
-        textView.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        addView(textView);
-
-        TextView textView1 = new TextView(context);
-        textView1.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        textView1.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        textView1.setText(I18n.get(MusicHud.MOD_ID + ".text.login.description"));
-        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        params1.setMargins(0, dp(4), 0, 0);
-        textView1.setLayoutParams(params1);
-        addView(textView1);
-
         platformSelector = new PlatformSelector(context, TuneWeavePlatform.NETEASE, TuneWeavePlatform.QQ, TuneWeavePlatform.KUGOU, TuneWeavePlatform.KUWO, TuneWeavePlatform.MIGU);
         platformSelector.setSelectedPlatform(tuneWeave.defaultPlatform());
         platformSelector.setVisibility(GONE);
@@ -75,7 +58,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setLayoutParams(new LayoutParams(dp(320), WRAP_CONTENT));
+        content.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         content.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(content);
         allowAccountCreation = new CheckBox(context);
@@ -87,7 +70,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         LinearLayout layout1 = new LinearLayout(context);
         layout1.setOrientation(LinearLayout.HORIZONTAL);
         LayoutParams layout1p = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        layout1p.setMargins(0, dp(32), 0, 0);
+        layout1p.setMargins(0, dp(4), 0, 0);
         layout1.setLayoutParams(layout1p);
         content.addView(layout1);
 
@@ -109,7 +92,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
         phoneRegionInput = new EditText(context, null, R.attr.editTextStyle);
         phoneRegionInput.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
-        phoneRegionInput.setLayoutParams(new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
+        phoneRegionInput.setLayoutParams(new LinearLayout.LayoutParams(dp(60), WRAP_CONTENT));
         phoneRegionInput.setSingleLine();
         phoneRegionInput.setText("86");
         layout1.addView(phoneRegionInput);
@@ -118,7 +101,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         phoneTextInput.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
         phoneTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.phone"));
         phoneTextInput.setSingleLine();
-        LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1);
+        LayoutParams params = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
         params.setMargins(0, 0, 0, dp(2));
         layout1.addView(phoneTextInput, params);
 
@@ -130,13 +113,9 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         codeP.setMargins(0, 0, 0, dp(2));
         layout2.addView(codeTextInput, codeP);
 
-        var bf1 = InsetBackgroundFactory.builder()
-                .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
-                .cornerRadius(dp(4))
-                .build();
-
         sendCodeButton = new Button(context);
-        bf1.applyBackgroundTo(sendCodeButton);
+        AccountChrome.styleButton(sendCodeButton, false);
+        sendCodeButton.setMinWidth(dp(96));
         sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
         LayoutParams params3 = new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 0);
         params3.setMargins(dp(8), 0, 0, 0);
@@ -146,15 +125,11 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
         loginButton = new Button(context);
         loginButton.setText(I18n.get(MusicHud.MOD_ID + ".button.login"));
-        LayoutParams loginP = new LayoutParams(dp(128), WRAP_CONTENT);
+        LayoutParams loginP = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         loginP.setMargins(0, dp(16), 0, 0);
         loginButton.setLayoutParams(loginP);
         loginButton.setOnClickListener(v -> verifyCode());
-        var bf2 = InsetBackgroundFactory.builder()
-                .padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8)))
-                .cornerRadius(dp(4))
-                .build();
-        bf2.applyBackgroundTo(loginButton);
+        AccountChrome.styleButton(loginButton, true);
         content.addView(loginButton);
         verificationView = new LoginVerificationView(context, this::advanceChallenge);
         content.addView(verificationView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -162,7 +137,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         messageTextView = new TextView(context);
         messageTextView.setTextSize(Theme.TEXT_SIZE_NORMAL);
         messageTextView.setMaxWidth(dp(400));
-        messageTextView.setMinHeight(36);
+        messageTextView.setMinHeight(dp(24));
         messageTextView.setSingleLine(false);
         LayoutParams messageParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         messageParams.setMargins(0, dp(8), 0, 0);

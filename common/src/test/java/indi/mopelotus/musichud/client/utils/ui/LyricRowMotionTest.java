@@ -10,7 +10,9 @@ class LyricRowMotionTest {
         row.update(now + 90_000_000L);
         float compensation = 18;
         float before = row.getValue() + compensation * (1 - row.getProgress());
-        row.translate(compensation * (1 - row.getProgress())); row.snapProgress(0);
+        row.rebase(compensation * (1 - row.getProgress()),
+                -compensation * row.getProgressVelocity(), now + 90_000_000L);
+        row.snapProgress(0);
         assertEquals(before, row.getValue(), .0001f);
         row.retarget(28, now + 90_000_000L); row.retargetProgress(1, now + 90_000_000L);
         row.update(now + 5_000_000_000L);

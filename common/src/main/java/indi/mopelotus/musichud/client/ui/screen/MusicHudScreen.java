@@ -26,9 +26,7 @@ import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.graphics.Color;
 import icyllis.modernui.mc.*;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
-import lombok.Getter;
 import lombok.NonNull;
-import lombok.Setter;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
@@ -51,9 +49,6 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     private final ScreenCallback mCallback;
 
     private final static int FADE_IN_DURATION_MILLIS = 200;
-    @Getter
-    @Setter
-    private static double darken = ClientConfig.getInstance().getMainScreenAdditionalBackgroundDarken();
 
     MusicHudScreen(UIManager host, Fragment fragment,
                    @Nullable ScreenCallback callback, @Nullable Screen previous,
@@ -93,13 +88,14 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     public void renderBackground(@NonNull GuiGraphics gr, int mouseX, int mouseY, float deltaTick) {
         ScreenCallback callback = getCallback();
         if (callback == null || callback.hasDefaultBackground()) {
+            ClientConfig config = ClientConfig.getInstance();
             if (minecraft.level == null) {
-                super.renderBackground(gr, mouseX, mouseY, deltaTick);
-            } else {
+                renderPanorama(gr, deltaTick);
+            } else if (config.getGuiBackgroundBlurRadius() > 0) {
                 BlurHandler.INSTANCE.drawScreenBackground(gr, 0, 0, this.width, this.height);
             }
             float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
-            gr.fill(0, 0, this.width, this.height, Color.argb((int) (progress * darken * 255), 0, 0, 0));//additional darken
+            gr.fill(0, 0, this.width, this.height, Color.argb((int) (progress * config.getGuiBackgroundSamplingBlackOverlay() * 255), 0, 0, 0));
         }
     }
 

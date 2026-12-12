@@ -42,13 +42,13 @@ import java.util.stream.Collectors;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class MusicCollectionDetailView extends LinearLayout {
+public class MusicCollectionDetailView extends LibraryDetailPane {
     private static final MusicService musicService = MusicService.getInstance();
     private final ProgressBar progressBar;
     private final VirtualizedListLayout<MusicDetail, MusicListItem> tracksListView;
     private final ClampingScrollView scrollView;
     private final UrlImageView imageView;
-    private final int imageSize = dp(128);
+    private final int imageSize = dp(280);
     private final TextView extraInfo;
     private TextView nameView;
     private TextView playedCountView;
@@ -81,12 +81,6 @@ public class MusicCollectionDetailView extends LinearLayout {
         setOrientation(VERTICAL);
         String collectionNameI18n = musicCollection.getNameI18nKey();
 
-        LinearLayout topBar = new LinearLayout(context);
-        topBar.setOrientation(HORIZONTAL);
-
-        LayoutParams params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        topBar.setLayoutParams(params);
-
         ImageButton backButton = new ImageButton(context);
         String tooltipText = I18n.get(MusicHud.MOD_ID + ".button.back");
         Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
@@ -94,7 +88,7 @@ public class MusicCollectionDetailView extends LinearLayout {
             backButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             backButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), image, dp(16), dp(16)));
         }
-        backButton.setTooltipText(tooltipText);
+        Tooltip.attach(backButton, tooltipText);
         backButton.setOnClickListener(view -> {
             RouterContainer router = RouterContainer.getInstance();
             if (router != null) router.popNavigate();
@@ -105,29 +99,12 @@ public class MusicCollectionDetailView extends LinearLayout {
                 .padding(new InsetBackgroundFactory.Padding(dp(16), 0, dp(16), 0))
                 .build();
         drawable.applyBackgroundTo(backButton);
-        LayoutParams backButtonParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT);
-        backButtonParams.setMargins(0, 0, dp(4), 0);
-        topBar.addView(backButton, backButtonParams);
-
         imageView = new UrlImageView(context);
-        LayoutParams imageParams = new LayoutParams(imageSize, imageSize);
-        topBar.addView(imageView, imageParams);
         imageView.loadUrl(musicCollection.getImageThumbnailUrl(imageSize));
-        imageView.setCornerRadius(dp(8));
+        imageView.setCornerRadius(dp(10));
 
-        LinearLayout briefInfo = new LinearLayout(context);
-        briefInfo.setGravity(Gravity.TOP);
-        briefInfo.setOrientation(VERTICAL);
-        LayoutParams params1 = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
-        params1.setMargins(dp(16), 0, 0, 0);
-        topBar.addView(briefInfo, params1);
-
-        FlexWrapLayout row1 = new FlexWrapLayout(context);
-        row1.setAnimationsEnabled(false);
-        LayoutParams row1Params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        row1Params.setMargins(0, 0, 0, dp(2));
-        briefInfo.addView(row1, row1Params);
-
+        LinearLayout row1 = new LinearLayout(context);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
         TextView typeText = new TextView(context);
         typeText.setTextSize(Theme.TEXT_SIZE_LARGE);
         typeText.setTextColor(Theme.NORMAL_TEXT_COLOR);
@@ -193,7 +170,7 @@ public class MusicCollectionDetailView extends LinearLayout {
         {
             ImageButton refreshButton = new ImageButton(context);
             backgroundFactory.applyBackgroundTo(refreshButton);
-            refreshButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.refresh"));
+            Tooltip.attach(refreshButton, I18n.get(MusicHud.MOD_ID + ".button.refresh"));
             refreshButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             var resources = getContext().getResources();
             Image image1 = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
@@ -235,33 +212,15 @@ public class MusicCollectionDetailView extends LinearLayout {
         nameView = new TextView(context);
         nameView.setTextSize(Theme.TEXT_SIZE_LARGER);
         nameView.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        LayoutParams nameParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        nameParams.setMargins(0, 0, 0, dp(8));
-        briefInfo.addView(nameView, nameParams);
-        ScrollView descriptionScrollView = new ScrollView(context);
-        descriptionScrollView.setVerticalScrollBarEnabled(false);
-        briefInfo.addView(descriptionScrollView, new LayoutParams(MATCH_PARENT, 0, 1));
         extraInfo = new TextView(context);
         extraInfo.setTextSize(Theme.TEXT_SIZE_NORMAL);
         extraInfo.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        descriptionScrollView.addView(extraInfo, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         updateHeader(musicCollection);
-
-        LayoutParams topBarParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        topBarParams.setMargins(0, dp(24), 0, 0);
-        addView(topBar, topBarParams);
-
         progressBar = new ProgressBar(context);
-        LayoutParams progressParams = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
-        progressParams.setMargins(0, dp(32), 0, 0);
-        addView(progressBar, progressParams);
-
         scrollView = new ClampingScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setFillViewport(true);
-        LayoutParams tracksParams = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
-        tracksParams.setMargins(0, dp(24), 0, 0);
-        addView(scrollView, tracksParams);
+        assemble(backButton, row1, imageView, nameView, extraInfo, scrollView, progressBar);
 
         tracksListView = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
             public long idOf(MusicDetail track) { return track.getId(); }
@@ -341,6 +300,7 @@ public class MusicCollectionDetailView extends LinearLayout {
                 String newCoverUrl = latest.getImageThumbnailUrl(imageSize);
                 if (!Objects.equals(currentCoverUrl, newCoverUrl)) {
                     currentCoverUrl = newCoverUrl;
+                    setArtwork(latest.getImageThumbnailUrl(1024));
                     imageView.loadUrl(newCoverUrl);
                 }
             });
@@ -362,6 +322,7 @@ public class MusicCollectionDetailView extends LinearLayout {
 
     private void updateHeader(MusicCollection collection) {
         nameView.setText(collection.getName());
+        setArtwork(collection.getImageThumbnailUrl(1024));
         if (collection instanceof Playlist playlist) {
             extraInfo.setText(playlist.getDescription());
             if (playedCountView != null) {
@@ -521,6 +482,7 @@ public class MusicCollectionDetailView extends LinearLayout {
         String newCoverUrl = collection.getImageThumbnailUrl(imageSize);
         if (!Objects.equals(currentCoverUrl, newCoverUrl)) {
             currentCoverUrl = newCoverUrl;
+            setArtwork(collection.getImageThumbnailUrl(1024));
             imageView.loadUrl(newCoverUrl);
         }
     }
@@ -538,7 +500,7 @@ public class MusicCollectionDetailView extends LinearLayout {
         var musicLayout = new MusicListItem(context);
         musicLayout.setShowPusherInfo(false);
         InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                .cornerRadius(dp(12))
+                .cornerRadius(dp(6))
                 .inset(dp(1))
                 .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4))).build();
         background.applyBackgroundTo(musicLayout);
@@ -561,7 +523,7 @@ public class MusicCollectionDetailView extends LinearLayout {
             if (trash != null) {
                 remove.setImageDrawable(new ScaledImageDrawable(context.getResources(), trash, dp(16), dp(16)));
             }
-            remove.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.remove"));
+            Tooltip.attach(remove, I18n.get(MusicHud.MOD_ID + ".button.remove"));
             InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(2))
                     .build().applyBackgroundTo(remove);
             remove.setOnClickListener(v -> removeTrack(musicLayout));
@@ -575,7 +537,7 @@ public class MusicCollectionDetailView extends LinearLayout {
                                          OnClickListener listener) {
         ImageButton button = new ImageButton(context);
         String label = I18n.get(MusicHud.MOD_ID + tooltipKey);
-        button.setTooltipText(label);
+        Tooltip.attach(button, label);
         button.setContentDescription(label);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         Image arrow = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");

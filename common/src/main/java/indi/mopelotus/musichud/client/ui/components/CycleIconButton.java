@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.components;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
+import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.widget.ImageButton;
 import icyllis.modernui.widget.ImageView;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
@@ -52,8 +53,9 @@ public class CycleIconButton extends ImageButton {
         int normalized = Math.floorMod(index, states.size());
         this.index = normalized;
         current = states.get(normalized);
-        setTooltipText(current.tooltip.get());
-        setContentDescription(current.tooltip.get());
+        CharSequence label = current.tooltip.get();
+        Tooltip.attach(this, label);
+        setContentDescription(label);
         setImageDrawable(new InsetDrawable(new ScaledImageDrawable(getContext().getResources(), current.image.get(), dp(12), dp(16)), dp(3)));
     }
 
@@ -66,7 +68,7 @@ public class CycleIconButton extends ImageButton {
         this.warned = warned;
         this.warnedClickHandler = warned ? clickHandler : null;
         if (warned) {
-            setTooltipText(tooltip);
+            Tooltip.attach(this, tooltip);
             setContentDescription(tooltip);
             setImageDrawable(new InsetDrawable(new ScaledImageDrawable(getContext().getResources(), icon, dp(12), dp(16)), dp(3)));
         } else {
@@ -79,5 +81,12 @@ public class CycleIconButton extends ImageButton {
             Supplier<Image> image,
             Runnable switchedOn,
             Runnable switchedOff) {
+    }
+
+    /** Disabled buttons must still show their tooltip, which the listener path skips. */
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        Tooltip.handleHover(this, event);
+        return super.dispatchHoverEvent(event);
     }
 }
