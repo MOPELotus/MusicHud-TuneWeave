@@ -44,6 +44,7 @@ public class PlayerHeadView extends FrameLayout {
     private Image faceImage;
     private Image hatImage;
     private Runnable onAvatarStateChanged;
+    private long bindingGeneration;
 
     public void setOnAvatarStateChangedListener(Runnable listener) {
         onAvatarStateChanged = listener;
@@ -88,12 +89,14 @@ public class PlayerHeadView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        bindingGeneration++;
         lastRenderedSkin = null;
         getViewTreeObserver().addOnPreDrawListener(preDrawListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        bindingGeneration++;
         super.onDetachedFromWindow();
         getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
         clearImages();
@@ -101,27 +104,30 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     public void setPlayerSkinSupplier(@Nullable Supplier<Identifier> playerSkinSupplier) {
-        if (playerSkinSupplier == null || this.playerSkinSupplier != playerSkinSupplier) {
-            // A new binding must never inherit the previous player's cached image.
-            skin = null;
-        }
+        boolean changed = playerSkinSupplier == null || this.playerSkinSupplier != playerSkinSupplier;
+        long generation = ++bindingGeneration;
         this.playerSkinSupplier = playerSkinSupplier;
-        updateHeadImage();
+        if (changed) {
+            skin = null;
+            clearImages();
+        }
+        if (generation == bindingGeneration) updateHeadImage();
     }
 
     private void updateHeadImage() {
         if (ClientGraphicsResources.RENDER.isStopped()) return;
+        long generation = bindingGeneration;
         Supplier<Identifier> supplier = playerSkinSupplier;
         Identifier resolved = supplier == null ? null : supplier.get();
         // A supplier may synchronously trigger a clear/rebind while resolving.
-        if (supplier != playerSkinSupplier) return;
+        if (generation != bindingGeneration || supplier != playerSkinSupplier) return;
         if (supplier == null || resolved != null) skin = resolved;
         if (skin == null) {
             clearImages();
-            lastRenderedSkin = null;
             return;
         }
         if (skin.equals(lastRenderedSkin)) return;
+        Identifier requestedSkin = skin;
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
@@ -131,13 +137,14 @@ public class PlayerHeadView extends FrameLayout {
         try {
             SkinImageResult skinImageResult;
             if (RenderSystem.isOnRenderThread()) {
-                skinImageResult = loadSkinImage();
+                skinImageResult = loadSkinImage(requestedSkin);
             } else {
-                skinImageResult = ClientGraphicsResources.RENDER.submit(minecraft::execute, this::loadSkinImage).get();
+                skinImageResult = ClientGraphicsResources.RENDER.submit(minecraft::execute,
+                        () -> loadSkinImage(requestedSkin)).get();
             }
             skinImage = skinImageResult.skinImage;
             readFromStream = skinImageResult.readFromStream;
-            if (skinImage == null) return;
+            if (skinImage == null || generation != bindingGeneration || !requestedSkin.equals(skin)) return;
 
             try (NativeImage faceNat = new NativeImage(NativeImage.Format.RGBA, HEAD_SIZE, HEAD_SIZE, false);
                  NativeImage hatNat = new NativeImage(NativeImage.Format.RGBA, HEAD_SIZE, HEAD_SIZE, false)) {
@@ -150,19 +157,23 @@ public class PlayerHeadView extends FrameLayout {
                      Bitmap hatBitmap = ImageUtils.convertNativeImageToBitmap(hatNat)) {
                     nextFace = ClientGraphicsResources.createImage(faceBitmap);
                     nextHat = ClientGraphicsResources.createImage(hatBitmap);
-                    if (nextFace == null || nextHat == null) return;
+                    if (nextFace == null || nextHat == null || generation != bindingGeneration
+                            || !requestedSkin.equals(skin) || ClientGraphicsResources.RENDER.isStopped()) return;
                     var resources = getContext().getResources();
                     var faceDrawable = new ImageDrawable(resources, nextFace);
                     var hatDrawable = new ImageDrawable(resources, nextHat);
                     faceDrawable.setFilter(false);
                     hatDrawable.setFilter(false);
-                    clearImages();
+                    Image previousFace = faceImage;
+                    Image previousHat = hatImage;
                     faceView.setImageDrawable(faceDrawable);
                     hatView.setImageDrawable(hatDrawable);
                     faceImage = nextFace;
                     hatImage = nextHat;
                     nextFace = nextHat = null;
-                    lastRenderedSkin = skin;
+                    lastRenderedSkin = requestedSkin;
+                    ClientGraphicsResources.releaseImage(previousFace);
+                    ClientGraphicsResources.releaseImage(previousHat);
                     if (onAvatarStateChanged != null) onAvatarStateChanged.run();
                 } finally {
                     ClientGraphicsResources.releaseImage(nextFace);
@@ -181,21 +192,24 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     private void clearImages() {
-        boolean wasReady = isAvatarReady();
+        Image previousFace = faceImage;
+        Image previousHat = hatImage;
+        boolean wasReady = previousFace != null;
+        faceImage = hatImage = null;
+        lastRenderedSkin = null;
         faceView.setImageDrawable(null);
         hatView.setImageDrawable(null);
-        ClientGraphicsResources.releaseImage(faceImage);
-        ClientGraphicsResources.releaseImage(hatImage);
-        faceImage = hatImage = null;
+        ClientGraphicsResources.releaseImage(previousFace);
+        ClientGraphicsResources.releaseImage(previousHat);
         if (wasReady && onAvatarStateChanged != null) onAvatarStateChanged.run();
     }
 
-    private @NotNull PlayerHeadView.SkinImageResult loadSkinImage() {
+    private @NotNull PlayerHeadView.SkinImageResult loadSkinImage(Identifier requestedSkin) {
         NativeImage skinImage = null;
         Minecraft minecraft = Minecraft.getInstance();
         boolean readFromStream = false;
         try {
-            var resource = minecraft.getResourceManager().getResource(skin).orElse(null);
+            var resource = minecraft.getResourceManager().getResource(requestedSkin).orElse(null);
             if (resource != null) {
                 try (InputStream stream = resource.open()) {
                     skinImage = NativeImage.read(stream);
@@ -205,7 +219,7 @@ public class PlayerHeadView extends FrameLayout {
                 // 26.4 GPU texture handles no longer own CPU pixels. Read Minecraft's existing
                 // downloaded skin cache, preserving its configured asset directory and ownership.
                 var path = indi.mopelotus.musichud.client.utils.image.SkinCachePixels.path(
-                        minecraft.getSkinManager(), skin);
+                        minecraft.getSkinManager(), requestedSkin);
                 if (path != null && java.nio.file.Files.isRegularFile(path)) {
                     try (InputStream stream = java.nio.file.Files.newInputStream(path)) {
                         skinImage = NativeImage.read(stream);
@@ -214,7 +228,7 @@ public class PlayerHeadView extends FrameLayout {
                 }
             }
         } catch (Exception error) {
-            logger.debug("Failed to read player skin pixels {}", skin, error);
+            logger.debug("Failed to read player skin pixels {}", requestedSkin, error);
         }
         return new SkinImageResult(skinImage, readFromStream);
     }
