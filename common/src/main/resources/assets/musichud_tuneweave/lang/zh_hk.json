@@ -82,7 +82,7 @@
   "musichud_tuneweave.text.sortTime": "按時間排序",
   "musichud_tuneweave.text.artistLoadFailed": "載入歌手失敗",
   "musichud_tuneweave.modernuiRequired.title": "需要 ModernUI",
-  "musichud_tuneweave.modernuiRequired.message": "MusicHud TuneWeave 需要 ModernUI Lumen 3.13.0.13 或更高版本",
+  "musichud_tuneweave.modernuiRequired.message": "MusicHud TuneWeave 需要 ModernUI Lumen 3.13.0.12 或更高版本",
   "musichud_tuneweave.modernuiRequired.download": "下載 ModernUI Lumen",
   "musichud_tuneweave.detail.filter": "搜尋已載入內容",
   "musichud_tuneweave.detail.albums": "專輯",

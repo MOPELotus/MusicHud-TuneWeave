@@ -82,7 +82,7 @@
   "musichud_tuneweave.text.sortTime": "Sort by release date",
   "musichud_tuneweave.text.artistLoadFailed": "Failed to load artist",
   "musichud_tuneweave.modernuiRequired.title": "ModernUI Required",
-  "musichud_tuneweave.modernuiRequired.message": "MusicHud TuneWeave requires ModernUI Lumen 3.13.0.13 or newer",
+  "musichud_tuneweave.modernuiRequired.message": "MusicHud TuneWeave requires ModernUI Lumen 3.13.0.12 or newer",
   "musichud_tuneweave.modernuiRequired.download": "Download ModernUI Lumen",
   "musichud_tuneweave.detail.filter": "Filter loaded items",
   "musichud_tuneweave.detail.albums": "Albums",
