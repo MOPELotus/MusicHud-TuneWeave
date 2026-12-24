@@ -22,6 +22,26 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PublicPlaybackServiceTest {
+    @Test void queueResultsDistinguishInvalidMissingNonOwnerAndSuccessfulRemoval() {
+        try (Harness h = new Harness()) {
+            var invalid = h.service.pushMusicToQueue(MusicDetail.NONE, new PusherInfo(h.owner.uuid(), h.owner.name()));
+            assertTrue(invalid.message().endsWith(".text.queueInvalidResource"));
+            assertTrue(h.service.buildInitialStateFor(h.owner).getQueue().isEmpty());
+            var track = MusicDetail.fromTuneWeave(1, "qq:track:1", "track", "Track", 60_000, Album.NONE, List.of());
+            var accepted = h.service.pushMusicToQueue(track, new PusherInfo(h.owner.uuid(), h.owner.name()));
+            assertEquals(indi.mopelotus.musichud.beans.music.actions.ActionResult.SUCCESS, accepted.actionResult());
+            var queued = h.service.buildInitialStateFor(h.owner).getQueue().element();
+            var refused = h.service.removeMusicDetailFromQueue(1, queued.queueUniqueID(), h.listener.uuid());
+            assertTrue(refused.message().endsWith(".text.queueRemoveNotOwned"));
+            assertEquals(1, h.service.buildInitialStateFor(h.owner).getQueue().size());
+            var removed = h.service.removeMusicDetailFromQueue(1, queued.queueUniqueID(), h.owner.uuid());
+            assertEquals(indi.mopelotus.musichud.beans.music.actions.ActionResult.SUCCESS, removed.actionResult());
+            assertTrue(h.service.buildInitialStateFor(h.owner).getQueue().isEmpty());
+            assertTrue(h.service.removeMusicDetailFromQueue(1, queued.queueUniqueID(), h.owner.uuid())
+                    .message().endsWith(".text.queueRemoveNotFound"));
+        }
+    }
+
     @Test void idleSourceAddedWhileEmptyPusherExitsMustWakePlayback() throws Exception {
         try (Harness h = new Harness()) {
             var injected = new java.util.concurrent.atomic.AtomicBoolean();

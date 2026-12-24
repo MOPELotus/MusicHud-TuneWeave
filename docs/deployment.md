@@ -14,6 +14,8 @@ Paper 会检查实际生效的代理转发配置并拒绝错误部署。代理�
 
 公共播放协议现为 `3.0.0-alpha`，完整保留共享时间线的纳秒精度。升级时须同时更新客户端及负责公共播放的服务器模组或代理插件；旧 `2.x` 协议端会在握手时被拒绝。
 
+支持队列请求通道的客户端会收到加队接受结果及删队拒绝原因。旧客户端仍可使用原单向队列通道；插件通过原通知通道反馈拒绝原因，不要求更改握手能力编号。队列结果超时不会自动重发操作，避免重复加队。
+
 ## 客户端
 
 安装与 Minecraft 版本及 Fabric/NeoForge 匹配的 ModernUI 和 MusicHud TuneWeave 模组；Fabric 还需要 Fabric API。完整版本表和三条 ModernUI 下载路线见 [README](../README.md#客户端依赖)。26.2 / 26.3 配套 ModernUI 不需要 Forge Config API Port；其余表列版本的官方 ModernUI / mVUS Fabric 构建仍需要对应版本的 API Port，NeoForge 无需另装。
