@@ -158,9 +158,23 @@
       "neoforge"
     ],
     "properties": {
-      "modernui_fork_version": "26.4-3.13.0.14"
+      "modernui_fork_version": "26.4.1-3.13.0.17"
     },
     "publish": true
+  },
+  {
+    "id": "26.4.1",
+    "branch": "26.4",
+    "modules": [
+      "fabric",
+      "neoforge"
+    ],
+    "properties": {
+      "minecraft_version": "26.4.1",
+      "fabric_api_version": "0.169.5+26.4.1",
+      "neoforge_version": "26.4.1.0-beta"
+    },
+    "publish": false
   },
   {
     "id": "plugin",

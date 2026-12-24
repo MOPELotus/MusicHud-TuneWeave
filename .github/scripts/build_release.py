@@ -178,7 +178,12 @@ def validate_matrix(rows, *, allow_legacy=False):
     observed = {r['branch'] for r in rows}
     branches = next((known for known in (LEGACY_BRANCHES, PREVIOUS_BRANCHES)
                      if allow_legacy and observed == known), BRANCHES)
-    require(len(rows) == len(branches) + 5, 'Incomplete client endpoint matrix')
+    patch = [r for r in rows if r['id'] == '26.4.1']
+    if DEFAULT_BRANCH in branches and (patch or not allow_legacy):
+        require(len(patch) == 1 and patch[0]['branch'] == DEFAULT_BRANCH and not patch[0]['publish']
+                and patch[0]['properties'].get('minecraft_version') == '26.4.1',
+                'Missing or invalid 26.4.1 compatibility build')
+    require(len(rows) == len(branches) + 5 + len(patch), 'Incomplete client endpoint matrix')
     require(len({row['id'] for row in rows}) == len(rows), 'Duplicate build ID')
     require({row['branch'] for row in rows} == branches, 'Incomplete branch matrix')
     for row in rows:

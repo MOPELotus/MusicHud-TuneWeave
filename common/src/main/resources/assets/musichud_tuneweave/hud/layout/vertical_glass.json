@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "scale": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "direction": "column",
+    "height": {
+      "mode": "wrap"
+    },
+    "padding": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "width": {
+      "mode": "fixed",
+      "value": 120
+    },
+    "justifyContent": "start",
+    "background": {
+      "mix": 0.5,
+      "vividnessMix": 0.2,
+      "blackOverlay": 0.5,
+      "darken": 0
+    },
+    "alignSelf": "auto",
+    "radius": [
+      8,
+      8,
+      8,
+      8
+    ],
+    "aspectRatio": 1,
+    "alignItems": "stretch",
+    "gap": 0,
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "direction": "row",
+        "alignSelf": "stretch",
+        "width": {
+          "mode": "wrap",
+          "value": 0
+        },
+        "height": {
+          "mode": "wrap",
+          "value": 0
+        },
+        "alignItems": "stretch",
+        "padding": [
+          5.5,
+          5.5,
+          5.5,
+          0
+        ],
+        "justifyContent": "start",
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover",
+            "width": {
+              "mode": "match"
+            },
+            "height": {
+              "mode": "wrap"
+            },
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "radius": "auto",
+            "aspectRatio": 1
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "direction": "column",
+        "gap": 1,
+        "padding": [
+          5.5,
+          5.5,
+          5.5,
+          5.5
+        ],
+        "radius": "auto",
+        "margin": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "height": {
+          "mode": "wrap"
+        },
+        "justifyContent": "start",
+        "grow": 1,
+        "alignItems": "stretch",
+        "width": {
+          "mode": "match"
+        },
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "direction": "row",
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "justifyContent": "end",
+            "height": {
+              "mode": "wrap"
+            },
+            "gap": 0,
+            "alignItems": "center",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title",
+                "padding": [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "textColor": "#FFFFFFFF",
+                "height": {
+                  "mode": "wrap"
+                },
+                "template": "{name}",
+                "grow": 1,
+                "fontSize": 8.6,
+                "shrink": 1,
+                "minWidth": 0,
+                "width": {
+                  "mode": "wrap"
+                }
+              },
+              {
+                "type": "leaf",
+                "id": "head",
+                "margin": [
+                  4,
+                  0,
+                  0,
+                  0
+                ],
+                "height": {
+                  "mode": "match"
+                },
+                "visibleWhen": "playerHead",
+                "width": {
+                  "mode": "wrap"
+                },
+                "padding": [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "aspectRatio": 1
+              },
+              {
+                "type": "leaf",
+                "id": "status",
+                "alignSelf": "auto",
+                "width": {
+                  "mode": "wrap"
+                },
+                "height": {
+                  "mode": "match"
+                },
+                "visibleWhen": "statusIcon",
+                "margin": [
+                  4,
+                  0,
+                  0,
+                  0
+                ],
+                "aspectRatio": 1
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "lyricsWrapper",
+            "direction": "column",
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "height": {
+              "mode": "wrap"
+            },
+            "width": {
+              "mode": "wrap",
+              "value": 10
+            },
+            "justifyContent": "center",
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "grow": 1,
+            "children": [
+              {
+                "type": "leaf",
+                "id": "lyrics",
+                "height": {
+                  "mode": "wrap"
+                },
+                "fontSize": 7.8,
+                "lyricsTranslationColor": "#55FFFFFF",
+                "lyricsColor": "#55FFFFFF",
+                "subFontSize": 6.8,
+                "lyricsHighlightColor": "#FFFFFFFF",
+                "width": {
+                  "mode": "match",
+                  "value": 10
+                },
+                "lineSpacing": 2,
+                "alignSelf": "auto",
+                "margin": [
+                  0,
+                  2,
+                  0,
+                  2
+                ]
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "info",
+            "direction": "column",
+            "alignItems": "stretch",
+            "gap": 1,
+            "height": {
+              "mode": "fixed",
+              "value": 15
+            },
+            "children": [
+              {
+                "type": "leaf",
+                "id": "artists",
+                "visibleWhen": "artists || album",
+                "alignSelf": "auto",
+                "grow": 1,
+                "template": "{artists} - {album}",
+                "minWidth": 0,
+                "width": {
+                  "mode": "match",
+                  "value": 10
+                },
+                "textAlign": "left",
+                "shrink": 1,
+                "height": {
+                  "mode": "wrap"
+                },
+                "fontSize": 6.8,
+                "textColor": "#55FFFFFF"
+              },
+              {
+                "type": "box",
+                "id": "timeRow",
+                "direction": "row",
+                "visibleWhen": "nowPlaying",
+                "justifyContent": "start",
+                "alignSelf": "auto",
+                "gap": 4,
+                "alignItems": "center",
+                "children": [
+                  {
+                    "type": "leaf",
+                    "id": "playTime",
+                    "textColor": "#55FFFFFF",
+                    "template": "{play_time}",
+                    "fontSize": 6.8
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "progress",
+                    "alignSelf": "auto",
+                    "radius": "50%",
+                    "height": {
+                      "mode": "fixed",
+                      "value": 2.5
+                    },
+                    "width": {
+                      "mode": "wrap"
+                    },
+                    "shrink": 1,
+                    "grow": 1,
+                    "margin": [
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "totalTime",
+                    "fontSize": 6.8,
+                    "shrink": 0,
+                    "width": {
+                      "mode": "wrap"
+                    },
+                    "height": {
+                      "mode": "wrap"
+                    },
+                    "textColor": "#55FFFFFF",
+                    "template": "- {remaining_time}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

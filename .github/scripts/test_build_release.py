@@ -301,7 +301,7 @@ class ReleaseContracts(unittest.TestCase):
                 manifest = dump.call_args.args[1]
                 self.assertEqual('v1.3.0-beta-4', manifest['tag'])
                 self.assertEqual(dict(branch='companion', sha='d' * 40, version='0.2.0'), manifest['companion'])
-                self.assertEqual(14, len(manifest['entries']))
+                self.assertEqual(15, len(manifest['entries']))
                 self.assertEqual(ref.startswith('refs/tags/'), manifest['publish'])
                 self.assertEqual('c' * 40, manifest['controller'])
                 self.assertEqual(3, sum('modernui_host' in row for row in manifest['entries']))
@@ -639,8 +639,8 @@ class ScopedReleaseContracts(unittest.TestCase):
     def test_scope_builds_all_endpoints_but_publishes_exactly_four_jars_and_catalog_entries(self):
         h = self.helper
         manifest = self.bundle()
-        self.assertEqual(14, len(manifest['entries']))
-        self.assertEqual(14, len(manifest['matrix_builds']))
+        self.assertEqual(15, len(manifest['entries']))
+        self.assertEqual(15, len(manifest['matrix_builds']))
         self.assertEqual(4, len(list(h.output.glob('*.jar'))))
         self.assertEqual({'1.21.10', '1.21.11'}, {a['endpoint'] for a in manifest['artifacts']})
         catalog = release.load_json(h.output / 'client-updates-standard.json')
@@ -815,7 +815,7 @@ class ScopedReleaseContracts(unittest.TestCase):
              patch.object(release, 'load_json', return_value=copy.deepcopy(h.rows)), patch.object(release, 'dump') as dump:
             release.plan()
             manifest = dump.call_args.args[1]
-            self.assertEqual(14, len(manifest['entries']))
+            self.assertEqual(15, len(manifest['entries']))
             self.assertEqual(release.HOTFIX_TAG, manifest['tag'])
             self.assertEqual(release.HOTFIX_SCOPE, manifest['release_scope'])
         for event, ref in [('push', 'refs/tags/v1.3.1.1'), ('workflow_dispatch', 'refs/heads/1.21.11'),

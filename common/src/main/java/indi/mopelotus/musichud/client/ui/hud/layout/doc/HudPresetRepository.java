@@ -22,6 +22,9 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 /** User layouts override the packaged default without changing the jar. */
 public final class HudPresetRepository {
     public static final String DEFAULT_ID = "default";
+    // MusicHud 1.4 layouts by Ephern (7cd9e2fb), with a separate TuneWeave migration default.
+    public static final List<String> BUILT_INS = List.of("default", "compact", "compact_glass",
+            "horizontal", "horizontal_glass", "horizontal_separated", "vertical", "vertical_glass", "vertical_separated");
     private static final int MAX_BYTES = 512 * 1024;
     private static final Pattern ID = Pattern.compile("[\\p{L}\\p{N}_-][\\p{L}\\p{N}_ -]{0,63}");
     private static final Pattern DEVICE = Pattern.compile("(?i)con|prn|aux|nul|(?:com|lpt)[0-9¹²³]");
@@ -47,7 +50,7 @@ public final class HudPresetRepository {
 
     public static List<Preset> list() {
         List<Preset> presets = new ArrayList<>();
-        presets.add(new Preset(DEFAULT_ID, !hasUserCopy(DEFAULT_ID)));
+        for (String id : BUILT_INS) presets.add(new Preset(id, !hasUserCopy(id)));
         Path dir = directory();
         if (safeDirectory(dir) && Files.isDirectory(dir, NOFOLLOW_LINKS)) {
             try (var files = Files.list(dir)) {
@@ -55,7 +58,7 @@ public final class HudPresetRepository {
                         .map(path -> path.getFileName().toString())
                         .filter(name -> name.endsWith(".json"))
                         .map(name -> name.substring(0, name.length() - ".json".length()))
-                        .filter(id -> isValidId(id) && !DEFAULT_ID.equals(id))
+                        .filter(id -> isValidId(id) && !BUILT_INS.contains(id))
                         .sorted().forEach(id -> presets.add(new Preset(id, false)));
             } catch (IOException | java.io.UncheckedIOException error) {
                 MusicHud.LOGGER.warn("Cannot list HUD layouts", error);
@@ -84,7 +87,7 @@ public final class HudPresetRepository {
     }
 
     public static HudLayoutJsonCodec.LoadResult loadBuiltIn(String id) {
-        if (!DEFAULT_ID.equals(id)) return error("unknown layout");
+        if (!BUILT_INS.contains(id)) return error("unknown layout");
         try (InputStream stream = HudPresetRepository.class.getResourceAsStream(RESOURCE_DIR + id + ".json")) {
             if (stream == null) return error("missing built-in layout");
             return read(stream, id);
