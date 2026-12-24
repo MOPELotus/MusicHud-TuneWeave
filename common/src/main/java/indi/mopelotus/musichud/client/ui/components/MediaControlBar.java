@@ -57,7 +57,6 @@ public class MediaControlBar extends LinearLayout {
         int buttonSize = dp(buttonSizeDp);
 
         pusherWidget = new PusherWidget(context);
-        pusherWidget.setIconOnly(true);
         buttonBackground.applyBackgroundTo(pusherWidget);
         int pusherPadding = dp(PUSHER_PADDING_DP);
         pusherWidget.setPadding(pusherPadding, pusherPadding, pusherPadding, pusherPadding);

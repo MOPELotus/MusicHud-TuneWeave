@@ -170,9 +170,8 @@ public class MusicListItem extends LinearLayout {
 
     private void applyCompactMode(boolean compact) {
         musicName.setTextSize(compact ? Theme.TEXT_SIZE_NORMAL : Theme.TEXT_SIZE_LARGE);
-        pusherInfo.setIconOnly(compact);
         sourceButton.setIconOnly(compact);
-        LayoutParams requester = new LayoutParams(compact ? dp(22) : WRAP_CONTENT, MATCH_PARENT);
+        LayoutParams requester = new LayoutParams(dp(22), MATCH_PARENT);
         requester.rightMargin = compact ? 0 : dp(12);
         pusherInfo.setLayoutParams(requester);
         sourceButton.setLayoutParams(new LayoutParams(compact ? dp(22) : WRAP_CONTENT, MATCH_PARENT));
