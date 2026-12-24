@@ -1,6 +1,5 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ConfigItem;
 import icyllis.modernui.mc.MuiModApi;
@@ -20,13 +19,12 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.AdaptiveFloatOption;
 import indi.mopelotus.musichud.client.ui.components.AdaptiveIntegerOption;
 import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
-import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
 import indi.mopelotus.musichud.client.ui.components.SettingsPanel;
 import indi.mopelotus.musichud.client.ui.components.options.QualityPriorityOption;
 import indi.mopelotus.musichud.client.ui.screen.MainFragment;
 import indi.mopelotus.musichud.client.update.ClientUpdateUi;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.interfaces.ServerConfig;
@@ -36,17 +34,16 @@ import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import org.apache.commons.lang3.Range;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Consumer;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class ConfigView extends FrameLayout {
+/** Settings layout ported from Ephern/MusicHud 7cd9e2fb (LGPL-3.0), with TuneWeave extensions. */
+public class ConfigView extends LinearLayout {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final ServerConfig serverConfig = ServerConfig.getInstance();
     private final ConnectionManager connectionManager = ConnectionManager.getInstance();
@@ -55,38 +52,26 @@ public class ConfigView extends FrameLayout {
         super(context);
         setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-        var tabs = new SegmentedBar(context);
-        var pages = new SettingsPages(dp(62));
-        pages.add(tabs, "common", I18n.get(MusicHud.MOD_ID + ".config.category.common"), this::general);
-        pages.add(tabs, "appearance", I18n.get(MusicHud.MOD_ID + ".config.category.hudAppearance"), this::appearance);
-        pages.add(tabs, "service", "TuneWeave", page -> ApiSettingsUi.create(context, page, serverConfig));
-        pages.add(tabs, "desktop", I18n.get(MusicHud.MOD_ID + ".config.tabs.desktop"),
-                page -> page.addView(new CompanionPreferences(context)));
-        pages.add(tabs, "servers", I18n.get(MusicHud.MOD_ID + ".config.tabs.servers"), this::servers);
+        var scrollView = new ScrollView(context);
+        scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        scrollView.setFillViewport(true);
+        addView(scrollView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-        var nav = new HorizontalScrollView(context);
-        nav.setHorizontalScrollBarEnabled(false);
-        nav.addView(tabs, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        int inset = dp(2);
-        PanelStyle.applyDynamically(nav, dp(16), new InsetBackgroundFactory.Padding(inset, inset, inset, inset),
-                InsetBackgroundFactory.BackdropBlur.UI_LAYER);
-        var navParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        navParams.setMargins(dp(8), dp(12), dp(8), dp(6));
-        navParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        nav.setClickable(true);
-        nav.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) ->
-                pages.setTopInset(b + dp(6)));
-
-        var pager = new ViewPager(context);
-        pager.setAdapter(pages);
-        tabs.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
-        pager.addOnPageChangeListener(new ViewPager.OnPageChangeListener() {
-            @Override public void onPageSelected(int position) {
-                tabs.setSelectedIndex(position, true);
-            }
-        });
-        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        addView(nav, navParams);
+        LinearLayout view = new LinearLayout(context);
+        view.setOrientation(LinearLayout.VERTICAL);
+        view.setGravity(Gravity.CENTER_HORIZONTAL);
+        view.setLayoutTransition(StagedLayoutTransition.standard());
+        scrollView.addView(view, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(20)));
+        general(view);
+        ApiSettingsUi.create(context, view, serverConfig);
+        servers(view);
+        var desktop = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.tabs.desktop"));
+        desktop.addView(new CompanionPreferences(context));
+        view.addView(desktop);
+        var actions = SettingsPanel.actions(view);
+        SettingsPanel.action(actions, ClientUpdateUi.tr("check"), ClientUpdateUi::manualCheck);
+        view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(128)));
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -94,71 +79,8 @@ public class ConfigView extends FrameLayout {
         Util.ioPool().execute(() -> { clientConfig.save(); serverConfig.save(); });
     }
 
-    /** Keep each tab's form and scroll position while offscreen. Only attached pages poll services. */
-    private static final class SettingsPages extends PagerAdapter {
-        private final List<Consumer<LinearLayout>> builders = new java.util.ArrayList<>();
-        private final List<ScrollView> pages = new java.util.ArrayList<>();
-
-        private int topInset;
-
-        SettingsPages(int topInset) {
-            this.topInset = topInset;
-        }
-
-        void setTopInset(int inset) {
-            if (inset == topInset) return;
-            topInset = inset;
-            for (ScrollView page : pages) {
-                if (page != null) page.setPadding(0, inset, 0, 0);
-            }
-        }
-
-        void add(SegmentedBar tabs, String key, String label, Consumer<LinearLayout> build) {
-            tabs.addItem(new SegmentedBar.Item(key, label, null, null));
-            builders.add(build);
-            pages.add(null);
-        }
-
-        @Override public int getCount() { return builders.size(); }
-
-        @Override public @NotNull Object instantiateItem(@NotNull ViewGroup container, int position) {
-            ScrollView page = pages.get(position);
-            if (page == null) {
-                var context = container.getContext();
-                page = new ScrollView(context);
-                page.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-                page.setFillViewport(true);
-                // The first row clears the floating tabs. Scrolled rows pass beneath the glass.
-                page.setClipToPadding(false);
-                page.setPadding(0, topInset, 0, 0);
-                var content = new LinearLayout(context);
-                content.setOrientation(LinearLayout.VERTICAL);
-                content.setGravity(Gravity.CENTER_HORIZONTAL);
-                content.setPadding(page.dp(8), page.dp(6), page.dp(8), page.dp(28));
-                page.addView(content, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-                builders.get(position).accept(content);
-                // Animate later form changes, never the initial construction of a cached page.
-                enableReflow(content);
-                pages.set(position, page);
-            }
-            container.addView(page, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-            return page;
-        }
-
-        @Override public void destroyItem(@NotNull ViewGroup parent, int position, @NotNull Object object) {
-            parent.removeView((View) object);
-        }
-
-        @Override public boolean isViewFromObject(@NotNull View view, @NotNull Object object) {
-            return view == object;
-        }
-    }
-
     private static void enableReflow(LinearLayout layout) {
-        var transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        LayoutTransitionReflow.attach(transition);
-        layout.setLayoutTransition(transition);
+        layout.setLayoutTransition(StagedLayoutTransition.standard());
     }
 
     private void general(LinearLayout view) {
@@ -221,6 +143,8 @@ public class ConfigView extends FrameLayout {
                 .setRange(1, 100)
                 .setDefaultValue(clientConfig.getDefaultSoundVolumeInterval())
                 .create(commonCategory);
+        new QualityPriorityOption(context, clientConfig::getQualityPriority,
+                clientConfig::setQualityPriority, clientConfig::save).create(commonCategory);
 
         String[] outputLabels = Arrays.stream(AudioOutputMode.values())
                 .map(mode -> I18n.get(MusicHud.MOD_ID + ".config.common.audioOutputMode." + mode.name()))
@@ -242,17 +166,13 @@ public class ConfigView extends FrameLayout {
                 () -> scrobbleLabels[clientConfig.getScrobbleMode().ordinal()],
                 label -> clientConfig.setScrobbleMode(ScrobbleMode.values()[scrobbleOptions.indexOf(label)]))
                 .create(commonCategory);
-        new QualityPriorityOption(context, clientConfig::getQualityPriority,
-                clientConfig::setQualityPriority, clientConfig::save).create(commonCategory);
+        appearance(commonCategory);
         enableReflow(commonCategory);
         view.addView(commonCategory);
-        var actions = SettingsPanel.actions(view);
-        SettingsPanel.action(actions, ClientUpdateUi.tr("check"), ClientUpdateUi::manualCheck);
     }
 
-    private void appearance(LinearLayout view) {
-        Context context = view.getContext();
-        var commonCategory = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.category.hudAppearance"));
+    private void appearance(LinearLayout commonCategory) {
+        Context context = commonCategory.getContext();
         new AdaptiveFloatOption(
                 context,
                 MusicHud.MOD_ID + ".config.common.guiBackgroundFluidOpacity",
@@ -304,11 +224,11 @@ public class ConfigView extends FrameLayout {
         InsetBackgroundFactory.builder().inset(0).cornerRadius(dp(8)).build().applyBackgroundTo(editHud);
         editHud.setOnClickListener(button -> Minecraft.getInstance().execute(() -> {
             var minecraft = Minecraft.getInstance();
-            minecraft.gui.setScreen(new indi.mopelotus.musichud.client.ui.screen.HudLayoutEditorScreen(minecraft.gui.screen()));
+            minecraft.gui.setScreen(indi.mopelotus.musichud.client.ui.screen.HudConfigScreen.createScreen(
+                    new indi.mopelotus.musichud.client.ui.screen.HudConfigFragment(),
+                    minecraft.gui.screen(), editHud.getText()));
         }));
         commonCategory.addView(editHud, new LinearLayout.LayoutParams(MATCH_PARENT, dp(40)));
-        enableReflow(commonCategory);
-        view.addView(commonCategory);
     }
 
     private void servers(LinearLayout view) {

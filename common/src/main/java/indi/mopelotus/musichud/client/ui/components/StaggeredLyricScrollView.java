@@ -200,6 +200,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     private boolean pendingResyncToCurrent;
     // True while a finger is on the view; programmatic/layout scroll changes must not count as manual.
     private boolean pointerDown;
+    @Getter
+    private final int blurMargin;
 
     public StaggeredLyricScrollView(Context context) {
         super(context);
@@ -211,7 +213,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         // Reserve room for the blurred lines' horizontal bleed, otherwise the tail is clipped by the
         // scroll view's bounds and a hard edge appears at the left/right of every line.
-        int blurMargin = Math.max(dp(1), Math.max(
+        blurMargin = Math.max(dp(1), Math.max(
                 LineBlurRenderer.maxPaddingFor(dp(MAX_BLUR_DP)),
                 LineBlurRenderer.maxPaddingFor(dp(LyricLineView.BLOOM_DP))));
         params.setMargins(blurMargin, 0, blurMargin, 0);
@@ -1141,6 +1143,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                 lyricLineView.prepareBlurSource(padding);
                 lyricLineView.prepareBloomSource(padding);
             }
+            indi.mopelotus.musichud.client.ui.render.gpu.MidFrameCommit.commitIfPending(
+                    indi.mopelotus.musichud.client.ui.render.gpu.BlurRecordingContext.get());
             super.dispatchDraw(canvas);
         } finally {
             canvas.restore();

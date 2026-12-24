@@ -20,6 +20,7 @@ import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 
@@ -40,6 +41,10 @@ public class Modal {
     private static final int SHOW_DURATION = 200;
     private static final int DISMISS_DURATION = 150;
 
+    /** Space reserved for the modal title, divider and button row. */
+    private static final int RESERVED_HEIGHT_DP = 180;
+    private static final int FALLBACK_HEIGHT_DP = 200;
+
     @Getter
     private final PopupWindow popupWindow;
 
@@ -49,6 +54,41 @@ public class Modal {
     private AnimatorSet currentAnimation;
     private boolean isDismissing;
     private boolean finishingAnimation;
+
+    public static Modal titled(Context context, String title, View content, ActionButton... buttons) {
+        TextView heading = new TextView(context);
+        heading.setText(title);
+        return new Modal(context, heading, content, buttons);
+    }
+
+    public static TextView text(Context context, CharSequence value, int color) {
+        TextView view = new TextView(context);
+        view.setText(value);
+        view.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        view.setTextColor(color);
+        return view;
+    }
+
+    public static ScrollView scrollable(View content) {
+        ScrollView scroll = new MaxHeightScrollView(content.getContext());
+        scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        return scroll;
+    }
+
+    private static final class MaxHeightScrollView extends ScrollView {
+        MaxHeightScrollView(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int available = MeasureSpec.getSize(heightMeasureSpec);
+            int cap = available > 0
+                    ? Math.max(dp(80), available - dp(RESERVED_HEIGHT_DP))
+                    : dp(FALLBACK_HEIGHT_DP);
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+        }
+    }
 
     public Modal(Context context, View contentView, ActionButton... buttons) {
         this(context, null, contentView, buttons);
@@ -235,10 +275,7 @@ public class Modal {
                 @Override
                 public void onAnimationEnd(@NotNull Animator animation) {
                     if (isDismissing || !card.isAttachedToWindow()) return;
-                    LayoutTransition layoutTransition = new LayoutTransition();
-                    LayoutTransitionReflow.attach(layoutTransition);
-                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-                    card.setLayoutTransition(layoutTransition);
+                    card.setLayoutTransition(StagedLayoutTransition.standard());
                 }
             });
             currentAnimation.start();

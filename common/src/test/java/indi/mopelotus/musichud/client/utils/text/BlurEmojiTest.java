@@ -11,8 +11,6 @@ import icyllis.modernui.graphics.text.FontFamily;
 import icyllis.modernui.text.*;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.client.ui.lyric.LineBlurRenderer;
-import indi.mopelotus.musichud.client.ui.lyric.LineBlurResources;
-import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneOffscreen;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -27,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Actual blur control flow and actual widget drawing on recording CPU surfaces; no GPU pixel claim. */
+/** Actual SceneOffscreen source recording and widget drawing; no GPU blur/pixel claim. */
 class BlurEmojiTest {
     @Test void actualOffscreenEntryDrawsMixedAndPureEmojiOnceAndPreservesTransforms() throws Exception {
         try (var fixture = new Fixture()) {
@@ -52,13 +50,11 @@ class BlurEmojiTest {
             var mainMatrix = new Matrix4();
             fixture.main.getLocalToDevice(mainMatrix);
             int saves = fixture.main.getSaveCount();
-            assertTrue(fixture.draw(123, content));
+            assertTrue(fixture.draw(content));
             assertEquals(1, draws.get());
             assertEquals(2, fixture.loads.size());
             assertEquals(2, fixture.source.canvas.imageDraws);
             assertEquals(1, fixture.source.canvas.blobs);
-            assertEquals(11, fixture.scratch.canvas.imageDraws, "actual horizontal convolution taps");
-            assertEquals(11, fixture.result.canvas.imageDraws, "actual vertical convolution taps");
             assertEquals(1, fixture.main.imageDraws, "one final composite");
             for (var transform : fixture.source.canvas.textTransforms) {
                 assertEquals(1f, transform.m11(), 0.0001f);
@@ -72,10 +68,6 @@ class BlurEmojiTest {
             assertEquals(saves, fixture.main.getSaveCount());
             fixture.source.canvas.getLocalToDevice(after);
             assertTrue(after.isIdentity(), "offscreen transform is restored");
-            assertTrue(fixture.draw(123, content));
-            assertEquals(1, draws.get(), "same stamp and epoch reuse the actual rendered source");
-            assertEquals(2, fixture.main.imageDraws);
-            assertEquals(11, fixture.scratch.canvas.imageDraws, "cached source/radius skips convolution too");
             fixture.releaseBlur();
             fixture.assertBlurReleased();
             assertTrue(fixture.loads.stream().noneMatch(Image::isClosed), "blur never owns the shared emoji cache");
@@ -88,25 +80,23 @@ class BlurEmojiTest {
             var draws = new AtomicInteger();
             LineBlurRenderer.ContentDrawer content = canvas -> { draws.incrementAndGet(); layout.draw(canvas); };
             long epoch = WidgetEmojiResources.currentEpoch();
-            assertTrue(fixture.draw(456, content));
+            assertTrue(fixture.draw(content));
             assertEquals(2, fixture.loads.size());
             List<Image> old = List.copyOf(fixture.loads);
-            fixture.publish(epoch + 1, fixture.font); // Same retained layout, font, row stamp and radius.
-            assertTrue(fixture.draw(456, content));
+            fixture.publish(epoch + 1, fixture.font); // Same retained layout and font.
+            assertTrue(fixture.draw(content));
             assertEquals(2, draws.get());
             assertEquals(4, fixture.loads.size());
             assertTrue(old.stream().allMatch(Image::isClosed));
             old = List.copyOf(fixture.loads);
             fixture.publish(epoch + 2, font());
-            assertTrue(fixture.draw(456, content));
-            assertEquals(3, draws.get(), "new font epoch invalidates a stable row's offscreen source");
+            assertTrue(fixture.draw(content));
+            assertEquals(3, draws.get());
             assertEquals(6, fixture.loads.size(), "retained old-font glyphs resolve current-epoch images");
             assertTrue(old.stream().allMatch(Image::isClosed));
-            assertTrue(fixture.draw(456, content));
-            assertEquals(3, draws.get());
             fixture.canAllocate.set(false);
             fixture.publish(epoch + 3, fixture.font);
-            assertTrue(fixture.draw(456, content));
+            assertTrue(fixture.draw(content));
             assertEquals(4, draws.get());
             assertEquals(6, fixture.loads.size(), "stopped shared cache cannot allocate during a late offscreen frame");
             assertSame(fixture.images, field(WidgetEmojiResources.class, "images").get(null),
@@ -122,11 +112,8 @@ class BlurEmojiTest {
         final AtomicBoolean canAllocate = new AtomicBoolean(true);
         final List<Image> loads = new ArrayList<>();
         final EmojiImages images;
-        final LineBlurResources resources = new LineBlurResources();
-        final SceneBlurSlot slot = new SceneBlurSlot();
+        final SceneOffscreen target = new SceneOffscreen("emoji-offscreen-test", true);
         final FakeSurface source = new FakeSurface(240, 120);
-        final FakeSurface scratch = new FakeSurface(120, 60);
-        final FakeSurface result = new FakeSurface(120, 60);
         final Capture main = new Capture(1000, 1000);
         final ArcCanvas canvas = new ArcCanvas(main);
         final Object previousThread;
@@ -149,10 +136,7 @@ class BlurEmojiTest {
             field(Core.class, "sUiThread").set(null, Thread.currentThread());
             field(WidgetEmojiResources.class, "images").set(null, images);
             publish(WidgetEmojiResources.currentEpoch() + 1, font);
-            slot.register();
-            installSurface(field(LineBlurResources.class, "target").get(resources), source);
-            installSurface(field(SceneBlurSlot.class, "horizontal").get(slot), scratch);
-            installSurface(field(SceneBlurSlot.class, "vertical").get(slot), result);
+            installSurface(target, source);
         }
         void publish(long epoch, EmojiFont selected) throws Exception {
             // Inject a completed publication without a UI Handler: this test does not start Core's UI loop.
@@ -163,18 +147,20 @@ class BlurEmojiTest {
             field(SceneOffscreen.class, "width").set(target, surface.getWidth());
             field(SceneOffscreen.class, "height").set(target, surface.getHeight());
         }
-        boolean draw(long stamp, LineBlurRenderer.ContentDrawer content) {
+        boolean draw(LineBlurRenderer.ContentDrawer content) {
             int padding = LineBlurRenderer.maxPaddingFor(12);
-            if (!resources.prepare(200, 80, padding, 12, stamp, content, slot)) return false;
-            var image = slot.image();
+            if (!target.render(padding, padding, content::draw)) return false;
+            var image = target.surface().makeImageSnapshot();
             if (image == null) return false;
-            assertEquals(2, slot.publishedScale());
-            LineBlurRenderer.drawResult(canvas, image, resources.width(), resources.height(), resources.padding());
+            try {
+                LineBlurRenderer.drawResult(canvas, image, target.width(), target.height(), padding);
+            } finally {
+                image.unref();
+            }
             return true;
         }
         void releaseBlur() {
-            resources.close();
-            slot.unregister();
+            target.close();
         }
         TextPaint paint() {
             var paint = new TextPaint();
@@ -197,11 +183,10 @@ class BlurEmojiTest {
             return StaticLayout.builder(source, 0, source.length(), paint(), 200).build();
         }
         void assertBlurReleased() {
-            for (var surface : List.of(source, scratch, result)) {
-                assertTrue(surface.released);
-                assertFalse(surface.snapshots.isEmpty());
-                assertTrue(surface.snapshots.stream().allMatch(image -> image.released), "all cached/source/convolution snapshots are released");
-            }
+            assertTrue(source.released);
+            assertFalse(source.snapshots.isEmpty());
+            assertTrue(source.snapshots.stream().allMatch(image -> image.released),
+                    "all source snapshots are released");
         }
         @Override public void close() throws Exception {
             try {

@@ -25,7 +25,7 @@ record DailyQueueBatch(int size, IntFunction<QueueSubmissionGate.Submission> sub
                 finish.accept(sent);
                 return;
             }
-            boolean ok = error == null && result == QueueSubmissionGate.Result.SUBMITTED;
+            boolean ok = error == null && result.submitted();
             next(index + 1, ok ? sent + 1 : sent);
         }));
     }

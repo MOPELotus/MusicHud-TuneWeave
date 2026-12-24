@@ -99,6 +99,8 @@ dependencies {
     annotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
     annotationProcessor project(':processor')
     testCompileOnly "org.projectlombok:lombok:$rootProject.lombok_version"
+    // Arc3D's engine image/device API carries JSR-305 type annotations.
+    testCompileOnly 'com.google.code.findbugs:jsr305:3.0.2'
     testAnnotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
 
     testImplementation "org.junit.jupiter:junit-jupiter:$rootProject.junit_version"

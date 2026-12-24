@@ -38,8 +38,5 @@
   },
   "recommends": {
     "modmenu": "*"
-  },
-  "custom": {
-    "musichud_tuneweave_client_modernui": ">=3.13.0.12"
   }
 }

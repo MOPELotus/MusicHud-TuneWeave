@@ -44,6 +44,9 @@ import java.util.Objects;
  */
 @SuppressWarnings("UnstableApiUsage")
 public class MusicHudScreen extends Screen implements MuiScreen {
+    private static volatile boolean hudOccluded;
+
+    public static boolean isHudOccluded() { return hudOccluded; }
     private final UIManager mHost;
     @Nullable
     private final Screen mPrevious;
@@ -84,33 +87,39 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     @Override
     protected void init() {
         super.init();
+        hudOccluded = false;
         mHost.initScreen(this);
     }
 
     @Override
     public void extractBackground(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
         ScreenCallback callback = getCallback();
-        if (callback == null || callback.hasDefaultBackground()) {
-            ClientConfig config = ClientConfig.getInstance();
-            if (minecraft.level == null) {
-                extractPanorama(gr, deltaTick);
-            } else if (config.getGuiBackgroundBlurRadius() > 0) {
-                BlurHandler.INSTANCE.drawScreenBackground(gr, 0, 0, this.width, this.height);
-            }
-            float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
-            gr.fill(0, 0, this.width, this.height, Color.argb((int) (progress * config.getGuiBackgroundSamplingBlackOverlay() * 255), 0, 0, 0));
+        if (callback != null && !callback.hasDefaultBackground()) {
+            indi.mopelotus.musichud.client.ui.render.background.GuiBackground.clear();
+            hudOccluded = true;
+            return;
+        }
+        if (minecraft != null && minecraft.level == null) extractPanorama(gr, deltaTick);
+        float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
+        hudOccluded = progress >= 1f;
+        if (minecraft == null || minecraft.gui.screen() != this) return;
+        if (!indi.mopelotus.musichud.client.ui.render.background.GuiBackground.extract(
+                gr, this.width, this.height, progress)) {
+            gr.fill(0, 0, this.width, this.height, Color.argb(
+                    (int) (progress * ClientConfig.getInstance().getGuiBackgroundSamplingBlackOverlay() * 255), 0, 0, 0));
         }
     }
 
     @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
         mHost.render(gr, mouseX, mouseY, deltaTick);
-        super.extractRenderState(gr, mouseX, mouseY, deltaTick);
     }
 
     @Override
     public void removed() {
         super.removed();
+        hudOccluded = false;
+        indi.mopelotus.musichud.client.ui.render.background.GuiBackground.clear();
         mHost.removed(this);
     }
 

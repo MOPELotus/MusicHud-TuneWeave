@@ -40,6 +40,27 @@ public final class AudioInfoFormat {
         };
     }
 
+    public static String layout(indi.mopelotus.musichud.client.audio.info.AudioChannelLayout layout) {
+        return switch (layout) {
+            case MONO -> I18n.get(MusicHud.MOD_ID + ".text.audioLayout.MONO");
+            case STEREO -> I18n.get(MusicHud.MOD_ID + ".text.audioLayout.STEREO");
+            case SURROUND_3_0 -> "3.0";
+            case QUAD -> I18n.get(MusicHud.MOD_ID + ".text.audioLayout.QUAD");
+            case SURROUND_5_0 -> "5.0";
+            case SURROUND_5_1 -> "5.1";
+            case SURROUND_6_1 -> "6.1";
+            case SURROUND_7_1 -> "7.1";
+            case MULTICHANNEL -> I18n.get(MusicHud.MOD_ID + ".text.audioLayout.MULTICHANNEL");
+            case UNKNOWN -> PLACEHOLDER;
+        };
+    }
+
+    public static String reportedStream(indi.mopelotus.musichud.client.audio.AudioPlaybackInfo info) {
+        var type = info.reportedType();
+        return (type == null || type == indi.mopelotus.musichud.beans.music.FormatType.AUTO
+                ? PLACEHOLDER : type.name()) + " · " + bitrate(info.reportedBitrateBps());
+    }
+
     public static String bitrate(int bps) {
         return bps > 0 ? String.format(Locale.ROOT, "%.0f kbps", bps / 1000.0) : PLACEHOLDER;
     }

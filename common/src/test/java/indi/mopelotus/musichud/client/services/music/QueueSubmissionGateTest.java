@@ -112,4 +112,39 @@ class QueueSubmissionGateTest {
         assertTrue(stopped.submit(f.sends::incrementAndGet).result().isCompletedExceptionally());
         assertEquals(0, f.sends.get());
     }
+    @Test void acknowledgementWaitsForServerAndPreservesItsRejectionReason() {
+        var f = new Fixture();
+        var response = new java.util.concurrent.CompletableFuture<indi.mopelotus.musichud.beans.music.actions.MessagedResult<Void>>();
+        var request = f.gate.submitAcknowledged(() -> response);
+        f.drain();
+        assertFalse(request.result().isDone());
+        response.complete(indi.mopelotus.musichud.beans.music.actions.MessagedResult.fail("not-owner", null));
+        assertEquals(SERVER_REJECTED, request.result().join());
+        assertEquals("not-owner", request.message().get());
+    }
+
+    @Test void acknowledgedQueueDoesNotAcceptLateRepliesForNewAccountOrConnection() {
+        var f = new Fixture();
+        var response = new java.util.concurrent.CompletableFuture<indi.mopelotus.musichud.beans.music.actions.MessagedResult<Void>>();
+        var request = f.gate.submitAcknowledged(() -> response);
+        f.drain();
+        f.scope.set(new QueueSubmissionGate.Scope(new Object(), new Object(), 2, new Object()));
+        response.complete(indi.mopelotus.musichud.beans.music.actions.MessagedResult.success(null));
+        assertEquals(EXPIRED, request.result().join());
+        assertFalse(request.current().getAsBoolean());
+    }
+
+    @Test void acknowledgedQueueDistinguishesAcceptanceAndUnknownOutcomeWithoutRetrying() {
+        var f = new Fixture();
+        var accepted = f.gate.submitAcknowledged(() -> java.util.concurrent.CompletableFuture.completedFuture(
+                indi.mopelotus.musichud.beans.music.actions.MessagedResult.success(null)));
+        f.drain(); assertEquals(ACCEPTED, accepted.result().join());
+        var timedOut = f.gate.submitAcknowledged(() -> {
+            f.sends.incrementAndGet();
+            return java.util.concurrent.CompletableFuture.failedFuture(new java.util.concurrent.TimeoutException());
+        });
+        f.drain(); assertEquals(SERVER_REJECTED, timedOut.result().join());
+        assertTrue(timedOut.message().get().endsWith(".text.queueResultUnknown"));
+        assertEquals(1, f.sends.get());
+    }
 }
