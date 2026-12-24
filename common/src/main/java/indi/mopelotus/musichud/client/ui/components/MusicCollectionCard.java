@@ -215,7 +215,6 @@ public class MusicCollectionCard extends LinearLayout {
             }
         } else {
             PusherWidget pusherRow = new PusherWidget(context);
-            pusherRow.setIconOnly(true);
             pusherRow.bind(pusherInfo);
             buttons.addView(pusherRow, new LayoutParams(dp(22), dp(22)));
         }
