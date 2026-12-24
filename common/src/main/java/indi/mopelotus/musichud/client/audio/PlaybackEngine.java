@@ -12,7 +12,7 @@ import indi.mopelotus.musichud.beans.music.PlaybackSession;
 import indi.mopelotus.musichud.beans.music.Quality;
 import indi.mopelotus.musichud.client.audio.decoder.*;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
-import indi.mopelotus.musichud.client.ui.hud.renderer.PlayingStatusRenderer;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudPresenter;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.network.IClientNetworkService;
@@ -255,7 +255,8 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                             Minecraft.getInstance().options.getSoundSourceOptionInstance(SoundSource.MUSIC).get().floatValue(), mixGain);
                     if (Float.compare(lastGain, gain) != 0) {
                         lastGain = gain;
-                        PlayingStatusRenderer.getInstance().updateStatus(null);
+                        var presenter = HudPresenter.getActiveInstance();
+                        if (presenter != null) presenter.updateStatus(null);
                     }
                     var outputMode = clientConfig.getAudioOutputMode();
                     if (outputMode == indi.mopelotus.musichud.beans.music.AudioOutputMode.DISCRETE_ONLY

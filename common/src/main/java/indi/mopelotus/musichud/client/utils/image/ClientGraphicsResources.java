@@ -8,7 +8,7 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.drawable.RoundedImageDrawable;
 import icyllis.modernui.resources.Resources;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import indi.mopelotus.musichud.client.utils.OwnedResources;
 import net.minecraft.client.Minecraft;
 
@@ -113,7 +113,7 @@ public final class ClientGraphicsResources {
         renderContextUsable = indi.mopelotus.musichud.client.companion.CompanionBridge.shutdown();
         UI.stop();
         RENDER.stop();
-        HudRendererManager.shutdown();
+        HudScene.shutdown();
         ImageUtils.cleanup();
         // Some older ModernUI builds do not invoke UIManager.destroy on every Minecraft exit path.
         uiShutdown.run();

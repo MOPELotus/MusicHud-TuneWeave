@@ -6,7 +6,6 @@ import indi.mopelotus.musichud.beans.music.LyricInfo;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.services.music.MusicService;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
 import indi.mopelotus.musichud.client.utils.PlayerInfoUtil;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.lyrics.FullLineLyricParser;
@@ -230,11 +229,6 @@ public class NowPlayingInfo {
             musicStartTime = startTime;
             parseLyrics(musicDetail);
             publishPlaybackStateLocked();
-        }
-        try {
-            HudRendererManager.getInstance().switchMusic(musicDetail);
-        } catch (RuntimeException error) {
-            logger.warn("HUD renderer failed to switch music", error);
         }
         callMusicSwitchListeners(previous, musicDetail);
         callLyricsUpdateListeners(null);

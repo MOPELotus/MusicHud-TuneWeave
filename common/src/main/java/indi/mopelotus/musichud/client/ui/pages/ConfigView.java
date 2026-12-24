@@ -304,7 +304,9 @@ public class ConfigView extends FrameLayout {
         InsetBackgroundFactory.builder().inset(0).cornerRadius(dp(8)).build().applyBackgroundTo(editHud);
         editHud.setOnClickListener(button -> Minecraft.getInstance().execute(() -> {
             var minecraft = Minecraft.getInstance();
-            minecraft.gui.setScreen(new indi.mopelotus.musichud.client.ui.screen.HudLayoutEditorScreen(minecraft.gui.screen()));
+            minecraft.gui.setScreen(indi.mopelotus.musichud.client.ui.screen.HudConfigScreen.createScreen(
+                    new indi.mopelotus.musichud.client.ui.screen.HudConfigFragment(),
+                    minecraft.gui.screen(), editHud.getText()));
         }));
         commonCategory.addView(editHud, new LinearLayout.LayoutParams(MATCH_PARENT, dp(40)));
         enableReflow(commonCategory);

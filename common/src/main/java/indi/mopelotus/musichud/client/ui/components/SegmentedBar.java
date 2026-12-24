@@ -290,30 +290,28 @@ public class SegmentedBar extends FrameLayout {
         float y = horizontal
                 ? button.getY() + button.getHeight() - indicator.getHeight() - inset
                 : button.getY() + (button.getHeight() - indicator.getHeight()) / 2f;
-        applyIndicatorOffset(x, y, animate);
+        indicatorAnimator = positionIndicator(indicator, x, y, animate, compact, indicatorAnimator);
     }
 
     /**
      * ModernUI applies view translations twice when drawing, so only half of the visual offset is stored.
      */
-    private void applyIndicatorOffset(float x, float y, boolean animate) {
-        if (indicatorAnimator != null) {
-            indicatorAnimator.cancel();
-            indicatorAnimator = null;
-        }
+    public static ObjectAnimator positionIndicator(View indicator, float x, float y, boolean animate,
+                                                   boolean compact, ObjectAnimator previous) {
+        if (previous != null) previous.cancel();
         float targetX = x / 2f;
         float targetY = y / 2f;
         if (!animate) {
             indicator.setTranslationX(targetX);
             indicator.setTranslationY(targetY);
-            return;
+            return null;
         }
         ObjectAnimator animator = ObjectAnimator.ofPropertyValuesHolder(indicator,
                 PropertyValuesHolder.ofFloat(View.TRANSLATION_X, indicator.getTranslationX(), targetX),
                 PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, indicator.getTranslationY(), targetY));
         animator.setDuration(compact ? 180 : INDICATOR_SWITCH_DURATION);
         animator.setInterpolator(MotionEasingUtils.MOTION_EASING_EMPHASIZED);
-        indicatorAnimator = animator;
         animator.start();
+        return animator;
     }
 }

@@ -1141,6 +1141,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                 lyricLineView.prepareBlurSource(padding);
                 lyricLineView.prepareBloomSource(padding);
             }
+            indi.mopelotus.musichud.client.ui.render.gpu.MidFrameCommit.commitIfPending(
+                    indi.mopelotus.musichud.client.ui.render.gpu.BlurRecordingContext.get());
             super.dispatchDraw(canvas);
         } finally {
             canvas.restore();

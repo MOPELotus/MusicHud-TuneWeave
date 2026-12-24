@@ -283,7 +283,7 @@ public class UrlImageView extends FrameLayout {
                 Image image = createTexture(bitmap);
                 if (image != null) {
                     try {
-                        createDrawable(image, source);
+                        createDrawable(image, source, value.isPixelArt());
                     } finally {
                         if (!ownedImages.containsValue(image)) ClientGraphicsResources.releaseImage(image);
                     }
@@ -292,7 +292,7 @@ public class UrlImageView extends FrameLayout {
         }, problem -> { if (isAttachedToWindow) showError(I18n.get(MusicHud.MOD_ID + ".button.loadingError")); }));
     }
 
-    private void createDrawable(Image image, String urlString) {
+    private void createDrawable(Image image, String urlString, boolean pixelArt) {
         if (!urlString.equals(currentURLString) || !isAttachedToWindow) {
             ClientGraphicsResources.releaseImage(image);
             return;
@@ -305,7 +305,8 @@ public class UrlImageView extends FrameLayout {
         // rectangular images; its zero-radius path therefore clips wide challenges.
         if (!circular && cornerRadius == 0) {
             var drawable = ClientGraphicsResources.createPlainDrawable(getContext().getResources(), image);
-            drawable.setFilter((long) image.getWidth() * image.getHeight() >= 0.25 * getWidth() * getHeight());
+            drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
+                    pixelArt, image.getWidth(), image.getHeight(), getWidth(), getHeight()));
             setImageWithAnimation(drawable, image);
             return;
         }
@@ -314,7 +315,8 @@ public class UrlImageView extends FrameLayout {
                 getContext().getResources(),
                 image
         );
-        drawable.setFilter((long) image.getWidth() * image.getHeight() >= 0.25 * getWidth() * getHeight());
+        drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
+                pixelArt, image.getWidth(), image.getHeight(), getWidth(), getHeight()));
 
         if (circular) {
             drawable.setCircular(true);

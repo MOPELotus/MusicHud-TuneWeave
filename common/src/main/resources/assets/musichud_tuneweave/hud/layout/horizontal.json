@@ -1,9 +1,12 @@
 {
   "version": 1,
+  "uuid": "3529991a-78f9-4604-bb03-8581e9214c89",
+  "name": "Horizontal",
   "scale": 1,
   "root": {
     "type": "box",
-    "id": "root",
+    "id": "666e61298f1b",
+    "name": "root",
     "direction": "row",
     "height": {
       "mode": "wrap"
@@ -35,7 +38,8 @@
     "children": [
       {
         "type": "box",
-        "id": "coverWrapper",
+        "id": "d432e47ef5b9",
+        "name": "coverWrapper",
         "direction": "row",
         "alignSelf": "stretch",
         "width": {
@@ -57,7 +61,9 @@
         "children": [
           {
             "type": "leaf",
-            "id": "cover",
+            "id": "6c9d856dee2e",
+            "name": "cover",
+            "kind": "cover",
             "width": {
               "mode": "wrap",
               "value": 0
@@ -85,7 +91,8 @@
       },
       {
         "type": "box",
-        "id": "content",
+        "id": "14df899e1840",
+        "name": "content",
         "direction": "column",
         "gap": 1,
         "padding": [
@@ -113,7 +120,8 @@
         "children": [
           {
             "type": "box",
-            "id": "titleRow",
+            "id": "156b659a2a56",
+            "name": "titleRow",
             "direction": "row",
             "margin": [
               0,
@@ -130,7 +138,9 @@
             "children": [
               {
                 "type": "leaf",
-                "id": "title",
+                "id": "3ea44e9ca90a",
+                "name": "title",
+                "kind": "text",
                 "padding": [
                   0,
                   0,
@@ -152,7 +162,9 @@
               },
               {
                 "type": "leaf",
-                "id": "head",
+                "id": "2b867046e834",
+                "name": "head",
+                "kind": "head",
                 "margin": [
                   4,
                   0,
@@ -176,7 +188,9 @@
               },
               {
                 "type": "leaf",
-                "id": "status",
+                "id": "75fbb2087c63",
+                "name": "status",
+                "kind": "status",
                 "alignSelf": "auto",
                 "margin": [
                   4,
@@ -197,7 +211,8 @@
           },
           {
             "type": "box",
-            "id": "lyricsWrapper",
+            "id": "d13b7f852667",
+            "name": "lyricsWrapper",
             "direction": "column",
             "margin": [
               0,
@@ -224,7 +239,9 @@
             "children": [
               {
                 "type": "leaf",
-                "id": "lyrics",
+                "id": "d0169d1fb975",
+                "name": "lyrics",
+                "kind": "lyrics",
                 "height": {
                   "mode": "wrap"
                 },
@@ -250,7 +267,8 @@
           },
           {
             "type": "box",
-            "id": "infoWrapper",
+            "id": "879c890368ac",
+            "name": "infoWrapper",
             "direction": "column",
             "alignItems": "stretch",
             "height": {
@@ -261,7 +279,8 @@
             "children": [
               {
                 "type": "box",
-                "id": "infoRow",
+                "id": "c8ab0f38a26c",
+                "name": "infoRow",
                 "direction": "row",
                 "visibleWhen": "nowPlaying",
                 "width": {
@@ -274,14 +293,17 @@
                 "children": [
                   {
                     "type": "box",
-                    "id": "artistWrapper",
+                    "id": "a89cf26e2498",
+                    "name": "artistWrapper",
                     "direction": "row",
                     "grow": 1,
                     "shrink": 1,
                     "children": [
                       {
                         "type": "leaf",
-                        "id": "artists",
+                        "id": "937ba44bbd98",
+                        "name": "artists",
+                        "kind": "text",
                         "visibleWhen": "artists || album",
                         "alignSelf": "auto",
                         "grow": 1,
@@ -303,21 +325,27 @@
                   },
                   {
                     "type": "leaf",
-                    "id": "playTime",
+                    "id": "23628340d940",
+                    "name": "playTime",
+                    "kind": "text",
                     "textColor": "#55FFFFFF",
                     "template": "{play_time}",
                     "fontSize": 6.8
                   },
                   {
                     "type": "leaf",
-                    "id": "divider",
+                    "id": "dcc37108017b",
+                    "name": "divider",
+                    "kind": "text",
                     "textColor": "#55FFFFFF",
                     "template": "/",
                     "fontSize": 6.8
                   },
                   {
                     "type": "leaf",
-                    "id": "totalTime",
+                    "id": "06f3b973b200",
+                    "name": "totalTime",
+                    "kind": "text",
                     "fontSize": 6.8,
                     "shrink": 0,
                     "width": {
@@ -333,7 +361,9 @@
               },
               {
                 "type": "leaf",
-                "id": "progress",
+                "id": "18d3686ba886",
+                "name": "progress",
+                "kind": "progress",
                 "alignSelf": "start",
                 "width": {
                   "mode": "match"
@@ -356,5 +386,26 @@
         ]
       }
     ]
-  }
+  },
+  "quick": [
+    {
+      "key": "scale"
+    },
+    {
+      "node": "666e61298f1b",
+      "key": "width"
+    },
+    {
+      "node": "666e61298f1b",
+      "key": "radius"
+    },
+    {
+      "node": "d0169d1fb975",
+      "key": "visible"
+    },
+    {
+      "node": "d0169d1fb975",
+      "key": "visibleWhen"
+    }
+  ]
 }

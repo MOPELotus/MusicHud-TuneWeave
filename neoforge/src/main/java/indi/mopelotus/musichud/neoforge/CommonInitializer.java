@@ -40,6 +40,7 @@ public final class CommonInitializer {
         ServerConfigDefinition.getInstance().load();
         if (inClient) {
             ClientConfigDefinition.getInstance().load();
+            ClientUiBootstrap.registerReloadListener(modEventBus);
             indi.mopelotus.musichud.client.update.ClientUpdateService.initialize(
                     container.getModInfo().getOwningFile().getFile().getFilePath(), container.getModInfo().getVersion().toString(),
                     "neoforge", net.minecraft.SharedConstants.getCurrentVersion().name());
@@ -52,6 +53,7 @@ public final class CommonInitializer {
             modEventBus.register(NeoForgeKeyRegistryService.getInstance());
         }
         MusicHud.onConfigLoaded();
+        if (inClient) ClientUiBootstrap.ensureStarted();
         if (inClient) indi.mopelotus.musichud.client.update.ClientUpdateService.watchSuccessfulStartup();
         if (inClient) indi.mopelotus.musichud.client.compat.ModernUiRecommendation.initialize();
         if (inClient) indi.mopelotus.musichud.client.utils.text.WidgetEmojiResources.initialize();

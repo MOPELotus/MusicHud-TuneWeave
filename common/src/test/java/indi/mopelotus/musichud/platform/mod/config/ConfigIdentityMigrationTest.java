@@ -11,6 +11,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConfigIdentityMigrationTest {
     @TempDir Path directory;
 
+    @Test void freshInstallAndExistingPreLayoutConfigUseDifferentDefaults() throws Exception {
+        Path previous = MusicHud.getConfigDirectory();
+        MusicHud.setConfigDirectory(directory);
+        try {
+            var config = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
+            config.load();
+            assertEquals("horizontal", config.getActiveLayout());
+            Files.writeString(directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml"), "hudWidth = 188\n");
+            config.load();
+            assertEquals("default", config.getActiveLayout());
+            assertFalse(config.isHudLayoutMigrated());
+        } finally {
+            MusicHud.setConfigDirectory(previous);
+        }
+    }
+
     @Test void hudLayoutIdAndMigrationFlagRoundTripWithoutAcceptingPaths() throws Exception {
         Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml");
         Path previous = MusicHud.getConfigDirectory();
@@ -19,7 +35,7 @@ class ConfigIdentityMigrationTest {
             Files.writeString(active, "hudLayout = \"../outside\"\nhudWidth = 188\nverticalPosition = \"LEFT\"\nhorizontalPosition = \"TOP\"\n");
             var config = new ClientConfigDefinition(directory.resolve("private/client-accounts.json"));
             config.load();
-            assertEquals("default", config.getActiveLayout());
+            assertEquals("horizontal", config.getActiveLayout());
             assertFalse(config.isHudLayoutMigrated());
             assertEquals(188, config.getHudWidth());
             assertEquals("TOP", config.getHudVerticalPosition());
@@ -163,6 +179,28 @@ class ConfigIdentityMigrationTest {
             var next = constructor.newInstance(directory.resolve("private/client-accounts.json")); next.load(); assertFalse(next.getEnableLyricBlur());
             for (String text : new String[]{"enableLyricBlur = invalid\n", "enableLyricBlur = 2\n", "soundVolume = 25\n"}) {
                 Files.writeString(active, text); next.load(); assertTrue(next.getEnableLyricBlur());
+            }
+        } finally { MusicHud.setConfigDirectory(previous); }
+    }
+
+    @Test void hudLayerChoicePersistsAndRejectsMalformedValues() throws Exception {
+        Path active = directory.resolve(ProjectIdentity.CONFIG_PREFIX + "-client.toml");
+        Path previous = MusicHud.getConfigDirectory();
+        MusicHud.setConfigDirectory(directory);
+        try {
+            var constructor = ClientConfigDefinition.class.getDeclaredConstructor(Path.class);
+            constructor.setAccessible(true);
+            var config = constructor.newInstance(directory.resolve("private/client-accounts.json"));
+            config.load();
+            assertTrue(config.getHudOnTop());
+            config.setHudOnTop(false);
+            var next = constructor.newInstance(directory.resolve("private/client-accounts.json"));
+            next.load();
+            assertFalse(next.getHudOnTop());
+            for (String text : new String[]{"hudOnTop = invalid\n", "hudOnTop = 2\n", "soundVolume = 25\n"}) {
+                Files.writeString(active, text);
+                next.load();
+                assertTrue(next.getHudOnTop());
             }
         } finally { MusicHud.setConfigDirectory(previous); }
     }

@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.render.gpu;
 import icyllis.arc3d.core.Matrix4;
 import icyllis.arc3d.core.RefCnt;
 import icyllis.arc3d.core.SamplingOptions;
+import icyllis.arc3d.sketch.BlendMode;
 import icyllis.arc3d.sketch.Image;
 import icyllis.arc3d.sketch.Matrix;
 import icyllis.arc3d.sketch.Paint;
@@ -22,17 +23,29 @@ public final class SceneBlurPainter {
 
     private final Paint paint = new Paint();
     private final RRect rect = new RRect();
+    private final boolean replaceLayer;
+
+    public SceneBlurPainter() {
+        this(false);
+    }
+
+    private SceneBlurPainter(boolean replaceLayer) {
+        this.replaceLayer = replaceLayer;
+    }
+
+    public static SceneBlurPainter forLayerReplacement() {
+        return new SceneBlurPainter(true);
+    }
 
     public void draw(@NotNull ArcCanvas canvas, @NotNull Image image,
-                     int imageLeft, int imageTop, int regionWidth, int regionHeight,
+                     int imageLeft, int imageTop,
                      float left, float top, float right, float bottom,
                      float radius, float alpha) {
         if (alpha <= 0.001f || right <= left || bottom <= top) {
             return;
         }
         Matrix shaderMatrix = new Matrix();
-        shaderMatrix.setScaleTranslate((float) regionWidth / image.getWidth(),
-                (float) regionHeight / image.getHeight(), imageLeft, imageTop);
+        shaderMatrix.setScaleTranslate(1f, 1f, imageLeft, imageTop);
         Shader shader = ImageShader.make(RefCnt.create(image),
                 Shader.TILE_MODE_CLAMP, Shader.TILE_MODE_CLAMP,
                 SamplingOptions.LINEAR, shaderMatrix);
@@ -41,17 +54,22 @@ public final class SceneBlurPainter {
         }
         var nativeCanvas = canvas.getCanvas();
         nativeCanvas.save();
-        paint.setShader(shader); // Paint takes ownership of the shader reference.
         try {
             paint.setColor(0xFFFFFFFF);
             paint.setAlpha(alpha);
-            paint.setBlendMode(null);
             nativeCanvas.setMatrix(IDENTITY);
             rect.setRectXY(left, top, right, bottom, radius, radius);
+            if (replaceLayer) {
+                paint.setBlendMode(BlendMode.DST_OUT);
+                nativeCanvas.drawRRect(rect, paint);
+            }
+            paint.setBlendMode(replaceLayer ? BlendMode.PLUS : BlendMode.SRC_OVER);
+            paint.setShader(shader);
             nativeCanvas.drawRRect(rect, paint);
         } finally {
             nativeCanvas.restore();
             paint.setShader(null);
+            shader.unref();
         }
     }
 

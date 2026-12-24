@@ -160,7 +160,6 @@ class NowPlayingInfoSnapshotTest {
             Map<String, String> sources = new LinkedHashMap<>();
             sources.put(ROOT + "MusicHud", "public class MusicHud { public static final String DISPLAY_NAME=\"test\"; public static final java.util.concurrent.ExecutorService EXECUTOR=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor(); public static org.apache.logging.log4j.Logger getLogger(Class<?> c) { return org.apache.logging.log4j.LogManager.getLogger(c); } }");
             sources.put(ROOT + "interfaces.ClientConfig", "public interface ClientConfig { static ClientConfig getInstance() { return null; } }");
-            sources.put(ROOT + "client.ui.hud.HudRendererManager", "public class HudRendererManager { public static HudRendererManager getInstance() { return new HudRendererManager(); } public void switchMusic(indi.mopelotus.musichud.beans.music.MusicDetail detail) {} }");
             sources.put("io.github.selemba1000.JMTC", "public class JMTC { public static JMTC getInstance(JMTCSettings settings) { throw new UnsupportedOperationException(\"No native media in test\"); } }");
             sources.put("net.minecraft.client.multiplayer.PlayerInfo", "public class PlayerInfo {}");
             sources.put(ROOT + "client.utils.PlayerInfoUtil", "public class PlayerInfoUtil { public static volatile java.util.UUID last; public static net.minecraft.client.multiplayer.PlayerInfo getPlayerInfoByUUID(java.util.UUID id) { last=id; return null; } }");

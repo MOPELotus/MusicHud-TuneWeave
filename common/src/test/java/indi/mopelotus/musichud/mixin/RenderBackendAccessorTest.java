@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Validate mandatory accessors against the actual game, including staticness and field type. */
 class RenderBackendAccessorTest {
     @Test void companionBackendAccessorsMatchMinecraftFields() throws Exception {
-        for (String name : List.of("GlDeviceCompanionAccessor", "GlGlobalStateCompanionAccessor", "FrontendGpuDeviceCompanionAccessor")) {
+        for (String name : List.of("GlDeviceCompanionAccessor", "GlGlobalStateCompanionAccessor",
+                "FrontendGpuDeviceCompanionAccessor", "GuiRendererDrawAccessor")) {
             ClassNode mixin = read("indi/mopelotus/musichud/mixin/" + name);
             AnnotationNode target = annotations(mixin.visibleAnnotations, mixin.invisibleAnnotations)
                     .filter(a -> a.desc.equals("Lorg/spongepowered/asm/mixin/Mixin;")).findFirst().orElseThrow();

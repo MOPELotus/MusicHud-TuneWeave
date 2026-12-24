@@ -1,0 +1,41 @@
+package indi.mopelotus.musichud.client.ui.hud.layout.doc;
+
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.Locale;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+
+/** Shared file naming rules for local presets and resource overrides. */
+final class HudPresetNames {
+    private static final Pattern SEPARATORS = Pattern.compile("[^a-z0-9\\p{IsHan}]+");
+    private static final Pattern DEVICE = Pattern.compile("con|prn|aux|nul|com[0-9]|lpt[0-9]");
+
+    private HudPresetNames() {}
+
+    static String uniqueDisplayName(String requested, Collection<String> names) {
+        var used = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        names.forEach(name -> used.add(name.strip()));
+        String base = requested.strip();
+        String candidate = base;
+        for (int n = 2; used.contains(candidate); n++) candidate = base + " " + n;
+        return candidate;
+    }
+
+    static Path available(Path dir, String name, Path current) {
+        String stem = SEPARATORS.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("_");
+        // The UTF-8 filename limit includes the temporary suffix.
+        if (stem.codePointCount(0, stem.length()) > 48) stem = stem.substring(0, stem.offsetByCodePoints(0, 48));
+        stem = stem.replaceAll("^_|_$", "");
+        if (stem.isEmpty()) stem = "preset";
+        if (DEVICE.matcher(stem).matches()) stem = "preset_" + stem;
+        for (int n = 1; ; n++) {
+            String candidate = n == 1 ? stem : stem + "_" + n;
+            if (HudPresetRepository.DEFAULT_ALIAS.equals(candidate)) continue;
+            Path path = dir.resolve(candidate + ".json");
+            if (path.equals(current) || !Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return path;
+        }
+    }
+}

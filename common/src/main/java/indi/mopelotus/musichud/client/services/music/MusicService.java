@@ -30,7 +30,7 @@ import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.music.states.*;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudPresenter;
 import indi.mopelotus.musichud.utils.IClientDistUtil;
 import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
@@ -353,9 +353,8 @@ public class MusicService implements IClientMusicService {
                 instance.musicQueue.clear();
             }
         }
-        if (HudRendererManager.isLoaded()) {
-            HudRendererManager.getInstance().reset();
-        }
+        HudPresenter presenter = HudPresenter.getActiveInstance();
+        if (presenter != null) presenter.reset();
     }
 
     /** Account data can be invalidated without erasing the server's queue or session ordering. */
@@ -578,7 +577,7 @@ public class MusicService implements IClientMusicService {
         MusicDetail preload = queued == null ? next : queued.musicDetail();
         if (preload != null && preload != MusicDetail.NONE) {
             ImageUtils.downloadScaledAsync(preload.getAlbum().getPicUrl(), 240, 240);
-            HudRendererManager.getInstance().preloadAlbumImage(preload.getAlbum());
+            indi.mopelotus.musichud.client.ui.hud.presentation.CoverImageStore.getInstance().preload(preload.getAlbum());
         }
         if (session.isActive()) ImageUtils.downloadScaledAsync(session.musicDetail().getAlbum().getPicUrl(), 240, 240);
     }

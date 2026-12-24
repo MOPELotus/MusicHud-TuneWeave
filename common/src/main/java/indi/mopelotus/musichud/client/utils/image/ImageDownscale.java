@@ -12,22 +12,31 @@ final class ImageDownscale {
 
     /** Transfers ownership of source to the returned bitmap, closing it when replaced. */
     static Bitmap resize(Bitmap source, int maxWidth, int maxHeight, boolean squareCrop) {
+        Bitmap target = null;
+        try {
+            target = derive(source, maxWidth, maxHeight, squareCrop);
+            return target;
+        } finally {
+            if (target != source) source.close();
+        }
+    }
+
+    /** Borrows source; the caller owns a distinct result, or retains the unchanged source. */
+    static Bitmap derive(Bitmap source, int maxWidth, int maxHeight, boolean squareCrop) {
         int originalWidth = source.getWidth(), originalHeight = source.getHeight();
         int sw = squareCrop ? Math.min(originalWidth, originalHeight) : originalWidth;
         int sh = squareCrop ? sw : originalHeight;
         if (maxWidth == 0 || maxHeight == 0 || (sw <= maxWidth && sh <= maxHeight)) return source;
-        try (source) {
-            int[] size = size(sw, sh, maxWidth, maxHeight);
-            int[] input = readPixels(source, (originalWidth - sw) / 2, (originalHeight - sh) / 2, sw, sh);
-            int[] pixels = filter(input, sw, sh, size[0], size[1]);
-            Bitmap target = Bitmap.createBitmap(size[0], size[1], Bitmap.Format.RGBA_8888);
-            try {
-                writePixels(target, pixels);
-                return target;
-            } catch (RuntimeException | Error error) {
-                target.close();
-                throw error;
-            }
+        int[] size = size(sw, sh, maxWidth, maxHeight);
+        int[] input = readPixels(source, (originalWidth - sw) / 2, (originalHeight - sh) / 2, sw, sh);
+        int[] pixels = filter(input, sw, sh, size[0], size[1]);
+        Bitmap target = Bitmap.createBitmap(size[0], size[1], Bitmap.Format.RGBA_8888);
+        try {
+            writePixels(target, pixels);
+            return target;
+        } catch (RuntimeException | Error error) {
+            target.close();
+            throw error;
         }
     }
 
