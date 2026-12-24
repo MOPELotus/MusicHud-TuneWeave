@@ -65,7 +65,7 @@ configurations {
 
 // 26.4 supplies the split Netty 4.2 codec-base. Core's legacy 4.1 aggregate
 // duplicates its decoder classes on the standalone test classpath, unlike the game.
-if (rootProject.minecraft_version in ['26.3', '26.4']) {
+if (rootProject.minecraft_version in ['26.3', '26.4', '26.4.1']) {
     configurations.testRuntimeClasspath.exclude group: 'io.netty', module: 'netty-codec'
     tasks.named('test').configure {
         doFirst {
