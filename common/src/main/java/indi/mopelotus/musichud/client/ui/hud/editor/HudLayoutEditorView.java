@@ -275,7 +275,8 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         TextView title = new TextView(context);
         title.setTextSize(Theme.TEXT_SIZE_LARGE);
         title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        title.setText(I18n.get(LANG + "structure"));
+        title.setText(I18n.get(MusicHud.MOD_ID + ".detail.presets") + " ▾");
+        title.setOnClickListener(v -> openPresets());
         title.setPadding(dp(4), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
 
@@ -648,6 +649,45 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         }
         scene.setPreviewScale(1f);
         scene.clearPreviewPlacement();
+    }
+
+    private void openPresets() {
+        if (released || closing || draft == null || saveError != null) return;
+        var choices = new LinearLayout(getContext());
+        choices.setOrientation(LinearLayout.VERTICAL);
+        var scroll = new icyllis.modernui.widget.ScrollView(getContext());
+        scroll.addView(choices);
+        var dialog = new Modal(getContext(), scroll, new Modal.ActionButton(
+                I18n.get(MusicHud.MOD_ID + ".button.cancel"), (button, modal) -> modal.dismiss()));
+        var config = ClientConfig.getInstance();
+        for (var preset : HudPresetRepository.list()) {
+            String id = preset.id();
+            var row = textButton(getContext(), id.replace('_', ' '), ghostBackground);
+            if (id.equals(config.getActiveLayout())) row.setText("✓ " + row.getText());
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (released || closing || id.equals(config.getActiveLayout())) return;
+                var result = HudPresetRepository.load(id);
+                if (!result.ok()) {
+                    row.setEnabled(false);
+                    return;
+                }
+                commitInspectorEdits();
+                var saved = finishDraft();
+                if (saved != HudEditorSession.Result.CLOSED) {
+                    showSaveError(saved);
+                    return;
+                }
+                config.setActiveLayout(id);
+                config.save();
+                session = new HudEditorSession(id, result.document(), HudPresetRepository::save);
+                undoStack.clear();
+                redoStack.clear();
+                applyHistoryEntry(new HistoryEntry(result.document(), result.document().root().id()));
+            });
+            choices.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, dp(36)));
+        }
+        dialog.show();
     }
 
     private void refreshSnapshot() {
@@ -1932,6 +1972,10 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
 
     private void restore(HistoryEntry entry) {
         commitInspectorEdits();
+        applyHistoryEntry(entry);
+    }
+
+    private void applyHistoryEntry(HistoryEntry entry) {
         draft = entry.document();
         selectedId = findNode(draft.root(), entry.selectedId()) == null
                 ? draft.root().id() : entry.selectedId();
