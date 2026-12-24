@@ -58,6 +58,20 @@ class CatalogProgressiveLoadingTest {
         }
     }
 
+    @Test void artistPagesRespectOrderAndServerCursor() {
+        for (var platform : List.of(TuneWeavePlatform.SODA, TuneWeavePlatform.KUWO, TuneWeavePlatform.MIGU))
+            assertEquals("platform_default", TuneWeaveCatalogService.artistOrder(platform, false));
+        var catalog = catalog((base, method, path, query, body, credentials) -> {
+            boolean albums = path.endsWith("/albums");
+            assertEquals(albums ? "30" : "50", query.get("limit"));
+            assertEquals(albums ? null : "time", query.get("order"));
+            return ResumableOffsetCollectionTest.page(true, 53, "netease:42");
+        });
+        assertEquals(53, catalog.artistPage("netease:12", 50, false, true).nextOffset());
+        assertEquals(1, catalog.artistPage("netease:12", 30, true, false).albums().size());
+        assertThrows(RuntimeException.class, () -> catalog.artistPage("netease:12", 53, false, true));
+    }
+
     private static TuneWeaveCatalogService catalog(TuneWeaveGateway.Transport transport) {
         ClientConfig config = (ClientConfig) Proxy.newProxyInstance(ClientConfig.class.getClassLoader(), new Class<?>[]{ClientConfig.class},
                 (proxy, method, args) -> switch (method.getName()) {

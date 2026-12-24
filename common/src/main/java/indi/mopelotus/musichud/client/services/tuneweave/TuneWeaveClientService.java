@@ -513,6 +513,16 @@ public final class TuneWeaveClientService {
         return scoped(() -> catalog.loadArtistDetail(reference));
     }
 
+    public record ArtistPage(List<MusicDetail> tracks, List<Album> albums, int nextOffset, boolean complete) {}
+
+    public Artist artistHeader(String reference) {
+        return scoped(() -> catalog.artistHeader(reference));
+    }
+
+    public ArtistPage artistPage(String reference, int offset, boolean albums, boolean newest) {
+        return scoped(() -> catalog.artistPage(reference, offset, albums, newest));
+    }
+
     public List<MusicDetail> loadArtistTracks(long id, int offset) {
         return scoped(() -> catalog.loadArtistTracks(id, offset));
     }

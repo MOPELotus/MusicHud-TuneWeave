@@ -1,4 +1,11 @@
 {
+  "musichud_tuneweave.detail.filter": "搜索已加载内容",
+  "musichud_tuneweave.detail.albums": "专辑",
+  "musichud_tuneweave.detail.latest": "最新",
+  "musichud_tuneweave.detail.hot": "热门",
+  "musichud_tuneweave.detail.tracks": "歌曲",
+  "musichud_tuneweave.detail.more": "加载更多",
+  "musichud_tuneweave.detail.presets": "布局预设",
   "musichud_tuneweave.companion.management.executable": "程序路径",
   "musichud_tuneweave.companion.management.download": "下载",
   "musichud_tuneweave.companion.management.stop": "停止",

@@ -1,4 +1,11 @@
 {
+  "musichud_tuneweave.detail.filter": "Filter loaded items",
+  "musichud_tuneweave.detail.albums": "Albums",
+  "musichud_tuneweave.detail.latest": "Newest",
+  "musichud_tuneweave.detail.hot": "Popular",
+  "musichud_tuneweave.detail.tracks": "Tracks",
+  "musichud_tuneweave.detail.more": "Load more",
+  "musichud_tuneweave.detail.presets": "Layouts",
   "musichud_tuneweave.companion.management.executable": "Executable path",
   "musichud_tuneweave.companion.management.download": "Download",
   "musichud_tuneweave.companion.management.stop": "Stop",
