@@ -18,6 +18,8 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
+import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
 import org.jetbrains.annotations.NotNull;
@@ -110,12 +112,7 @@ public class MusicInfoCard extends ViewGroup {
         progressTexts = new LinearLayout(context);
         progressTexts.setOrientation(LinearLayout.HORIZONTAL);
         progressTexts.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutTransition qualityTransition = new LayoutTransition();
-        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
-        qualityTransition.setAnimateParentHierarchy(false);
-        progressTexts.setLayoutTransition(qualityTransition);
+        progressTexts.setLayoutTransition(StagedLayoutTransition.standard());
 
         playedTimeText = new TextView(context);
         playedTimeText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
@@ -137,8 +134,8 @@ public class MusicInfoCard extends ViewGroup {
         progressTexts.addView(totalTimeText, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
 
         albumImage = new UrlImageView(context);
-        albumImage.loadUrl(MusicHud.ICON_BASE64);
-        albumImage.setCornerRadius(dp(8));
+        albumImage.loadUrl(ImageUtils.coverPlaceholder());
+        albumImage.setCornerRadius(dp(4));
 
         // The cover is added last so it is drawn above the text while the two overlap during the
         // morph; the text then appears to slide out from under the shrinking artwork.
@@ -147,9 +144,7 @@ public class MusicInfoCard extends ViewGroup {
         addView(progressTexts);
         addView(albumImage);
 
-        layoutTransition = new LayoutTransition();
-        layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-        layoutTransition.setAnimateParentHierarchy(false);
+        layoutTransition = StagedLayoutTransition.standard();
         musicInfo.setLayoutTransition(layoutTransition);
     }
 
@@ -286,7 +281,7 @@ public class MusicInfoCard extends ViewGroup {
     public void bind(MusicDetail musicDetail, int imageSize) {
         if (musicDetail == null || musicDetail.equals(MusicDetail.NONE)) {
             clear();
-            albumImage.loadUrl(MusicHud.ICON_BASE64);
+            albumImage.loadUrl(ImageUtils.coverPlaceholder());
             titleText.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
             titleText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         } else {

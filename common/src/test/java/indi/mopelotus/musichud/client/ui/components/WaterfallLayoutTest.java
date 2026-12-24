@@ -13,14 +13,12 @@ class WaterfallLayoutTest {
         View a = cell(100), b = cell(30), c = cell(40);
         layout.addView(a); layout.addView(b); layout.addView(c);
         measure(layout, 240);
-        assertEquals(3, layout.getChildCount());
-        assertEquals(0, a.getLeft()); assertEquals(0, a.getTop());
-        assertEquals(120, b.getLeft()); assertEquals(0, b.getTop());
-        assertEquals(120, c.getLeft()); assertEquals(30, c.getTop());
+        assertEquals(0, left(a)); assertEquals(0, top(a));
+        assertEquals(120, left(b)); assertEquals(0, top(b));
+        assertEquals(120, left(c)); assertEquals(30, top(c));
         layout.detach();
         measure(layout, 120);
-        assertEquals(3, layout.getChildCount());
-        assertEquals(0, c.getLeft()); assertEquals(130, c.getTop());
+        assertEquals(0, left(c)); assertEquals(130, top(c));
         assertEquals(170, layout.getMeasuredHeight());
         layout.removeView(b);
         measure(layout, 120);
@@ -60,7 +58,6 @@ class WaterfallLayoutTest {
             assertSame(firstParent, first.getParent());
             assertSame(secondParent, second.getParent());
             assertSame(thirdParent, third.getParent());
-            assertEquals(3, layout.getChildCount());
         }
     }
     @Test void paddingAndHiddenRowsDoNotConsumeColumnHeight() {
@@ -71,7 +68,7 @@ class WaterfallLayoutTest {
         layout.addView(first); layout.addView(hidden); layout.addView(last);
         measure(layout, 120);
         assertEquals(58, layout.getMeasuredHeight());
-        assertEquals(7, last.getLeft()); assertEquals(21, last.getTop());
+        assertEquals(7, left(last)); assertEquals(21, top(last));
     }
     @Test void rightToLeftPlacesTheShortestColumnsFromTheRightEdge() {
         TestLayout layout = new TestLayout();
@@ -80,9 +77,18 @@ class WaterfallLayoutTest {
         View first = cell(100), second = cell(30), third = cell(40);
         layout.addView(first); layout.addView(second); layout.addView(third);
         measure(layout, 250);
-        assertEquals(120, first.getLeft());
-        assertEquals(10, second.getLeft()); assertEquals(10, third.getLeft());
-        assertEquals(30, third.getTop()); assertEquals(100, layout.getMeasuredHeight());
+        assertEquals(120, left(first));
+        assertEquals(10, left(second)); assertEquals(10, left(third));
+        assertEquals(30, top(third)); assertEquals(100, layout.getMeasuredHeight());
+    }
+    @Test void aNewCardWithoutParentLayoutParamsParticipatesInShortestColumnPlacement() {
+        TestLayout layout = new TestLayout();
+        View tall = cell(100), card = new View(context);
+        card.setMinimumHeight(30);
+        layout.addView(tall); layout.addView(card);
+        measure(layout, 240);
+        assertEquals(120, left(card)); assertEquals(0, top(card));
+        assertEquals(30, card.getHeight()); assertEquals(100, layout.getMeasuredHeight());
     }
     private View cell(int height) {
         View view = new View(context);
@@ -92,6 +98,15 @@ class WaterfallLayoutTest {
     private static void measure(View layout, int width) {
         layout.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         layout.layout(0, 0, width, layout.getMeasuredHeight());
+        ((WaterfallLayout) layout).reflow();
+        layout.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        layout.layout(0, 0, width, layout.getMeasuredHeight());
+    }
+    private static int left(View view) {
+        return view.getLeft() + (view.getParent() instanceof View parent && !(parent instanceof WaterfallLayout) ? left(parent) : 0);
+    }
+    private static int top(View view) {
+        return view.getTop() + (view.getParent() instanceof View parent && !(parent instanceof WaterfallLayout) ? top(parent) : 0);
     }
     private class TestLayout extends WaterfallLayout {
         TestLayout() { super(context); setRowMinWidth(100); }

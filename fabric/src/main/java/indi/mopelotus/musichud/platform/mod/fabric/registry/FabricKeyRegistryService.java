@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.platform.mod.fabric.registry;
 
 import indi.mopelotus.musichud.client.interfaces.IClientEventService;
 import indi.mopelotus.musichud.client.interfaces.IKeyRegistryService;
+import indi.mopelotus.musichud.client.utils.HeldKeyGuard;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 
@@ -11,14 +12,13 @@ import java.util.LinkedHashMap;
 public class FabricKeyRegistryService implements IKeyRegistryService {
     private static volatile FabricKeyRegistryService instance;
     private final LinkedHashMap<KeyMapping, Runnable> bindings = new LinkedHashMap<>();
+    private final HeldKeyGuard heldKeyGuard = new HeldKeyGuard();
+    private final java.util.function.BiConsumer<KeyMapping, Runnable> consumeBinding =
+            (mapping, action) -> heldKeyGuard.run(mapping, !mapping.isDown(), action);
 
     private FabricKeyRegistryService() {
         IClientEventService.getInstance().registerClientTickPost(() -> {
-            bindings.forEach((mapping, runnable) -> {
-                while (mapping.consumeClick()) {
-                    runnable.run();
-                }
-            });
+            bindings.forEach(consumeBinding);
         });
     }
 

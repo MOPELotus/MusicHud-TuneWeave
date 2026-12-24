@@ -50,11 +50,13 @@ final class JavaAudioResource implements AutoCloseable {
       } catch (IllegalArgumentException e) {
         throw new IOException("Invalid media URL");
       }
+      var temporary = indi.mopelotus.musichud.utils.TempService.shared();
+      if (temporary == null) throw new IOException("TuneWeave temporary storage is unavailable");
       remote =
           new CursorMediaResource(
               CursorMediaResource.transport(
                   PcmAudioInput.sharedTransport(), uri, headers, publicOnly),
-              Path.of(System.getProperty("java.io.tmpdir"), "musichud-tuneweave", "media"),
+              temporary.audioDirectory(),
               4L * 1024 * 1024 * 1024,
               singleResponse);
     }

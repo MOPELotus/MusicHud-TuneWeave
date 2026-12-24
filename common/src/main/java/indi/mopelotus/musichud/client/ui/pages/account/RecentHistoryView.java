@@ -27,6 +27,7 @@ import java.time.format.DateTimeFormatter;
 import lombok.NonNull;
 import net.minecraft.client.resources.language.I18n;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
@@ -152,7 +153,7 @@ public class RecentHistoryView extends FrameLayout {
         private final TuneWeavePlatform platform;
         private final TuneWeaveRecentHistory.Kind kind;
         private final LinearLayout content;
-        private final StaggeredRevealQueue reveals = new StaggeredRevealQueue(this);
+        private final StaggeredRevealQueue reveals = new StaggeredRevealQueue();
         private final ProgressBar progressBar;
         private final LinearLayout message;
         private final TextView status;
@@ -200,7 +201,7 @@ public class RecentHistoryView extends FrameLayout {
                     if (cached != null && cachedAccount == MusicEntityCache.captureGeneration()) render(cached);
                     else reload();
                 }
-                @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
+                @Override public void onViewDetachedFromWindow(View v) { reveals.clear(); tasks.detach(); }
             });
         }
 
@@ -245,8 +246,8 @@ public class RecentHistoryView extends FrameLayout {
             if (kind != TuneWeaveRecentHistory.Kind.TRACKS) {
                 content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             }
+            var rowsToReveal = new ArrayList<View>(history.entries().size());
             // Preserve repeated plays of the same resource as separate history entries.
-            long index = 0;
             for (var entry : history.entries()) {
                 if (entry.resource() instanceof MusicDetail track) {
                     MusicListItem row = MusicListFactory.createItem(this, ignored -> !tasks.isCurrent(token));
@@ -262,7 +263,7 @@ public class RecentHistoryView extends FrameLayout {
                     row.getInfoRow().addView(device);
                     row.setTooltipText(metadata(entry));
                     content.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-                    reveals.queue(row, index++);
+                    rowsToReveal.add(row);
                 } else if (entry.resource() instanceof MusicCollection collection) {
                     LinearLayout item = new LinearLayout(getContext());
                     item.setOrientation(LinearLayout.VERTICAL);
@@ -274,9 +275,11 @@ public class RecentHistoryView extends FrameLayout {
                     details.setTooltipText(metadata(entry));
                     item.addView(details, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                     waterfall.addView(item);
-                    reveals.queue(item, index++);
+                    rowsToReveal.add(item);
                 }
             }
+            reveals.queue(rowsToReveal);
+            reveals.flushIfShown(this);
         }
 
         private String metadata(TuneWeaveRecentHistory.Entry<?> entry) {

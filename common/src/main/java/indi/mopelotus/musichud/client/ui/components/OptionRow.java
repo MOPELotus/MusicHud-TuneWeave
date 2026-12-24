@@ -31,7 +31,6 @@ import icyllis.modernui.widget.EditText;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.locale.Language;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -66,7 +65,7 @@ final class OptionRow {
             }
         };
         {
-            title.setText(Language.getInstance().has(name) ? I18n.get(name) : name);
+            title.setText(I18n.exists(name) ? I18n.get(name) : name);
             title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             title.setTextSize(14);
 
@@ -99,7 +98,7 @@ final class OptionRow {
         layout.setLayoutParams(params);
 
         String tooltip = name + ".tooltip";
-        if (Language.getInstance().has(tooltip)) {
+        if (I18n.exists(tooltip)) {
             Tooltip.attach(title, I18n.get(tooltip));
         }
         layout.setMinimumHeight(layout.dp(44));

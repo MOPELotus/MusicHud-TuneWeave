@@ -1,200 +1,22 @@
 {
   "version": 1,
-  "scale": 1,
-  "root": {
-    "type": "box",
-    "id": "root",
-    "direction": "row",
-    "alignSelf": "auto",
-    "background": {
-      "mix": 0.5,
-      "vividnessMix": 0.2,
-      "blackOverlay": 0.5,
-      "darken": 0
-    },
-    "justifyContent": "start",
-    "width": {
-      "mode": "fixed",
-      "value": 155
-    },
-    "padding": [
-      0,
-      0,
-      0,
-      0
-    ],
-    "height": {
-      "mode": "wrap"
-    },
-    "radius": "50%",
-    "alignItems": "stretch",
-    "aspectRatio": 1,
-    "gap": 0,
-    "children": [
-      {
-        "type": "box",
-        "id": "coverWrapper",
-        "direction": "row",
-        "alignItems": "stretch",
-        "height": {
-          "mode": "wrap",
-          "value": 0
-        },
-        "width": {
-          "mode": "wrap",
-          "value": 0
-        },
-        "alignSelf": "stretch",
-        "padding": [
-          3,
-          3,
-          0,
-          3
-        ],
-        "justifyContent": "start",
-        "children": [
-          {
-            "type": "leaf",
-            "id": "cover",
-            "height": {
-              "mode": "match",
-              "value": 0
-            },
-            "aspectRatio": 1,
-            "width": {
-              "mode": "wrap",
-              "value": 0
-            },
-            "padding": [
-              0,
-              0,
-              0,
-              0
-            ],
-            "margin": [
-              0,
-              0,
-              0,
-              0
-            ]
-          }
-        ]
-      },
-      {
-        "type": "box",
-        "id": "content",
-        "direction": "column",
-        "alignItems": "stretch",
-        "grow": 1,
-        "justifyContent": "start",
-        "height": {
-          "mode": "wrap"
-        },
-        "margin": [
-          0,
-          0,
-          0,
-          0
-        ],
-        "radius": "auto",
-        "padding": [
-          5.5,
-          5.5,
-          5.5,
-          5.5
-        ],
-        "gap": 1,
-        "width": {
-          "mode": "match"
-        },
-        "children": [
-          {
-            "type": "box",
-            "id": "titleRow",
-            "direction": "row",
-            "justifyContent": "end",
-            "height": {
-              "mode": "wrap"
-            },
-            "gap": 2,
-            "alignItems": "center",
-            "margin": [
-              0,
-              0,
-              0,
-              0
-            ],
-            "children": [
-              {
-                "type": "leaf",
-                "id": "title",
-                "minWidth": 0,
-                "textAlign": "center",
-                "width": {
-                  "mode": "wrap"
-                },
-                "padding": [
-                  0,
-                  0,
-                  0,
-                  0
-                ],
-                "grow": 1,
-                "template": "{name}",
-                "shrink": 1,
-                "fontSize": 9,
-                "height": {
-                  "mode": "wrap"
-                },
-                "textColor": "#FFFFFFFF"
-              },
-              {
-                "type": "leaf",
-                "id": "head",
-                "visibleWhen": "playerHead",
-                "height": {
-                  "mode": "match"
-                },
-                "margin": [
-                  4,
-                  0,
-                  0,
-                  0
-                ],
-                "aspectRatio": 1,
-                "padding": [
-                  0,
-                  0,
-                  0,
-                  0
-                ],
-                "width": {
-                  "mode": "wrap"
-                }
-              },
-              {
-                "type": "leaf",
-                "id": "status",
-                "visibleWhen": "statusIcon",
-                "height": {
-                  "mode": "match"
-                },
-                "margin": [
-                  4,
-                  0,
-                  0,
-                  0
-                ],
-                "alignSelf": "auto",
-                "aspectRatio": 1,
-                "width": {
-                  "mode": "wrap"
-                }
-              }
-            ]
-          }
-        ]
+  "uuid": "088cc529-f4ca-498d-a7d4-855a254557e3",
+  "name": "Compact Glass",
+  "parent": "da8aa18a-37f4-484f-8a39-1a3b47ed6cdf",
+  "overrides": {
+    "ed904044f7a4": {
+      "background": {
+        "mix": 0.5,
+        "vividnessMix": 0.2,
+        "blackOverlay": 0.5,
+        "darken": 0
       }
-    ]
-  }
+    }
+  },
+  "quick": [
+    {
+      "node": "ed904044f7a4",
+      "key": "background.mix"
+    }
+  ]
 }

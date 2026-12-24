@@ -9,8 +9,7 @@ import java.util.Set;
 
 /** Structural and semantic checks for a layout document. */
 public final class HudLayoutValidator {
-    // Wrap-content probes measure both axes of nested boxes, so very deep layouts can
-    // multiply per-frame work even when the preset is only a few kilobytes long.
+    // Preserve the existing bound on multiplicative wrap-content measurement work.
     static boolean fitsScene(NodeDoc.BoxDoc root) {
         return remainingNodes(root, 12, 256) >= 0;
     }
@@ -26,12 +25,12 @@ public final class HudLayoutValidator {
         }
         return remaining;
     }
-
     public List<LayoutIssue> validate(HudLayoutDocument document) {
-        if (!fitsScene(document.root())) {
-            return List.of(LayoutIssue.error("$.root", "layout exceeds 12 levels or 256 nodes"));
-        }
         List<LayoutIssue> issues = new ArrayList<>();
+        if (!fitsScene(document.root())) {
+            issues.add(LayoutIssue.error("$.root", "layout exceeds the depth or node budget"));
+            return issues;
+        }
         if (document.version() > HudLayoutDocument.CURRENT_VERSION) {
             issues.add(LayoutIssue.error("$.version",
                     "document version " + document.version() + " is newer than " + HudLayoutDocument.CURRENT_VERSION));

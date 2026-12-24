@@ -1,6 +1,5 @@
 package indi.mopelotus.musichud.client.ui.screen;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.annotation.Nullable;
 import icyllis.modernui.animation.ValueAnimator;
 import icyllis.modernui.fragment.Fragment;
@@ -30,6 +29,7 @@ import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import lombok.NonNull;
@@ -232,8 +232,7 @@ public class MainFragment extends Fragment {
                 {
                     navigatorWrapper = new LinearLayout(context);
                     navigatorWrapper.setOrientation(LinearLayout.HORIZONTAL);
-                    LayoutTransition layoutTransition = new LayoutTransition();
-                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
+                    var layoutTransition = StagedLayoutTransition.standard();
                     LayoutTransitionReflow.attach(layoutTransition);
                     navigatorWrapper.setLayoutTransition(layoutTransition);
                     int dp2 = navigatorWrapper.dp(2);

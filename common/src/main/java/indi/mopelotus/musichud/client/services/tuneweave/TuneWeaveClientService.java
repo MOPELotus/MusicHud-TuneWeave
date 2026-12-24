@@ -519,8 +519,25 @@ public final class TuneWeaveClientService {
         return scoped(() -> catalog.artistHeader(reference));
     }
 
-    public ArtistPage artistPage(String reference, int offset, boolean albums, boolean newest) {
-        return scoped(() -> catalog.artistPage(reference, offset, albums, newest));
+    public java.util.concurrent.CompletableFuture<indi.mopelotus.musichud.beans.music.ArtistWorkPage<MusicDetail>> artistTracks(
+            String reference, int offset, indi.mopelotus.musichud.beans.music.ArtistWorkOrder order) {
+        return scoped(() -> catalog.artistPageAsync(reference, offset, false,
+                order == indi.mopelotus.musichud.beans.music.ArtistWorkOrder.TIME))
+                .thenApply(page -> new indi.mopelotus.musichud.beans.music.ArtistWorkPage<>(
+                        page.tracks(), page.nextOffset(), !page.complete()));
+    }
+
+    public java.util.concurrent.CompletableFuture<indi.mopelotus.musichud.beans.music.ArtistWorkPage<Album>> artistAlbums(
+            String reference, int offset) {
+        return scoped(() -> catalog.artistPageAsync(reference, offset, true, false))
+                .thenApply(page -> new indi.mopelotus.musichud.beans.music.ArtistWorkPage<>(
+                        page.albums(), page.nextOffset(), !page.complete()));
+    }
+
+    public void invalidateArtistPages(String reference, boolean albums,
+                                      indi.mopelotus.musichud.beans.music.ArtistWorkOrder order) {
+        scopedRun(() -> catalog.invalidateArtistPages(reference, albums,
+                order == indi.mopelotus.musichud.beans.music.ArtistWorkOrder.TIME));
     }
 
     public List<MusicDetail> loadArtistTracks(long id, int offset) {

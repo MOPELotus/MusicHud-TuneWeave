@@ -2,16 +2,16 @@ package indi.mopelotus.musichud.client.ui.hud.presentation;
 
 import indi.mopelotus.musichud.client.ui.hud.layout.*;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.*;
-import indi.mopelotus.musichud.client.ui.hud.metadata.HorizontalAlign;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
-import indi.mopelotus.musichud.client.ui.hud.metadata.VerticalAlign;
+import indi.mopelotus.musichud.client.ui.render.HorizontalAlign;
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
+import indi.mopelotus.musichud.client.ui.render.VerticalAlign;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.UnaryOperator;
 
 /**
- * Resolved form of a {@link HudLayoutDocument}: stable {@link Layout} objects plus the compiled
+ * Resolved form of a {@link HudLayoutDocument}: stable {@link SceneStyle} objects plus the compiled
  * layout tree. Re-applying a document reuses the styles, so renderers never need re-configuring
  * unless the set of elements changes.
  */
@@ -19,14 +19,15 @@ public final class ResolvedLayout {
     private static final float DEFAULT_SUB_LYRICS_FONT = 5f;
     private static final float DEFAULT_LINE_SPACING = 2f;
 
-    private final Layout base;
-    private final Layout rootBackgroundStyle = new Layout("Base", 0, 0, 0, 0, 0);
+    private final SceneStyle base;
+    private final SceneStyle rootBackgroundStyle = new SceneStyle(0, 0, 0, 0, 0);
     private final HudTextMetrics metrics;
     private final UnaryOperator<String> textResolver;
-    private final Map<String, Layout> leafStyles = new HashMap<>();
-    private final Map<String, Layout> boxStyles = new HashMap<>();
+    private final Map<HudElementKind, String> elementIds = new EnumMap<>(HudElementKind.class);
+    private final Map<String, SceneStyle> leafStyles = new HashMap<>();
+    private final Map<String, SceneStyle> boxStyles = new HashMap<>();
     private final Map<String, RadiusDoc> radiusById = new HashMap<>();
-    private final Map<String, Corners> autoRadii = new HashMap<>();
+    private final Map<String, Chain> autoRadii = new HashMap<>();
     private final Map<String, Corners> fixedRadii = new HashMap<>();
     private final Map<String, Float> fontSizes = new HashMap<>();
     private final Map<String, Float> subFontSizes = new HashMap<>();
@@ -62,43 +63,28 @@ public final class ResolvedLayout {
     }
 
     private record AnimEntry(HudCondition condition, LayoutNode node, boolean horizontal,
-                             List<Layout> styles, ElementAnimator animator, boolean baseVisible,
+                             List<SceneStyle> styles, ElementAnimator animator, boolean baseVisible,
                              boolean followNatural) {
     }
 
-    /** One text component: id, template and resolved rendering settings. */
-    public record TextSpec(String id, String template, Layout style, float fontSize,
+    public record TextSpec(String id, String template, SceneStyle style, float fontSize,
                            TextAlign align, @Nullable ColorDoc color, boolean marquee) {
     }
 
-    public ResolvedLayout(Layout base, HudTextMetrics metrics,
+    public ResolvedLayout(SceneStyle base, HudTextMetrics metrics,
                           UnaryOperator<String> textResolver) {
         this.base = base;
         this.metrics = metrics;
         this.textResolver = textResolver == null ? template -> "" : textResolver;
         rootBackgroundStyle.setParent(base);
         for (HudElementKind kind : HudElementKind.values()) {
-            Layout style = new Layout("Base", 0, 0, 0, 0, 0);
+            SceneStyle style = new SceneStyle(0, 0, 0, 0, 0);
             style.setParent(base);
-            // The Minecraft pipeline uses these names to bind the corresponding std140 block.
-            style.setTargetElementName(switch (kind) {
-                case COVER -> "Album";
-                case PROGRESS -> "Progress";
-                case LYRICS -> "MainContent";
-                case HEAD -> "PlayerHead";
-                case STATUS -> "Status";
-                case PLATFORM -> "PlatformIcon";
-                case TEXT -> "Text";
-            });
             leafStyles.put(kind.id(), style);
         }
     }
 
     public void apply(HudLayoutDocument document) {
-        // The opposite resize handle must stay pinned while the whole panel is scaled.
-        if (this.document != null && this.document.scale() != document.scale()) {
-            snapAnimations();
-        }
         this.document = document;
         rebuild();
     }
@@ -107,7 +93,7 @@ public final class ResolvedLayout {
         return document;
     }
 
-    public Layout baseStyle() {
+    public SceneStyle baseStyle() {
         return base;
     }
 
@@ -115,8 +101,8 @@ public final class ResolvedLayout {
         return tree;
     }
 
-    public Layout style(HudElementKind kind) {
-        return leafStyles.get(kind.id());
+    public SceneStyle style(HudElementKind kind) {
+        return leafStyles.get(elementIds.getOrDefault(kind, kind.id()));
     }
 
     public List<TextSpec> textSpecs() {
@@ -135,36 +121,31 @@ public final class ResolvedLayout {
         return lyricsTranslationColor;
     }
 
-    public Layout boxStyle(String id) {
+    public SceneStyle boxStyle(String id) {
         return boxStyles.get(id);
     }
 
     /** One box that draws a backdrop; {@code style} is already parented to the root. */
-    public record BackgroundRef(String id, Layout style, BackgroundDoc doc) {
+    public record BackgroundRef(String id, SceneStyle style, BackgroundDoc doc) {
     }
 
     public List<BackgroundRef> backgroundRefs() {
         return backgrounds;
     }
 
-    public Layout primaryBackgroundStyle() {
-        return backgrounds.isEmpty() ? base : backgrounds.getFirst().style();
-    }
-
     public float fontSize(HudElementKind kind) {
-        return fontSizes.getOrDefault(kind.id(), 0f);
+        return fontSizes.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
     public float subFontSize(HudElementKind kind) {
-        return subFontSizes.getOrDefault(kind.id(), 0f);
+        return subFontSizes.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
     public float lineSpacing(HudElementKind kind) {
-        return lineSpacings.getOrDefault(kind.id(), 0f);
+        return lineSpacings.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
-    public void setPlacement(HorizontalAlign horizontal, VerticalAlign vertical) {
-        this.horizontalAlign = horizontal;
+    public void setPlacement(HorizontalAlign horizontal, VerticalAlign vertical) {        this.horizontalAlign = horizontal;
         this.verticalAlign = vertical;
     }
 
@@ -173,7 +154,7 @@ public final class ResolvedLayout {
         this.offsetY = y;
     }
 
-    /** Preview zoom applied on top of the document scale, used by the editor. */
+    /** Preview zoom multiplies the document scale. */
     public void setScaleMultiplier(float multiplier) {
         if (!Float.isFinite(multiplier)) {
             return;
@@ -192,7 +173,7 @@ public final class ResolvedLayout {
         return scaleMultiplier;
     }
 
-    /** Editor preview: place the HUD at an explicit position instead of the configured anchor. */
+    /** Explicit preview position. */
     public void setExplicitPlacement(float left, float top) {
         this.explicitPlacement = true;
         this.explicitLeft = left;
@@ -223,17 +204,13 @@ public final class ResolvedLayout {
         return tree == null ? 0 : tree.root().getHeight();
     }
 
-    /** Forces the next arrange to re-measure, e.g. after the displayed text changed. */
     public void invalidateMeasurements() {
         if (tree != null) {
             tree.invalidate();
         }
     }
 
-    /**
-     * Makes the next arrange snap every size spring to its measured size. Preview zoom scales the
-     * whole layout at once, so the 200 ms follower would otherwise make the HUD lag behind.
-     */
+    /** Size springs snap on the next layout pass. */
     public void snapAnimations() {
         snapAnimations = true;
     }
@@ -242,14 +219,13 @@ public final class ResolvedLayout {
         arrange(signals, availableWidth, availableHeight, nowNanos, false);
     }
 
-    /** {@code forceVisible} is used for editor design sizing: every visibleWhen is treated as true. */
+    /** With forceVisible, all visibility conditions evaluate to true. */
     public void arrange(HudSignals signals, float availableWidth, float availableHeight, long nowNanos,
                         boolean forceVisible) {
         if (tree == null) {
             return;
         }
         float width = rootHasFixedWidth ? rootWidth : availableWidth;
-        // Pass 1 resolves the natural sizes with no overrides, so the springs can chase the content.
         for (AnimEntry entry : animations) {
             entry.node.clearSizeOverrides();
         }
@@ -257,7 +233,6 @@ public final class ResolvedLayout {
         tree.measureAndArrange(width, availableHeight);
         updateAnimators(signals, nowNanos, forceVisible);
         tree.invalidate();
-        // Pass 2 arranges with the animated sizes.
         tree.measureAndArrange(width, availableHeight);
         publishPlacement(tree.root().getWidth(), tree.root().getHeight());
         postArrange();
@@ -265,9 +240,7 @@ public final class ResolvedLayout {
 
     private void updateAnimators(HudSignals signals, long nowNanos, boolean forceVisible) {
         animatedAlpha.clear();
-        // Reset all leaves once. Nested opacity factors are multiplicative and Layout is mutable,
-        // so never look it up in a hash set after changing its alpha.
-        for (Layout style : leafStyles.values()) style.setAlpha(1f);
+        Set<SceneStyle> animated = new HashSet<>();
         for (AnimEntry entry : animations) {
             boolean targetVisible = entry.baseVisible
                     && (forceVisible || entry.condition.test(signals::value));
@@ -294,11 +267,17 @@ public final class ResolvedLayout {
             entry.node.setVisible(!entry.animator.hidden());
             entry.node.setFlowProgress(entry.animator.flowProgress());
             float alpha = entry.animator.alpha();
-            for (Layout style : entry.styles) {
-                style.setAlpha(style.getAlpha() * alpha);
+            for (SceneStyle style : entry.styles) {
+                style.setAlpha(alpha);
+                animated.add(style);
             }
         }
         snapAnimations = false;
+        for (Map.Entry<String, SceneStyle> entry : leafStyles.entrySet()) {
+            if (!animated.contains(entry.getValue())) {
+                entry.getValue().setAlpha(1f);
+            }
+        }
     }
 
     private void publishPlacement(float width, float height) {
@@ -315,35 +294,29 @@ public final class ResolvedLayout {
 
     private void postArrange() {
         Set<String> visible = new HashSet<>();
-        applyLayoutState(tree.root(), true, false, 0f, 0f, 0f, 0f, visible);
-        for (Map.Entry<String, Layout> entry : leafStyles.entrySet()) {
+        applyLayoutState(tree.root(), true, 1f, false, 0f, 0f, 0f, 0f, visible);
+        for (Map.Entry<String, SceneStyle> entry : leafStyles.entrySet()) {
             if (!visible.contains(entry.getKey())) {
                 entry.getValue().setBounds(0, 0, 0, 0);
-                continue;
             }
-            applyRadius(entry.getKey(), entry.getValue());
         }
-        for (Map.Entry<String, Layout> entry : boxStyles.entrySet()) {
+        for (Map.Entry<String, SceneStyle> entry : boxStyles.entrySet()) {
             if (entry.getValue() == base) {
                 continue;
             }
             if (!visible.contains(entry.getKey())) {
                 entry.getValue().setBounds(0, 0, 0, 0);
-                continue;
             }
-            applyRadius(entry.getKey(), entry.getValue());
         }
-        if (document != null) {
-            applyRadius(document.root().id(), base);
-        }
-        applyBackgroundAlpha();
+        rootBackgroundStyle.setBounds(0, 0, base.getWidth(), base.getHeight());
+        rootBackgroundStyle.setCornerRadii(base.getCorners());
     }
 
     /**
      * One pass over the layout tree for clipping and effective visibility: a node inherits its
      * ancestors' clip and visibility, so hiding a box also hides (and zeroes) its whole subtree.
      */
-    private void applyLayoutState(LayoutNode node, boolean inheritedVisible, boolean hasClip,
+    private void applyLayoutState(LayoutNode node, boolean inheritedVisible, float inheritedAlpha, boolean hasClip,
                                   float left, float top, float right, float bottom,
                                   Set<String> visible) {
         boolean nodeVisible = inheritedVisible && node.isLayoutVisible();
@@ -351,11 +324,13 @@ public final class ResolvedLayout {
         if (nodeVisible) {
             visible.add(id);
         }
-        Layout style = leafStyles.get(id);
+        SceneStyle style = leafStyles.get(id);
         if (style == null) {
             style = boxStyles.get(id);
         }
         if (style != null) {
+            // Resolve ancestors before descendants so percentage radii use this frame's bounds.
+            if (nodeVisible) applyRadius(id, style);
             if (hasClip) {
                 style.setClip(left, top, right, bottom);
             } else {
@@ -373,35 +348,21 @@ public final class ResolvedLayout {
             nodeBottom = Math.min(nodeBottom, bottom);
         }
         if (node instanceof FlexBox box) {
-            // Root padding is a design inset, not a viewport: negative values deliberately let the
-            // content overhang the root box, so clipping the direct children would cut it.
+            // Box styles are all parented to base, so propagate ancestor fades here.
+            float alpha = nodeVisible ? inheritedAlpha * animatedAlpha.getOrDefault(id, 1f) : 0f;
+            if (style != null) {
+                (style == base ? rootBackgroundStyle : style).setAlpha(alpha);
+            }
+            // Negative root padding allows children to extend beyond the root.
             boolean clipChildren = !(node == tree.root() && node.hasPadding());
             for (LayoutNode child : box.children()) {
-                applyLayoutState(child, nodeVisible, clipChildren, nodeLeft, nodeTop, nodeRight,
+                applyLayoutState(child, nodeVisible, alpha, clipChildren, nodeLeft, nodeTop, nodeRight,
                         nodeBottom, visible);
             }
         }
     }
 
-    private void applyBackgroundAlpha() {
-        for (Map.Entry<String, Layout> entry : boxStyles.entrySet()) {
-            if (entry.getValue() != base) {
-                entry.getValue().setAlpha(1f);
-            }
-        }
-        for (BackgroundRef ref : backgrounds) {
-            float alpha = animatedAlpha.getOrDefault(ref.id(), 1f);
-            if (ref.style() == rootBackgroundStyle) {
-                rootBackgroundStyle.setBounds(0, 0, base.getWidth(), base.getHeight());
-                rootBackgroundStyle.setCornerRadii(base.getCorners());
-                rootBackgroundStyle.setAlpha(alpha);
-            } else {
-                ref.style().setAlpha(alpha);
-            }
-        }
-    }
-
-    private void applyRadius(String id, Layout style) {
+    private void applyRadius(String id, SceneStyle style) {
         style.setCornerRadii(cornersFor(id, style.getWidth(), style.getHeight()));
     }
 
@@ -417,11 +378,12 @@ public final class ResolvedLayout {
         }
         Corners corners = doc instanceof RadiusDoc.Fixed
                 ? fixedRadii.getOrDefault(id, Corners.NONE)
-                : autoRadii.getOrDefault(id, Corners.NONE);
+                : autoRadii.getOrDefault(id, Chain.ROOT).corners();
         return corners.clamped(width, height);
     }
 
     private void rebuild() {
+        elementIds.clear();
         radiusById.clear();
         autoRadii.clear();
         fixedRadii.clear();
@@ -456,9 +418,9 @@ public final class ResolvedLayout {
             if (node == null) {
                 continue;
             }
-            List<Layout> styles = new ArrayList<>(anim.leafIds.size());
+            List<SceneStyle> styles = new ArrayList<>(anim.leafIds.size());
             for (String leafId : anim.leafIds) {
-                Layout style = leafStyles.get(leafId);
+                SceneStyle style = leafStyles.get(leafId);
                 if (style != null) {
                     styles.add(style);
                 }
@@ -467,14 +429,10 @@ public final class ResolvedLayout {
             animations.add(new AnimEntry(anim.condition, node, anim.horizontal, styles, animator,
                     anim.baseVisible, anim.followNatural));
         }
-        // Editing may create and delete any number of distinct user ids over time.
-        animatorById.keySet().removeIf(id -> tree.node(id) == null);
-        leafStyles.keySet().removeIf(id -> HudElementKind.byId(id) == null && !fontSizes.containsKey(id));
-        boxStyles.keySet().removeIf(id -> !(tree.node(id) instanceof FlexBox));
         backgrounds.clear();
         String rootId = document.root().id();
         for (PendingBackground background : pendingBackgrounds) {
-            Layout style = background.id.equals(rootId) ? rootBackgroundStyle
+            SceneStyle style = background.id.equals(rootId) ? rootBackgroundStyle
                     : boxStyles.get(background.id);
             if (style != null) {
                 backgrounds.add(new BackgroundRef(background.id, style, background.doc));
@@ -509,7 +467,7 @@ public final class ResolvedLayout {
         RadiusDoc radiusDoc = style.radius();
         radiusById.put(id, radiusDoc);
         if (radiusDoc instanceof RadiusDoc.Auto) {
-            autoRadii.put(id, chain.corners());
+            autoRadii.put(id, chain);
         } else if (radiusDoc instanceof RadiusDoc.Fixed fixed) {
             fixedRadii.put(id, scaled(fixed, scale));
         }
@@ -528,9 +486,10 @@ public final class ResolvedLayout {
                     animatedLeafIds, style.bool("visible", true), follow));
         }
 
-        Layout target = targetFor(node, id);
+        SceneStyle target = targetFor(node, id);
         if (node instanceof NodeDoc.LeafDoc leaf) {
             float fontSize = style.length("fontSize", defaultFont(leaf.kind())).toPx(scale);
+            if (!leaf.kind().isText()) elementIds.put(leaf.kind(), leaf.id());
             fontSizes.put(leaf.id(), fontSize);
             subFontSizes.put(leaf.id(), style.length("subFontSize", DEFAULT_SUB_LYRICS_FONT).toPx(scale));
             lineSpacings.put(leaf.id(), style.length("lineSpacing", DEFAULT_LINE_SPACING).toPx(scale));
@@ -552,9 +511,8 @@ public final class ResolvedLayout {
         if (background != null) {
             pendingBackgrounds.add(new PendingBackground(box.id(), background));
         }
-        boolean fixedRadius = radiusDoc instanceof RadiusDoc.Fixed;
-        Chain baseChain = fixedRadius
-                ? new Chain(scaled(radiusDoc, scale).max(), 0, 0, 0, 0) : chain;
+        Chain baseChain = radiusDoc instanceof RadiusDoc.Auto
+                ? chain : new Chain(target, 0, 0, 0, 0);
         List<LayoutSpec> children = new ArrayList<>(box.children().size());
         for (NodeDoc child : box.children()) {
             Insets childMargin = insets(child.style(), "margin", scale);
@@ -579,10 +537,10 @@ public final class ResolvedLayout {
         }
     }
 
-    private Layout targetFor(NodeDoc node, String id) {
+    private SceneStyle targetFor(NodeDoc node, String id) {
         if (node instanceof NodeDoc.LeafDoc leaf) {
             return leafStyles.computeIfAbsent(leaf.id(), key -> {
-                Layout style = new Layout("Base", 0, 0, 0, 0, 0);
+                SceneStyle style = new SceneStyle(0, 0, 0, 0, 0);
                 style.setParent(base);
                 return style;
             });
@@ -591,9 +549,8 @@ public final class ResolvedLayout {
             boxStyles.put(id, base);
             return base;
         }
-        if (boxStyles.get(id) == base) boxStyles.remove(id);
         return boxStyles.computeIfAbsent(id, key -> {
-            Layout style = new Layout("Base", 0, 0, 0, 0, 0);
+            SceneStyle style = new SceneStyle(0, 0, 0, 0, 0);
             style.setParent(base);
             return style;
         });
@@ -660,20 +617,22 @@ public final class ResolvedLayout {
         return length == null ? Float.MAX_VALUE : length.toPx(scale);
     }
 
-    /** Insets accumulated from the nearest fixed-radius ancestor, used by {@code radius: auto}. */
-    private record Chain(float radius, float left, float top, float right, float bottom) {
-        static final Chain ROOT = new Chain(0, 0, 0, 0, 0);
+    /** Insets accumulated from the nearest explicit-radius ancestor, used by {@code radius: auto}. */
+    private record Chain(SceneStyle source, float left, float top, float right, float bottom) {
+        static final Chain ROOT = new Chain(null, 0, 0, 0, 0);
 
         Chain inset(float dl, float dt, float dr, float db) {
-            return new Chain(radius, left + dl, top + dt, right + dr, bottom + db);
+            return new Chain(source, left + dl, top + dt, right + dr, bottom + db);
         }
 
         Corners corners() {
+            if (source == null) return Corners.NONE;
+            Corners radius = source.getCorners();
             return new Corners(
-                    Math.max(0, radius - Math.max(left, top)),
-                    Math.max(0, radius - Math.max(right, top)),
-                    Math.max(0, radius - Math.max(right, bottom)),
-                    Math.max(0, radius - Math.max(left, bottom)));
+                    Math.max(0, radius.topLeft() - Math.max(left, top)),
+                    Math.max(0, radius.topRight() - Math.max(right, top)),
+                    Math.max(0, radius.bottomRight() - Math.max(right, bottom)),
+                    Math.max(0, radius.bottomLeft() - Math.max(left, bottom)));
         }
     }
 }

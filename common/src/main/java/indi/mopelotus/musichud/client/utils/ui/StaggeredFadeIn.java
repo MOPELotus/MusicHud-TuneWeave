@@ -4,6 +4,8 @@ import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.view.View;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
+
 /** Fades views in after an index-based delay so a group of rows appears as a cascade. */
 public final class StaggeredFadeIn {
     private static final long DURATION_MS = 400;
@@ -26,11 +28,18 @@ public final class StaggeredFadeIn {
         return animator;
     }
 
+    public static void playBatch(@NotNull List<? extends View> views) {
+        int count = views.size();
+        for (int i = 0; i < count; i++) {
+            create(views.get(i), i, count).start();
+        }
+    }
+
     /** Delay for the row {@code index} positions into a batch of {@code count} rows. */
     public static long delayFor(int index, int count) {
         int row = Math.max(index, 0);
-        double norm = Math.max(MIN_LOG_NORM, Math.log1p(Math.max(count, 1)));
-        float fraction = Math.clamp((float) (Math.log1p(row) / norm), 0f, 1f);
+        double norm = Math.max(MIN_LOG_NORM, Math.log(1.0 + Math.max(count, 1)));
+        float fraction = Math.clamp((float) (Math.log(1.0 + row) / norm), 0f, 1f);
         return Math.round(fraction * MAX_DELAY_MILLIS);
     }
 }

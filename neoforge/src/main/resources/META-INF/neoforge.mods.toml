@@ -28,9 +28,9 @@ side = "BOTH"
 
 [[dependencies.musichud_tuneweave]]
 modId = "modernui"
-type = "required"
-reason = "Modern UI version is too old / Modern UI 版本过低。Download ModernUI Lumen 3.13.0.12: ${modernUiDownload}"
-versionRange = "[3.13.0.5,)"
+type = "optional"
+reason = "ModernUI is unavailable or incompatible / ModernUI 缺失或不兼容。Download a compatible ModernUI host: ${modernUiDownload}"
+versionRange = "*"
 ordering = "AFTER"
 side = "CLIENT"
 
