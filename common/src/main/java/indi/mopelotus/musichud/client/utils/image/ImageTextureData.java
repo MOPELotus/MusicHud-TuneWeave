@@ -13,16 +13,20 @@ import java.util.Objects;
 public final class ImageTextureData implements Closeable {
     private final String source;
     private final DynamicTexture texture;
+    private final boolean pixelArt;
     private static final Cleaner CLEANER = Cleaner.create();
     private final Cleaner.Cleanable cleanable;
 
     public ImageTextureData(
-            String source, DynamicTexture texture
+            String source, DynamicTexture texture, boolean pixelArt
     ) {
         this.source = source;
         this.texture = texture;
+        this.pixelArt = pixelArt;
         this.cleanable = CLEANER.register(this, () -> ClientGraphicsResources.releaseTexture(texture));
     }
+
+    public NativeImage getPixels() { return texture.getPixels(); }
 
     @Override
     public void close() {

@@ -57,14 +57,29 @@ public final class AudioQualityModal {
     }
 
     private static void addTrackSection(LinearLayout content, AudioPlaybackInfo info) {
-        addSection(content, I18n.get(MusicHud.MOD_ID + ".text.audioQuality.track"));
+        addSection(content, label("track"));
         addRow(content, label("requested"), AudioInfoFormat.quality(info.requestedQuality()));
-        addRow(content, label("tier"), AudioInfoFormat.quality(info.actualQuality()));
-        addRow(content, label("format"), info.format() == null || info.format() == FormatType.AUTO
-                ? "—" : info.format().name());
-        addRow(content, label("bitrate"), AudioInfoFormat.bitrate(info.bitrate()));
-        addRow(content, label("size"), AudioInfoFormat.size(info.size()));
-        addRow(content, label("duration"), AudioInfoFormat.duration(info.durationMillis()));
+        addRow(content, label("tier"), AudioInfoFormat.quality(info.effectiveQuality()));
+        if (info.qualityMismatch()) addHint(content, label("mismatch"), Theme.WARN_TEXT_COLOR);
+        addRow(content, label("size"), AudioInfoFormat.size(info.sizeBytes()));
+        addRow(content, label("source"), info.source().isEmpty() ? "—" : info.source());
+        addRow(content, label("reportedStream"), AudioInfoFormat.reportedStream(info));
+        var stream = info.stream();
+        if (stream == null) {
+            addHint(content, label("pending"), Theme.SECONDARY_TEXT_COLOR);
+            return;
+        }
+        String format = stream.container().name();
+        FormatType reportedType = info.reportedType();
+        if (reportedType != null && reportedType != FormatType.AUTO && !reportedType.name().equals(format))
+            format += " / " + reportedType.name();
+        addRow(content, label("format"), format);
+        addRow(content, label("channels"), AudioInfoFormat.layout(stream.channelLayout()));
+        addRow(content, label("sampleRate"), AudioInfoFormat.sampleRate(stream.sampleRate()));
+        if (stream.bitsPerSample() > 0)
+            addRow(content, label("bitDepth"), AudioInfoFormat.bitDepth(stream.bitsPerSample()));
+        addRow(content, label("bitrate"), AudioInfoFormat.bitrate(stream.bitrateBps()));
+        addRow(content, label("duration"), AudioInfoFormat.duration(stream.durationMs()));
     }
 
     private static String label(String key) {
@@ -74,10 +89,15 @@ public final class AudioQualityModal {
     private static void addOutputSection(LinearLayout content, AudioPlaybackInfo info) {
         addSection(content, label("output"));
         addRow(content, label("decoder"), info.backend());
-        addRow(content, label("channels"), info.channels() > 0 ? Integer.toString(info.channels()) : "—");
-        addRow(content, label("sampleRate"), AudioInfoFormat.sampleRate(info.sampleRate()));
-        addRow(content, label("bitDepth"), AudioInfoFormat.bitDepth(info.bits()) + (info.floating() ? " Float" : ""));
-        addRow(content, label("rendering"), label(info.downmixed() ? "downmix" : "direct"));
+        var output = info.output();
+        if (output == null) {
+            addHint(content, label("pending"), Theme.SECONDARY_TEXT_COLOR);
+            return;
+        }
+        addRow(content, label("channels"), AudioInfoFormat.layout(output.channelLayout()));
+        addRow(content, label("sampleRate"), AudioInfoFormat.sampleRate(output.sampleRate()));
+        addRow(content, label("bitDepth"), output.float32() ? "32-bit Float32" : AudioInfoFormat.bitDepth(output.bitsPerSample()));
+        addRow(content, label("rendering"), label(output.downmixed() ? "downmix" : output.discrete() ? "discrete" : "direct"));
     }
 
     private static void addSection(LinearLayout parent, String title) {

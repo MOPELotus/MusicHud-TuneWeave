@@ -1,106 +1,208 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
+import indi.mopelotus.musichud.client.ui.render.*;
+import indi.mopelotus.musichud.client.ui.render.gpu.blaze3d.BlazeGuiTextures;
+import indi.mopelotus.musichud.client.ui.render.pipeline.*;
+import indi.mopelotus.musichud.client.ui.render.text.*;
+
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
+import indi.mopelotus.musichud.client.utils.ui.Easing;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.ARGB;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
-public class PlayerHeadRenderer implements HudRenderer {
-    private static final int SKIN_TEXTURE_SIZE = 64;
+public class PlayerHeadRenderer implements RenderLayer {
+    /** Logical skin layout size; HD textures scale every region by the same factor. */
+    private static final int SKIN_LAYOUT_SIZE = 64;
+    private static final float FACE_SCALE = 0.87f;
+    private static final int TRANSITION_DURATION = 400;
+    private static final float ALPHA_EPSILON = 0.003f;
     @Getter
-    private Layout layout;
+    private SceneStyle hudStyle;
     @Getter
-    private volatile Supplier<ResourceLocation> playerSkinSupplier;
-    // Transition state belongs exclusively to the render thread.
-    private final SkinTransition<ResourceLocation> transition = new SkinTransition<>(400_000_000L);
+    private volatile Supplier<String> playerSkinSupplier;
 
-    public void setPlayerSkinSupplier(@Nullable Supplier<ResourceLocation> playerSkinSupplier) {
+    /**
+     * Active cross-fade layers. Owned by the render thread only: {@link #setPlayerSkinSupplier}
+     * just publishes the supplier so no transition state is ever mutated off the render thread.
+     */
+    private final List<SkinLayer> layers = new ArrayList<>();
+    /**
+     * The skin currently being faded in; {@code null} means the target is "no skin" (fade out).
+     */
+    @Nullable
+    private String targetSkin;
+    private long transitionStartTime = -1;
+
+    private static final class SkinLayer {
+        private final String skin;
+        private float startAlpha;
+
+        private SkinLayer(String skin, float startAlpha) {
+            this.skin = skin;
+            this.startAlpha = startAlpha;
+        }
+    }
+
+    private record HeadLayout(float centerX, float centerY, float faceSide, float hatSide) {
+    }
+
+    public void setPlayerSkinSupplier(@Nullable Supplier<String> playerSkinSupplier) {
         this.playerSkinSupplier = playerSkinSupplier;
     }
 
-    private List<SkinTransition.Layer<ResourceLocation>> layers = List.of();
-
-    public boolean isVisible() { return !layers.isEmpty(); }
-
-    public void configure(Layout layout) {
-        this.layout = layout;
+    public boolean isVisible() {
+        return !layers.isEmpty();
     }
 
-    public void update() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) {
-            layers = List.of();
-            return;
-        }
-        ResourceLocation skin = null;
-        Supplier<ResourceLocation> supplier = playerSkinSupplier;
-        if (supplier != null) {
-            try {
-                skin = supplier.get();
-            } catch (Exception ignored) {
-                // A stale player lookup must not abort extraction of the HUD frame.
-            }
-        }
-        layers = transition.sample(skin, System.nanoTime());
+    public void configure(SceneStyle hudStyle) {
+        this.hudStyle = hudStyle;
     }
 
     @Override
-    public void render(HudRenderContext context) {
-        if (layout == null || layers.isEmpty() || layout.getWidth() < 1 || layout.getHeight() < 1) return;
+    public void update() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || minecraft.player == null) return;
 
-        Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
-        float styleAlpha = layout.getEffectiveAlpha();
-        float scale = Math.max(1f, (float) Minecraft.getInstance().getWindow().getGuiScale());
-        HeadBox box = HeadBox.snap(absolutePosition.x(), absolutePosition.y(),
-                layout.getWidth(), layout.getHeight(), scale);
-        layout.pushClip(context);
-        try {
-            for (var layer : layers) {
-                renderHead(context.getGraphics(), layer.skin(), box, layer.alpha() * styleAlpha);
+        Supplier<String> supplier = playerSkinSupplier;
+        if (supplier == null) {
+            // Supplier removed (player quit / HUD idle): fade the head out.
+            setTarget(null);
+        } else {
+            String skin = null;
+            try {
+                skin = supplier.get();
+            } catch (Exception ignored) {
+                // Render-thread supplier: a lookup failure must never break the HUD frame.
             }
-        } finally {
-            layout.popClip(context);
+            // A null sample is treated as "no skin" so a temporarily unavailable skin fades out.
+            setTarget(skin);
+        }
+
+        if (progressAt(System.currentTimeMillis()) >= 1f) {
+            // Transition settled: keep only the target layer, fully opaque, ready for the next one.
+            layers.removeIf(layer -> !Objects.equals(layer.skin, targetSkin));
+            for (SkinLayer layer : layers) {
+                layer.startAlpha = 1f;
+            }
         }
     }
 
-    private static void renderHead(GuiGraphics gr, ResourceLocation skin,
-                                   HeadBox box, float alpha) {
-        if (alpha <= 0.003) {
+    @Override
+    public void render(SceneRenderContext context) {
+        if (layers.isEmpty() || hudStyle == null) return;
+        float width = hudStyle.getWidth();
+        float height = hudStyle.getHeight();
+        if (width <= 0f || height <= 0f) return;
+
+        float progress = progressAt(System.currentTimeMillis());
+        SceneStyle.AbsolutePosition absolutePosition = hudStyle.calcAbsolutePosition(context);
+        float styleAlpha = hudStyle.calcAbsoluteAlpha();
+        HeadLayout layout = snapHead(absolutePosition.x(), absolutePosition.y(), width, height);
+        hudStyle.pushClip(context);
+        try {
+            for (SkinLayer layer : layers) {
+                renderHead(context, layer.skin, layout, alphaAt(layer, progress) * styleAlpha);
+            }
+        } finally {
+            hudStyle.popClip(context);
+        }
+    }
+
+    /**
+     * The inner face is snapped to a whole number of skin texels so its detail stays crisp. The
+     * hat layer follows the 0.87 ratio and accepts fractional texel widths, so the head size may
+     * deviate slightly from the layout box.
+     */
+    private void renderHead(SceneRenderContext context, String skinPath, HeadLayout layout, float alpha) {
+        if (alpha <= ALPHA_EPSILON) {
             return;
         }
-        float x = box.x(), y = box.y();
-        float side = box.side();
-        float inset = (side - side * HeadBox.FACE_SCALE) / 2;
-        float scale = side * HeadBox.FACE_SCALE / 8f;
-        gr.nextStratum();
-
-        int alphaColor = ARGB.color(Math.min(alpha, 1), 0xFFFFFF);
-        // Each layer restores the caller's pose even if a texture has just been invalidated.
-        gr.pose().pushMatrix();
-        try {
-            gr.pose().translate(x + inset, y + inset);
-            gr.pose().scale(scale);
-            gr.blit(RenderPipelines.GUI_TEXTURED, skin,
-                    0, 0, 8, 8, 8, 8, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
-        } finally {
-            gr.pose().popMatrix();
+        SceneTextureRef texture = BlazeGuiTextures.resolve(
+                skinPath, 8, 8, SKIN_LAYOUT_SIZE, SKIN_LAYOUT_SIZE,
+                layout.faceSide(), layout.faceSide());
+        if (texture == null) {
+            return;
         }
+        context.nextStratum();
+        int tint = ARGB.color(Math.clamp(alpha, 0f, 1f), 0xFFFFFF);
 
-        gr.pose().pushMatrix();
-        try {
-            gr.pose().translate(x, y);
-            gr.pose().scale(side / 8f);
-            gr.blit(RenderPipelines.GUI_TEXTURED, skin,
-                    0, 0, 40, 8, 8, 8, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
-        } finally {
-            gr.pose().popMatrix();
+        float faceLeft = layout.centerX() - layout.faceSide() * 0.5f;
+        float faceTop = layout.centerY() - layout.faceSide() * 0.5f;
+        float hatLeft = layout.centerX() - layout.hatSide() * 0.5f;
+        float hatTop = layout.centerY() - layout.hatSide() * 0.5f;
+        context.submitTexturedQuad(this, texture, context.currentPose(),
+                faceLeft, faceTop, faceLeft + layout.faceSide(), faceTop + layout.faceSide(),
+                8f / SKIN_LAYOUT_SIZE, 8f / SKIN_LAYOUT_SIZE,
+                16f / SKIN_LAYOUT_SIZE, 16f / SKIN_LAYOUT_SIZE, tint);
+        context.submitTexturedQuad(this, texture, context.currentPose(),
+                hatLeft, hatTop, hatLeft + layout.hatSide(), hatTop + layout.hatSide(),
+                40f / SKIN_LAYOUT_SIZE, 8f / SKIN_LAYOUT_SIZE,
+                48f / SKIN_LAYOUT_SIZE, 16f / SKIN_LAYOUT_SIZE, tint);
+    }
+
+    private static HeadLayout snapHead(float x, float y, float width, float height) {
+        float scale = guiScale();
+        float side = Math.min(width, height);
+        float centerX = x + width * 0.5f;
+        float centerY = y + height * 0.5f;
+        float faceSide = Math.max(8f, Math.round(side * FACE_SCALE * scale / 8f) * 8f) / scale;
+        float hatSide = faceSide / FACE_SCALE;
+        if (hatSide > side * 1.25f) {
+            // A tiny layout box must not grow a whole texel step.
+            hatSide = side;
+            faceSide = side * FACE_SCALE;
         }
+        return new HeadLayout(centerX, centerY, faceSide, hatSide);
+    }
+
+    private static float guiScale() {
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        if (minecraft == null) {
+            return 1f;
+        }
+        var window = minecraft.getWindow();
+        //noinspection ConstantValue
+        return window == null ? 1f : Math.max(1f, window.getGuiScale());
+    }
+
+    /**
+     * Retargets the cross-fade while preserving the currently displayed composite. Every active
+     * layer is frozen at its current alpha and then converges: the new target toward 1, the rest
+     * toward 0. Because the frozen alphas always sum to 1 while a target exists, the layers keep
+     * summing to 1 through any number of interruptions, so interrupting a transition never flashes.
+     */
+    private void setTarget(@Nullable String next) {
+        if (Objects.equals(targetSkin, next)) return;
+        long now = System.currentTimeMillis();
+        float progress = progressAt(now);
+        for (SkinLayer layer : layers) {
+            layer.startAlpha = alphaAt(layer, progress);
+        }
+        layers.removeIf(layer -> layer.startAlpha < ALPHA_EPSILON);
+        targetSkin = next;
+        if (next != null && layers.stream().noneMatch(layer -> layer.skin.equals(next))) {
+            // A layer that was already fading (e.g. A -> B -> A) keeps its frozen alpha.
+            layers.add(new SkinLayer(next, 0f));
+        }
+        transitionStartTime = now;
+    }
+
+    private float progressAt(long now) {
+        if (transitionStartTime < 0) return 1f;
+        float linear = Math.clamp((float) (now - transitionStartTime) / TRANSITION_DURATION, 0f, 1f);
+        return Easing.EASE_IN_OUT_SINE.getInterpolation(linear);
+    }
+
+    private float alphaAt(SkinLayer layer, float progress) {
+        float goal = Objects.equals(layer.skin, targetSkin) ? 1f : 0f;
+        return layer.startAlpha + (goal - layer.startAlpha) * progress;
     }
 }

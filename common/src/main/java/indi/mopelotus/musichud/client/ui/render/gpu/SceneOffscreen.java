@@ -3,13 +3,16 @@ package indi.mopelotus.musichud.client.ui.render.gpu;
 import icyllis.arc3d.core.ColorInfo;
 import icyllis.arc3d.core.ColorSpaces;
 import icyllis.arc3d.core.ImageInfo;
+import icyllis.arc3d.core.Rect2f;
+import icyllis.arc3d.core.SamplingOptions;
 import icyllis.arc3d.engine.Engine;
 import icyllis.arc3d.granite.GraniteSurface;
+import icyllis.arc3d.granite.RecordingContext;
 import icyllis.arc3d.sketch.Image;
 import icyllis.arc3d.sketch.Surface;
 import icyllis.modernui.core.Core;
-import indi.mopelotus.musichud.client.utils.text.EmojiAwareCanvas;
 import icyllis.modernui.graphics.Canvas;
+import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,25 +21,25 @@ import org.jetbrains.annotations.Nullable;
  * create/clear/translate/snapshot sequence so every offscreen isolation keeps its canvas state
  * balanced; an unbalanced translate leaks into the next frame because the surface canvas is reused.
  */
-@SuppressWarnings("UnstableApiUsage")
+@SuppressWarnings({"UnstableApiUsage", "UnusedReturnValue"})
 public final class SceneOffscreen {
     public interface Content {
         void draw(@NotNull Canvas canvas);
     }
 
     private final String label;
-    private final int colorType;
+    private final boolean blurSource;
     private Surface surface;
     private int width;
     private int height;
 
     public SceneOffscreen(@NotNull String label) {
-        this(label, ColorInfo.CT_RGBA_8888);
+        this(label, false);
     }
 
-    SceneOffscreen(@NotNull String label, int colorType) {
+    public SceneOffscreen(@NotNull String label, boolean blurSource) {
         this.label = label;
-        this.colorType = colorType;
+        this.blurSource = blurSource;
     }
 
     public @Nullable Surface surface() {
@@ -63,14 +66,14 @@ public final class SceneOffscreen {
             return false;
         }
         release();
-        if (width < 1 || height < 1 || width > 8192 || height > 8192) {
+        if (width < 1 || height < 1) {
             return false;
         }
         try {
-            var context = Core.requireUiRecordingContext();
+            var context = recordingContext();
             surface = GraniteSurface.makeRenderTarget(context,
                     ImageInfo.make(width, height,
-                            colorType, ColorInfo.AT_PREMUL, ColorSpaces.SRGB),
+                            ColorInfo.CT_RGBA_8888, ColorInfo.AT_PREMUL, ColorSpaces.SRGB),
                     false, Engine.SurfaceOrigin.kUpperLeft, label);
             this.width = width;
             this.height = height;
@@ -81,6 +84,17 @@ public final class SceneOffscreen {
         }
     }
 
+    private RecordingContext recordingContext() {
+        if (blurSource) {
+            RecordingContext context = BlurRecordingContext.get();
+            if (context != null) {
+                return context;
+            }
+            BlurRecordingContext.markFallback();
+        }
+        return Core.requireUiRecordingContext();
+    }
+
     /** Draws the content into the target, translated by {@code (dx, dy)}. Does not snapshot. */
     public boolean render(float dx, float dy, @NotNull Content content) {
         if (surface == null) {
@@ -89,7 +103,7 @@ public final class SceneOffscreen {
         surface.notifyWillChange();
         var recordCanvas = surface.getCanvas();
         recordCanvas.clear(0);
-        Canvas canvas = EmojiAwareCanvas.create(recordCanvas);
+        Canvas canvas = indi.mopelotus.musichud.client.utils.text.EmojiAwareCanvas.create(recordCanvas);
         canvas.save();
         try {
             canvas.translate(dx, dy);
@@ -105,8 +119,22 @@ public final class SceneOffscreen {
         if (!render(dx, dy, content)) {
             return null;
         }
-        return SceneCanvasLayer.snapshot(surface);
+        return surface.makeImageSnapshot();
     }
+
+    /** Copies an image 1:1 into the target, e.g. to freeze a region that is blurred later. */
+    public boolean renderImage(@Nullable Image source, int width, int height) {
+        if (source == null) {
+            return false;
+        }
+        return render(0f, 0f, canvas -> {
+            var target = ((ArcCanvas) canvas).getCanvas();
+            var bounds = new Rect2f(0, 0, width, height);
+            target.drawImageRect(source, bounds, bounds, SamplingOptions.LINEAR, null,
+                    icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+        });
+    }
+
 
     public void release() {
         if (surface != null) {

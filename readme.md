@@ -20,6 +20,16 @@ MusicHud TuneWeave is an independent LGPL fork of [MusicHud](https://github.com/
 
 音乐平台凭据由客户端持有，不发送给 Minecraft 服务器。项目命名空间为 musichud_tuneweave，不能与上游 MusicHud 并装；配置和 Uni 数据使用独立目录，不自动迁移旧数据。
 
+## 游戏 HUD 与布局预设
+
+HUD 配置页使用预设浏览器和树形布局编辑器，支持子预设继承、独立副本、快速参数、撤销和重做。
+本地布局位于游戏配置目录下的 `musichud_tuneweave/layout/`，不读取上游项目的布局目录。
+已有 `default` 布局保留为独立本地预设及独立 UUID；损坏文件保留在原位置供恢复，不覆盖为新默认。
+新安装默认使用 `horizontal`。TuneWeave 平台来源图标可通过 `platform` 元素和可见性条件配置。
+歌词与文字使用 Scene 渲染，保留逐字高亮、翻译、溢出渐隐和跑马灯；停止或切换播放会话时立即退休旧歌词。
+游戏 HUD 与页面背景共用背景实现，封面按一次解码、多尺寸派生管理；桌面 HUD 的独立接缝不影响游戏 HUD。
+
+
 ## 构建与测试
 
 构建使用 JDK 25。

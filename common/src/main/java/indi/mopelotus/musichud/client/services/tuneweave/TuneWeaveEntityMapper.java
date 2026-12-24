@@ -354,10 +354,22 @@ final class TuneWeaveEntityMapper {
                 string(object, "name", string(object, "title", reference)),
                 integer(object, "duration_ms", 0), album, trackArtists);
         result.setPusherInfo(PusherInfo.EMPTY);
+        result.setSearchNames(displayNames(object, "aliases"), displayNames(object, "translations"));
         if (cache) cacheTrack(result);
         return result;
     }
 
+
+    private static List<String> displayNames(JsonObject object, String key) {
+        JsonElement values = object.get(key);
+        if (values == null || !values.isJsonArray()) return List.of();
+        var names = new ArrayList<String>();
+        for (JsonElement value : values.getAsJsonArray()) {
+            if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                    && !value.getAsString().isBlank()) names.add(value.getAsString());
+        }
+        return List.copyOf(names);
+    }
     TuneWeaveCloudTrack toCloudTrack(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", "");
         if (!reference.startsWith(platform.apiName() + ":") || reference.length() > 512)

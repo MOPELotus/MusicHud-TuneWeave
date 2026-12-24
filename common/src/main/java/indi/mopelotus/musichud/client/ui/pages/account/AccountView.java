@@ -18,7 +18,6 @@ import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.text.TextUtils;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import icyllis.modernui.widget.LinearLayout;
-import indi.mopelotus.musichud.client.ui.layouts.VirtualizedCardGrid;
 import java.util.List;
 import java.util.ArrayList;
 import icyllis.modernui.widget.ProgressBar;
@@ -71,10 +70,13 @@ public class AccountView extends LinearLayout {
     private final CallbackGeneration playlistCallbacks = new CallbackGeneration();
     private final CallbackGeneration albumCallbacks = new CallbackGeneration();
     private final CallbackGeneration artistCallbacks = new CallbackGeneration();
-    private VirtualizedCardGrid<Playlist> myPlaylistCards;
-    private VirtualizedCardGrid<Playlist> mySubscribedPlaylistCards;
-    private VirtualizedCardGrid<Album> albumCards;
-    private VirtualizedCardGrid<Artist> artistCards;
+    private FlexWrapLayout myPlaylistCards;
+    private FlexWrapLayout mySubscribedPlaylistCards;
+    private FlexWrapLayout albumCards;
+    private FlexWrapLayout artistCards;
+    private final java.util.Map<ElementKey, View> elementMap = new java.util.HashMap<>();
+    private final java.util.Set<FlexWrapLayout> pendingReveal = new java.util.HashSet<>();
+    private record ElementKey(FlexWrapLayout grid, long id) {}
     private LinearLayout myPlaylistsContent;
     private LinearLayout mySubscribedPlaylistsContent;
     private LinearLayout mySubscribedAlbumsContent;
@@ -163,6 +165,8 @@ public class AccountView extends LinearLayout {
 
     public void refresh(boolean ignoreCache) {
         long generation = callbacks.next();
+        elementMap.clear();
+        pendingReveal.clear();
         unregisterCollectionListeners();
         removeAllViews();
         setOrientation(LinearLayout.VERTICAL);
@@ -242,19 +246,20 @@ public class AccountView extends LinearLayout {
 
         UrlImageView avatar = new UrlImageView(context);
         avatar.setCircular(true);
-        LayoutParams layoutParams = new LayoutParams(dp(68), dp(68));
+        LayoutParams layoutParams = new LayoutParams(dp(80), dp(80));
         avatar.setLayoutParams(layoutParams);
         topPanel.addView(avatar);
         avatar.loadUrl(avatarUrl == null || avatarUrl.isBlank() ? MusicHud.ICON_BASE64 : avatarUrl);
 
-        LayoutParams infoLp1 = new LayoutParams(0, WRAP_CONTENT, 1);
-        infoLp1.setMargins(dp(16), 0, dp(8), 0);
+        LayoutParams infoLp1 = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        infoLp1.setMargins(dp(8), 0, 0, 0);
         LinearLayout infoLayout = new LinearLayout(context);
         infoLayout.setOrientation(VERTICAL);
         infoLayout.setGravity(Gravity.CENTER_VERTICAL);
         topPanel.addView(infoLayout, infoLp1);
 
         LayoutParams nameLayoutParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        nameLayoutParams.setMargins(0, 0, 0, dp(2));
         TextView nickName = new TextView(context);
         nickName.setSingleLine(true);
         nickName.setTextStyle(TextPaint.BOLD);
@@ -311,11 +316,11 @@ public class AccountView extends LinearLayout {
         AccountChrome.icon(topPanel, "rotate_cw.png", ".button.refresh", () -> refresh(true));
         AccountChrome.icon(topPanel, "log_out.png", ".button.logout", () -> clientLoginService.logout());
         LayoutParams topPanelLayoutParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        topPanelLayoutParams.setMargins(dp(6), dp(4), dp(6), dp(12));
+        topPanelLayoutParams.setMargins(0, dp(32), 0, dp(32));
         addView(topPanel, topPanelLayoutParams);
 
         InsetBackgroundFactory cardBackground = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(12))
+                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(4))
                 .padding(new InsetBackgroundFactory.Padding(dp(8), dp(6), dp(8), dp(6))).build();
         FlexWrapLayout buttons = new FlexWrapLayout(context);
         buttons.setAnimationsEnabled(false);
@@ -367,7 +372,7 @@ public class AccountView extends LinearLayout {
             titleParam.setMargins(0, 0, 0, dp(16));
             myPlaylistsContent.addView(myPlaylistsText, titleParam);
 
-            myPlaylistCards = new VirtualizedCardGrid<>(context, 174, 280, item -> new MusicCollectionCard(context, item));
+            myPlaylistCards = new FlexWrapLayout(context);
             myPlaylistsContent.addView(myPlaylistCards, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         {
@@ -387,7 +392,7 @@ public class AccountView extends LinearLayout {
             titleParam.setMargins(0, 0, 0, dp(16));
             mySubscribedPlaylistsContent.addView(subscribedPlaylistsText, titleParam);
 
-            mySubscribedPlaylistCards = new VirtualizedCardGrid<>(context, 174, 280, item -> new MusicCollectionCard(context, item));
+            mySubscribedPlaylistCards = new FlexWrapLayout(context);
             mySubscribedPlaylistsContent.addView(mySubscribedPlaylistCards, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         {
@@ -407,7 +412,7 @@ public class AccountView extends LinearLayout {
             titleParam.setMargins(0, 0, 0, dp(16));
             mySubscribedAlbumsContent.addView(subscribedAlbumsText, titleParam);
 
-            albumCards = new VirtualizedCardGrid<>(context, 174, 280, item -> new MusicCollectionCard(context, item));
+            albumCards = new FlexWrapLayout(context);
             mySubscribedAlbumsContent.addView(albumCards, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         {
@@ -427,9 +432,7 @@ public class AccountView extends LinearLayout {
             titleParam.setMargins(0, 0, 0, dp(16));
             mySubscribedArtistsContent.addView(artistText, titleParam);
 
-            artistCards = new VirtualizedCardGrid<>(context, 140, 210, item -> {
-                ArtistCard card = new ArtistCard(context); card.bindData(item); return card;
-            });
+            artistCards = new FlexWrapLayout(context);
             mySubscribedArtistsContent.addView(artistCards, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
 
@@ -680,12 +683,16 @@ public class AccountView extends LinearLayout {
         Playlist liked = category.getLikeList();
         if (liked != null && liked != Playlist.EMPTY) created.add(liked);
         if (category.getCreatedPlaylist() != null) created.addAll(category.getCreatedPlaylist());
-        myPlaylistCards.setItems(created);
+        syncCards(myPlaylistCards, created, item -> new MusicCollectionCard(getContext(), item,
+                indi.mopelotus.musichud.beans.music.PusherInfo.EMPTY, dp(200)));
+        myPlaylistCards.post(() -> revealCards(myPlaylistCards));
         myPlaylistsContent.setVisibility(created.isEmpty() ? GONE : VISIBLE);
         var subscribed = category.getSubscribedPlaylist();
         Runnable render = () -> {
             if (!playlistCallbacks.isCurrent(collectionGeneration)) return;
-            mySubscribedPlaylistCards.setItems(subscribed == null ? List.of() : List.copyOf(subscribed));
+            syncCards(mySubscribedPlaylistCards, subscribed == null ? List.of() : List.copyOf(subscribed),
+                    item -> new MusicCollectionCard(getContext(), item, indi.mopelotus.musichud.beans.music.PusherInfo.EMPTY, dp(200)));
+            mySubscribedPlaylistCards.post(() -> revealCards(mySubscribedPlaylistCards));
             mySubscribedPlaylistsContent.setVisibility(subscribed == null || subscribed.isEmpty() ? GONE : VISIBLE);
         };
         render.run();
@@ -702,7 +709,9 @@ public class AccountView extends LinearLayout {
         if (albumRemoveRegister != null) albumRemoveRegister.unregister();
         Runnable render = () -> {
             if (!albumCallbacks.isCurrent(collectionGeneration)) return;
-            albumCards.setItems(List.copyOf(albums));
+            syncCards(albumCards, List.copyOf(albums), item -> new MusicCollectionCard(getContext(), item,
+                    indi.mopelotus.musichud.beans.music.PusherInfo.EMPTY, dp(200)));
+            albumCards.post(() -> revealCards(albumCards));
             mySubscribedAlbumsContent.setVisibility(albums.isEmpty() ? GONE : VISIBLE);
         };
         render.run();
@@ -717,12 +726,47 @@ public class AccountView extends LinearLayout {
         if (artistRemoveRegister != null) artistRemoveRegister.unregister();
         Runnable render = () -> {
             if (!artistCallbacks.isCurrent(collectionGeneration)) return;
-            artistCards.setItems(List.copyOf(artists));
+            syncCards(artistCards, List.copyOf(artists), item -> {
+                ArtistCard card = new ArtistCard(getContext()); card.bindData(item); return card;
+            });
+            artistCards.post(() -> revealCards(artistCards));
             mySubscribedArtistsContent.setVisibility(artists.isEmpty() ? GONE : VISIBLE);
         };
         render.run();
         Runnable update = coalescedPost(generation, render);
         artistAddRegister = artists.registerOnAdd(item -> update.run());
         artistRemoveRegister = artists.registerOnRemove(item -> update.run());
+    }
+    private <T extends indi.mopelotus.musichud.beans.music.IdentifiedBeans> void syncCards(
+            FlexWrapLayout grid, List<T> items, java.util.function.Function<T, View> create) {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (T item : items) ids.add(item.getId());
+        elementMap.entrySet().removeIf(entry -> {
+            if (entry.getKey().grid() != grid || ids.contains(entry.getKey().id())) return false;
+            grid.removeView(entry.getValue());
+            return true;
+        });
+        List<View> added = new ArrayList<>();
+        for (T item : items) {
+            elementMap.computeIfAbsent(new ElementKey(grid, item.getId()), key -> {
+                View card = create.apply(item);
+                grid.addView(card);
+                added.add(card);
+                return card;
+            });
+        }
+        if (added.isEmpty()) return;
+        if (grid.isShown()) grid.staggerReveal(added);
+        else pendingReveal.add(grid);
+    }
+
+    private void revealCards(FlexWrapLayout grid) {
+        if (grid.isShown() && pendingReveal.remove(grid)) grid.staggerReveal();
+    }
+
+    @Override protected void onVisibilityChanged(@icyllis.modernui.annotation.NonNull View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        if (visibility != VISIBLE || !isShown() || pendingReveal == null) return;
+        for (FlexWrapLayout grid : List.copyOf(pendingReveal)) revealCards(grid);
     }
 }

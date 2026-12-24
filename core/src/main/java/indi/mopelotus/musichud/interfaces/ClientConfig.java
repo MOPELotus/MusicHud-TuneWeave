@@ -57,6 +57,12 @@ public interface ClientConfig {
 
     void setEnableHud(boolean enableHud);
 
+    boolean getHudOnTop();
+
+    void setHudOnTop(boolean hudOnTop);
+
+    default boolean getDefaultHudOnTop() { return true; }
+
     default QualityPriority getQualityPriority() { return QualityPriority.orderFromLegacy(getPrimaryChosenQuality()); }
 
     default void setQualityPriority(QualityPriority priority) { setPrimaryChosenQuality(priority.first()); }
@@ -113,7 +119,7 @@ public interface ClientConfig {
 
     void setHudHeight(int hudHeight);
 
-    default String getDefaultActiveLayout() { return "default"; }
+    default String getDefaultActiveLayout() { return "horizontal"; }
     String getActiveLayout();
     void setActiveLayout(String id);
     boolean isHudLayoutMigrated();
@@ -184,6 +190,16 @@ public interface ClientConfig {
     boolean isConfigured();
 
     void setConfigured(boolean configured);
+    boolean getForceGL32Path();
+    default boolean getDefaultForceGL32Path() { return false; }
+    void setForceGL32Path(boolean force);
+    boolean getForceRgba8Fallback();
+    default boolean getDefaultForceRgba8Fallback() { return false; }
+    void setForceRgba8Fallback(boolean force);
+    boolean getDebugLogRenderStats();
+    default boolean getDefaultDebugLogRenderStats() { return false; }
+    void setDebugLogRenderStats(boolean enabled);
+
 
     int getGuiBackgroundBlurRadius();
     default int getDefaultGuiBackgroundBlurRadius() { return 256; }

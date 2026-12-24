@@ -94,6 +94,18 @@ class FlexWrapLayoutTest {
         assertEquals(90, trailing.getLeft());
     }
 
+    @Test void matchParentReservesMarginsOfLaterWeightedChildren() {
+        var layout = layout();
+        View fill = child(10, 20), weighted = child(10, 20);
+        layout.addView(fill, new LinearLayout.LayoutParams(MATCH_PARENT, 20));
+        var params = new LinearLayout.LayoutParams(0, 20, 1);
+        params.setMargins(5, 0, 5, 0);
+        layout.addView(weighted, params);
+        measureAndLayout(layout, 100);
+        assertEquals(90, fill.getWidth());
+        assertEquals(100, weighted.getRight() + 5);
+    }
+
     private FlexWrapLayout layout() {
         var layout = new FlexWrapLayout(context);
         layout.setAnimationsEnabled(false);
