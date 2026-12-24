@@ -18,6 +18,8 @@
 
 具体功能、可用音质与 VIP/云盘访问取决于 TuneWeave 的平台支持及音乐账号权限。音乐账号保存在客户端；公共听歌不要求每位玩家都登录音乐账号。
 
+26.2 分支的 Fabric、NeoForge 包仅声明支持 Minecraft 26.2 系列；26.3 及更新版本需使用对应版本包。
+
 ## 桌面 HUD（Companion）
 
 客户端提供独立 Windows x64 桌面 HUD（默认关闭），继续复用游戏原 HUD Renderer；音乐、歌词、播放队列和多人同步仍由游戏处理。服务源码与 Windows 构建位于独立的 [companion 分支](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/companion)，运行时随完整程序包提供，不需要另装 Java。桌面窗口依赖不打入 Minecraft 模组。

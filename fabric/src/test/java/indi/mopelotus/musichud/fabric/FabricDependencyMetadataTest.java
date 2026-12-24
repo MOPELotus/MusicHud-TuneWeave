@@ -18,6 +18,18 @@ class FabricDependencyMetadataTest {
     }
 
     @Test
+    void minecraftVersionIsRestrictedToTheAdaptedRelease() throws Exception {
+        var metadata = JsonParser.parseString(Files.readString(
+                Path.of(System.getProperty("musichud.test.fabricMetadata")))).getAsJsonObject();
+        var requirement = VersionPredicate.parse(metadata.getAsJsonObject("depends").get("minecraft").getAsString());
+        assertTrue(requirement.test(Version.parse("26.2")));
+        assertTrue(requirement.test(Version.parse("26.2.1")));
+        for (String version : new String[]{"26.1.2", "26.2-rc1", "26.3", "26.3.1", "27.1"}) {
+            assertFalse(requirement.test(Version.parse(version)), version);
+        }
+    }
+
+    @Test
     void configuredApiSatisfiesManifestAndSuppliesRequiredRenderingInterface() throws Exception {
         assertTrue(apiRequirement().test(Version.parse(System.getProperty("musichud.test.fabricApiVersion"))));
         assertTrue(apiRequirement().test(Version.parse("0.161.0+26.2")));

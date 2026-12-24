@@ -67,6 +67,15 @@ class LoaderMetadataTest {
     }
 
     @Test
+    void rejectsMinecraftAndLoaderVersionsOutsideTheAdaptedRelease() throws Exception {
+        for (String version : List.of("26.1.2", "26.2-rc1", "26.3", "26.3.1", "27.1")) {
+            assertFalse(dependencyRange("minecraft").containsVersion(new DefaultArtifactVersion(version)), version);
+        }
+        assertFalse(dependencyRange("neoforge").containsVersion(new DefaultArtifactVersion("26.3")));
+        assertFalse(dependencyRange("neoforge").containsVersion(new DefaultArtifactVersion("26.3.0.37-beta")));
+    }
+
+    @Test
     void neoforgeMinimumAcceptsTheSupportedBetaAndRejectsOlderVersions() throws Exception {
         VersionRange range = dependencyRange("neoforge");
         assertTrue(range.containsVersion(new DefaultArtifactVersion("26.2.0.0-beta")));
