@@ -27,7 +27,7 @@ class SceneTextRenderingTest {
 
     @BeforeAll static void prepare() throws Exception {
         Map<String, String> sources = new LinkedHashMap<>();
-        sources.put("net.minecraft.client.gui.Font", "public class Font { public final int lineHeight=10; public int width(String s) { return s.length()*10; } }");
+        sources.put("net.minecraft.client.gui.Font", "public class Font { public final int lineHeight=9; public int width(String s) { return s.length()*10; } }");
         sources.put("net.minecraft.client.Minecraft", """
                 public class Minecraft {
                     private static final Minecraft INSTANCE=new Minecraft();
@@ -48,7 +48,7 @@ class SceneTextRenderingTest {
                 """);
         sources.put("icyllis.modernui.mc.text.ModernStringSplitter", """
                 public class ModernStringSplitter {
-                    public float stringWidth(String s) { return s.length()*10f; }
+                    public float stringWidth(String s) { return s.codePointCount(0, s.length())*10f; }
                     public float measureText(String s) { return stringWidth(s); }
                     public int indexByWidth(String s, float w, net.minecraft.network.chat.Style style) { return Math.min(s.length(), (int)(w/10)); }
                 }
@@ -162,6 +162,28 @@ class SceneTextRenderingTest {
                 assertEquals(failAt, s.texts().size());
                 s.balanced();
             }
+        }
+    }
+
+    @Test void karaokeWidthInterpolatesAcrossTheWholeEmojiGrapheme() throws Exception {
+        try (Scene s = new Scene()) {
+            Object lyrics = s.lyrics();
+            Class<?> lineType = s.type(HUD + "ScrollingLyricLineRenderer$Line");
+            Class<?> lyricType = s.type(ROOT + "client.ui.dto.LyricLine");
+            Object line = lineType.getConstructor(lyricType, String.class, long.class)
+                    .newInstance(null, "A\uD83D\uDC69\u200D\uD83D\uDE80B", 0L);
+            Class<?> stateType = s.type(HUD + "ScrollingLyricLineRenderer$LineState");
+            var constructor = stateType.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            Object state = constructor.newInstance();
+            var reset = stateType.getDeclaredMethod("reset", lineType);
+            reset.setAccessible(true);
+            reset.invoke(state, line);
+            var width = lyrics.getClass().getDeclaredMethod("calcTextWidthAt", stateType, float.class, float.class);
+            width.setAccessible(true);
+            // UTF-16 [1,6] is one emoji cluster: interpolate from width 10 to 40,
+            // never measure an incomplete surrogate/ZWJ prefix at offset 2.5.
+            assertEquals(19f, (float) width.invoke(lyrics, state, 2.5f, 9f), .0001f);
         }
     }
 
