@@ -40,9 +40,16 @@ public final class QueueSubmissionFeedback {
                         && screen == Minecraft.getInstance().screen
                         && (transport == null || transport.isConnected()),
                 result -> {
-                    String key = result == QueueSubmissionGate.Result.SUBMITTED
-                            ? ".text.queueRequestSubmitted" : ".text.queueConnectionNotReady";
-                    ToastUtil.showOnUiThread(Toast.makeText(view.getContext(), I18n.get(MusicHud.MOD_ID + key), Toast.LENGTH_SHORT));
+                    String message = request.message().get();
+                    String key = switch (result) {
+                        case SUBMITTED -> ".text.queueRequestSubmitted";
+                        case ACCEPTED -> ".text.queueRequestAccepted";
+                        case SERVER_REJECTED -> ".text.musicPushError";
+                        case REJECTED, EXPIRED -> ".text.queueConnectionNotReady";
+                    };
+                    String text = message == null || message.isBlank() ? I18n.get(MusicHud.MOD_ID + key)
+                            : message.startsWith(MusicHud.MOD_ID + ".") ? I18n.get(message) : message;
+                    ToastUtil.showOnUiThread(Toast.makeText(view.getContext(), text, Toast.LENGTH_SHORT));
                 }, () -> view.removeOnAttachStateChangeListener(listener));
     }
 
@@ -53,7 +60,7 @@ public final class QueueSubmissionFeedback {
                 if (!visible.getAsBoolean()) return;
                 var outcome = error == null ? result : QueueSubmissionGate.Result.REJECTED;
                 // A rejected transport must still explain failure on the current page.
-                if (outcome == QueueSubmissionGate.Result.SUBMITTED && !request.current().getAsBoolean()) return;
+                if (!request.current().getAsBoolean() && outcome != QueueSubmissionGate.Result.REJECTED) return;
                 feedback.accept(outcome);
             } finally { settled.run(); }
         }));

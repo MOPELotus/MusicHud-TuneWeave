@@ -30,6 +30,11 @@ public class FabricClientNetworkService implements VanillaClientNetworkService {
     }
 
     @Override
+    public boolean isNetworkChannelReady(C2SPayload payload) {
+        return ClientPlayNetworking.canSend(new CustomPacketPayloadWrapper<>(payload).type());
+    }
+
+    @Override
     public void sendToNetworkServer(C2SPayload payload) {
         ClientPlayNetworking.send(new CustomPacketPayloadWrapper<>(payload));
     }

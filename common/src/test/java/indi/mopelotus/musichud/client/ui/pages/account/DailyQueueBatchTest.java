@@ -43,6 +43,16 @@ class DailyQueueBatchTest {
         assertEquals(2, sent);
     }
 
+    @Test void acknowledgedBatchCountsOnlyAcceptedTracksAndKeepsOrderAcrossServerRejection() {
+        start();
+        requests.get(0).complete(ACCEPTED); ui.remove().run();
+        requests.get(1).complete(SERVER_REJECTED); ui.remove().run();
+        requests.get(2).complete(ACCEPTED); ui.remove().run();
+        requests.get(3).complete(SERVER_REJECTED); ui.remove().run();
+        assertEquals(List.of(0, 1, 2, 3), order);
+        assertEquals(2, sent);
+    }
+
     @Test void changingDateAccountOrViewSuppressesLateFeedbackAndContinuation() {
         start();
         requests.getFirst().complete(SUBMITTED);
