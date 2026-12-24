@@ -32,8 +32,17 @@ class HudPresetRepositoryTest {
         assertNotNull(base);
         assertTrue(HudPresetRepository.save("default", base.withScale(2)));
         assertTrue(HudPresetRepository.save("我的布局", base));
-        assertEquals(List.of(new HudPresetRepository.Preset("default", false),
-                new HudPresetRepository.Preset("我的布局", false)), HudPresetRepository.list());
+        var presets = HudPresetRepository.list();
+        assertEquals(new HudPresetRepository.Preset("default", false), presets.getFirst());
+        assertEquals(new HudPresetRepository.Preset("我的布局", false), presets.getLast());
+        for (var id : HudPresetRepository.BUILT_INS) {
+            var result = HudPresetRepository.loadBuiltIn(id);
+            assertTrue(result.ok(), () -> id + " " + result.issues());
+        }
+        assertTrue(HudPresetRepository.save("compact", base));
+        assertEquals(1, HudPresetRepository.list().stream().filter(p -> p.id().equals("compact")).count());
+        assertTrue(HudPresetRepository.delete("compact"));
+        assertTrue(HudPresetRepository.load("compact").ok());
         assertEquals(2f, HudPresetRepository.load("default").document().scale());
         assertEquals(base, HudPresetRepository.loadBuiltIn("default").document());
         assertFalse(HudPresetRepository.save("default", base.withScale(Float.NaN)));

@@ -1,4 +1,11 @@
 {
+  "musichud_tuneweave.detail.filter": "搜尋已載入內容",
+  "musichud_tuneweave.detail.albums": "專輯",
+  "musichud_tuneweave.detail.latest": "最新",
+  "musichud_tuneweave.detail.hot": "熱門",
+  "musichud_tuneweave.detail.tracks": "歌曲",
+  "musichud_tuneweave.detail.more": "載入更多",
+  "musichud_tuneweave.detail.presets": "佈局預設",
   "musichud_tuneweave.companion.title": "桌面 HUD（Companion）",
   "musichud_tuneweave.companion.enable": "啟用桌面 HUD",
   "musichud_tuneweave.companion.disable": "停用桌面 HUD",

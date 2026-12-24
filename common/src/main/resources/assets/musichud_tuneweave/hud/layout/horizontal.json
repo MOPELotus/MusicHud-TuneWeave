@@ -1,0 +1,360 @@
+{
+  "version": 1,
+  "scale": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "direction": "row",
+    "height": {
+      "mode": "wrap"
+    },
+    "padding": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "width": {
+      "mode": "fixed",
+      "value": 180
+    },
+    "justifyContent": "start",
+    "background": {
+      "blackOverlay": 0.5
+    },
+    "alignSelf": "auto",
+    "gap": 0,
+    "alignItems": "stretch",
+    "aspectRatio": 1,
+    "radius": [
+      8,
+      8,
+      8,
+      8
+    ],
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "direction": "row",
+        "alignSelf": "stretch",
+        "width": {
+          "mode": "wrap",
+          "value": 0
+        },
+        "height": {
+          "mode": "wrap",
+          "value": 0
+        },
+        "alignItems": "stretch",
+        "justifyContent": "start",
+        "padding": [
+          5.5,
+          5.5,
+          0,
+          5.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover",
+            "width": {
+              "mode": "wrap",
+              "value": 0
+            },
+            "height": {
+              "mode": "match",
+              "value": 0
+            },
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "radius": "auto",
+            "aspectRatio": 1
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "direction": "column",
+        "gap": 1,
+        "padding": [
+          5.5,
+          5.5,
+          5.5,
+          5.5
+        ],
+        "radius": "auto",
+        "margin": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "height": {
+          "mode": "wrap"
+        },
+        "justifyContent": "start",
+        "grow": 1,
+        "alignItems": "stretch",
+        "width": {
+          "mode": "wrap"
+        },
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "direction": "row",
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "justifyContent": "end",
+            "height": {
+              "mode": "wrap"
+            },
+            "gap": 0,
+            "alignItems": "center",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title",
+                "padding": [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "textColor": "#FFFFFFFF",
+                "height": {
+                  "mode": "wrap"
+                },
+                "template": "{name}",
+                "grow": 1,
+                "fontSize": 8.6,
+                "shrink": 1,
+                "width": {
+                  "mode": "wrap"
+                },
+                "minWidth": 0
+              },
+              {
+                "type": "leaf",
+                "id": "head",
+                "margin": [
+                  4,
+                  0,
+                  0,
+                  0
+                ],
+                "height": {
+                  "mode": "match"
+                },
+                "visibleWhen": "playerHead",
+                "padding": [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "width": {
+                  "mode": "wrap"
+                },
+                "aspectRatio": 1
+              },
+              {
+                "type": "leaf",
+                "id": "status",
+                "alignSelf": "auto",
+                "margin": [
+                  4,
+                  0,
+                  0,
+                  0
+                ],
+                "height": {
+                  "mode": "match"
+                },
+                "visibleWhen": "statusIcon",
+                "width": {
+                  "mode": "wrap"
+                },
+                "aspectRatio": 1
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "lyricsWrapper",
+            "direction": "column",
+            "margin": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "height": {
+              "mode": "wrap",
+              "min": 3
+            },
+            "width": {
+              "mode": "wrap",
+              "value": 10
+            },
+            "justifyContent": "center",
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "grow": 1,
+            "children": [
+              {
+                "type": "leaf",
+                "id": "lyrics",
+                "height": {
+                  "mode": "wrap"
+                },
+                "fontSize": 7.8,
+                "lyricsTranslationColor": "#55FFFFFF",
+                "lyricsColor": "#55FFFFFF",
+                "subFontSize": 6.8,
+                "lyricsHighlightColor": "#FFFFFFFF",
+                "width": {
+                  "mode": "match",
+                  "value": 10
+                },
+                "lineSpacing": 2,
+                "alignSelf": "auto",
+                "margin": [
+                  0,
+                  2,
+                  0,
+                  2
+                ]
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "infoWrapper",
+            "direction": "column",
+            "alignItems": "stretch",
+            "height": {
+              "mode": "fixed",
+              "value": 10.3
+            },
+            "gap": 1,
+            "children": [
+              {
+                "type": "box",
+                "id": "infoRow",
+                "direction": "row",
+                "visibleWhen": "nowPlaying",
+                "width": {
+                  "mode": "wrap"
+                },
+                "height": {
+                  "mode": "wrap"
+                },
+                "gap": 2,
+                "children": [
+                  {
+                    "type": "box",
+                    "id": "artistWrapper",
+                    "direction": "row",
+                    "grow": 1,
+                    "shrink": 1,
+                    "children": [
+                      {
+                        "type": "leaf",
+                        "id": "artists",
+                        "visibleWhen": "artists || album",
+                        "alignSelf": "auto",
+                        "grow": 1,
+                        "fontSize": 6.8,
+                        "shrink": 1,
+                        "width": {
+                          "mode": "match",
+                          "value": 10
+                        },
+                        "textAlign": "left",
+                        "template": "{artists} - {album}",
+                        "height": {
+                          "mode": "wrap"
+                        },
+                        "minWidth": 0,
+                        "textColor": "#55FFFFFF"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "playTime",
+                    "textColor": "#55FFFFFF",
+                    "template": "{play_time}",
+                    "fontSize": 6.8
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "divider",
+                    "textColor": "#55FFFFFF",
+                    "template": "/",
+                    "fontSize": 6.8
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "totalTime",
+                    "fontSize": 6.8,
+                    "shrink": 0,
+                    "width": {
+                      "mode": "wrap"
+                    },
+                    "height": {
+                      "mode": "wrap"
+                    },
+                    "textColor": "#55FFFFFF",
+                    "template": "{total_time}"
+                  }
+                ]
+              },
+              {
+                "type": "leaf",
+                "id": "progress",
+                "alignSelf": "start",
+                "width": {
+                  "mode": "match"
+                },
+                "height": {
+                  "mode": "fixed",
+                  "value": 2.5
+                },
+                "visibleWhen": "nowPlaying",
+                "margin": [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "radius": "50%"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
