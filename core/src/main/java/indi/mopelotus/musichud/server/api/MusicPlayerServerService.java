@@ -401,42 +401,52 @@ public class MusicPlayerServerService {
         });
     }
 
-    public synchronized void pushMusicToQueue(MusicDetail musicDetail, PusherInfo pusherInfo) {
-        Objects.requireNonNull(musicDetail, "musicDetail");
+    public synchronized MessagedResult<Void> pushMusicToQueue(MusicDetail musicDetail, PusherInfo pusherInfo) {
+        if (musicDetail == null) return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueInvalidResource", null);
         String reference = musicDetail.getSourceRef();
         if (reference.isBlank() || reference.length() > 512 || !reference.contains(":")) {
-            throw new IllegalArgumentException("Invalid TuneWeave resource reference");
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueInvalidResource", null);
         }
         if (!Set.of("track", "video", "podcast_episode", "radio_station")
                 .contains(musicDetail.getSourceKind())) {
-            throw new IllegalArgumentException("Unsupported TuneWeave queue resource kind");
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueInvalidResource", null);
         }
         if (musicDetail.getName().isBlank() || musicDetail.getName().length() > 500
                 || musicDetail.getDurationMillis() <= 0
                 || musicDetail.getDurationMillis() > 24 * 60 * 60 * 1000) {
-            throw new IllegalArgumentException("Invalid TuneWeave queue resource metadata");
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueInvalidResource", null);
         }
         musicDetail.setPusherInfo(pusherInfo);
         musicQueue.add(new QueueItem(musicDetail, UUID.randomUUID()));
         serverNetworkService.sendToPlayers(playerRegistry.players(),
                 new RefreshMusicQueueMessage(musicQueue));
         updateContinuable(true);
+        return MessagedResult.success(null);
     }
 
-    public synchronized void removeMusicDetailFromQueue(int index, long id, UUID queueUniqueID, UUID playerUUID) {
+    /** Ephern/MusicHud Beta 1 queue ownership/result flow; TuneWeave public track binding. */
+    public synchronized MessagedResult<Void> removeMusicDetailFromQueue(long id, UUID queueUniqueID, UUID playerUUID) {
+        QueueItem target = null;
         for (QueueItem queueItem : musicQueue) {
             if (queueItem.musicDetail().getId() == id && queueItem.queueUniqueID().equals(queueUniqueID)) {
-                if (queueItem.musicDetail().getPusherInfo().getPlayerUUID().equals(playerUUID)) {
-                    musicQueue.remove(queueItem);
-                    serverNetworkService.sendToPlayers(playerRegistry.players(),
-                            new RefreshMusicQueueMessage(musicQueue));
-                } else {
-                    logger.warn("Player {} tried to remove music {} (id: {}) not pushed by them", playerUUID, queueItem.musicDetail().getName(), id);
-                }
-                return;
+                target = queueItem;
+                break;
             }
         }
-        logger.warn("Failed to remove music from queue: id {} with queue unique id {} not found", id, queueUniqueID);
+        if (target == null) {
+            logger.warn("Failed to remove music from queue: id {} with queue unique id {} not found", id, queueUniqueID);
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueRemoveNotFound", null);
+        }
+        PusherInfo pusher = target.musicDetail().getPusherInfo();
+        if (pusher != null && playerUUID.equals(pusher.getPlayerUUID())) {
+            musicQueue.remove(target);
+            serverNetworkService.sendToPlayers(playerRegistry.players(), new RefreshMusicQueueMessage(musicQueue));
+            return MessagedResult.success(null);
+        } else {
+            logger.warn("Player {} tried to remove music {} (id: {}) not pushed by them", playerUUID,
+                    target.musicDetail().getName(), id);
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueRemoveNotOwned", null);
+        }
     }
 
     public synchronized void addIdlePlaySource(MusicCollection submitted, PusherInfo pusherInfo) {

@@ -23,8 +23,12 @@ public record ClientPushMusicToQueueMessage(MusicDetail musicDetail) implements 
             INetworkRegister.getInstance().autoRegisterPayload(
                     ClientPushMusicToQueueMessage.class, CODEC,
                     ServerDataPacketVThreadExecutor.executeOrdered((message, player) -> {
-                        MusicPlayerServerService.getInstance().pushMusicToQueue(
+                        var result = MusicPlayerServerService.getInstance().pushMusicToQueue(
                                 message.musicDetail, PusherInfo.ofPlayer(player));
+                        if (!result.message().isBlank()) indi.mopelotus.musichud.network.IServerNetworkService.getInstance()
+                                .sendToPlayer(player, new indi.mopelotus.musichud.network.payloads.pushMessages.s2c.CommonNotificationMessage(
+                                        indi.mopelotus.musichud.beans.music.actions.MessagedResult.fail(
+                                                indi.mopelotus.musichud.MusicHud.MOD_ID + ".text.musicPushError", null)));
                     })
             );
         }
