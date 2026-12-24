@@ -15,6 +15,7 @@ import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.FrameLayout;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneCanvasLayer;
@@ -39,6 +40,7 @@ public final class ModalOverlay extends FrameLayout {
     private final int shadowMarginPx;
     private final SceneBlurSlot blurSlot = new SceneBlurSlot();
     private final SceneOffscreen cardTarget = new SceneOffscreen("musichud-modal-card");
+    private final SceneOffscreen backdropTarget = new SceneOffscreen("musichud-modal-backdrop");
     private final SceneBlurPainter blurPainter = new SceneBlurPainter();
     private final Paint dimPaint = new Paint();
     private boolean failed;
@@ -69,6 +71,7 @@ public final class ModalOverlay extends FrameLayout {
     private void releaseResources() {
         blurSlot.unregister();
         cardTarget.close();
+        backdropTarget.close();
         blurPainter.close();
     }
 
@@ -104,7 +107,7 @@ public final class ModalOverlay extends FrameLayout {
             } finally {
                 cardImage.unref();
             }
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (Throwable failure) {
             failed = true;
             LOGGER.error("Disabling modal backdrop blur after an error", failure);
             blurSlot.shutdown();
@@ -112,7 +115,6 @@ public final class ModalOverlay extends FrameLayout {
         }
     }
 
-    /** The scrim is a uniform colour, so it is drawn directly instead of through the child path. */
     private void drawDim(ArcCanvas arc) {
         float viewAlpha = dimView.getAlpha();
         if (dimView.getVisibility() != View.VISIBLE || viewAlpha <= 0.001f) {
@@ -147,14 +149,31 @@ public final class ModalOverlay extends FrameLayout {
         int snapWidth = snapRight - snapLeft;
         int snapHeight = snapBottom - snapTop;
         if (snapWidth > 0 && snapHeight > 0) {
-            // The snapshot captures the layer before compositing this card. The slot owns it.
-            Image snapshot = SceneCanvasLayer.snapshot(layer, snapLeft, snapTop, snapRight, snapBottom);
-            blurSlot.request(snapshot, 0f, 0f, 1f, 1f, snapWidth, snapHeight, blurRadiusPx / 3f, true);
+            // Copy the layer below the card into our own target: the card is composited later in this
+            // same recording, so the backdrop must be captured before it.
+            backdropTarget.ensure(snapWidth, snapHeight);
+            if (backdropTarget.isReady()) {
+                Image snapshot = SceneCanvasLayer.snapshot(layer, snapLeft, snapTop, snapRight, snapBottom);
+                if (snapshot != null) {
+                    try {
+                        backdropTarget.renderImage(snapshot, snapWidth, snapHeight);
+                    } finally {
+                        snapshot.unref();
+                    }
+                    var source = SceneBlurSlot.imageOf(backdropTarget.surface());
+                    if (source != null) {
+                        blurSlot.request(source, 0f, 0f, 1f, 1f, snapWidth, snapHeight, blurRadiusPx / 3f);
+                    }
+                }
+            }
+            // The blur runs between the partial and main submissions, so the composite below sees
+            // this frame's result.
+            MidFrameCommit.commitIfPending();
             Image blurred = blurSlot.image();
             if (blurred != null) {
                 // The backdrop is part of the card, so it has to fade with it; otherwise it pops in
                 // at full strength while the card is still transparent.
-                blurPainter.draw(arc, blurred, snapLeft, snapTop, snapWidth, snapHeight,
+                blurPainter.draw(arc, blurred, snapLeft, snapTop,
                         device.left(), device.top(), device.right(), device.bottom(),
                         cornerRadiusPx, Math.clamp(card.getAlpha(), 0f, 1f));
             }

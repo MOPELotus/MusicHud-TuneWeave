@@ -3,10 +3,11 @@
 #moj_import <minecraft:dynamictransforms.glsl>
 #moj_import <minecraft:projection.glsl>
 
-// u_Style: (halfWidth, halfHeight, cornerRadius)
-layout(std140) uniform MHAlbumPosition {
+// u_Style: (halfWidth, halfHeight, cornerRadius, alpha)
+layout(std140) uniform MHPosition {
     mat4 u_Translation;
     vec4 u_Style;
+    vec4 u_Radii;
 };
 
 in vec3 Position;

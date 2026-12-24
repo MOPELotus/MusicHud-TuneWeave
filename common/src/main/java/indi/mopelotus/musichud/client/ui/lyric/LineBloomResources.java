@@ -12,7 +12,7 @@ public final class LineBloomResources {
     private static final float RADIUS_EPSILON = 0.05f;
     private static final float MIN_SIGMA = 0.2f;
 
-    private final SceneOffscreen target = new SceneOffscreen("musichud-line-bloom-src");
+    private final SceneOffscreen target = new SceneOffscreen("musichud-line-bloom-src", true);
     private int padding;
 
     private long cachedContentStamp = Long.MIN_VALUE;
@@ -50,7 +50,6 @@ public final class LineBloomResources {
             }
             slot.request(image, 0f, 0f, 1f, 1f, width, height,
                     Math.max(sigma, MIN_SIGMA));
-            if (slot.image() == null) return false;
             cachedSigma = sigma;
         }
         return true;

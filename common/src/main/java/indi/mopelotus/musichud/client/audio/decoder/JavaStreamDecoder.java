@@ -124,6 +124,13 @@ public final class JavaStreamDecoder implements AudioDecoder {
     return output.floating ? SampleEncoding.PCM_F32_LE : SampleEncoding.PCM_S16_LE;
   }
 
+  @Override public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() {
+    // The Java codecs expose decoded rate/layout, not original compressed bit depth/bitrate.
+    return new indi.mopelotus.musichud.client.audio.info.AudioStreamInfo(detectedFormat(),
+        indi.mopelotus.musichud.client.audio.info.AudioChannelLayout.fromChannels(format.channels()),
+        format.sampleRate(), format.channels(), 0, 0, 0, 0, false);
+  }
+
   public void close() {
     if (!closed.compareAndSet(false, true)) return;
     try {

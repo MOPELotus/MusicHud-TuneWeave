@@ -222,4 +222,27 @@ class TuneWeaveMappingTest {
         assertEquals("first", unique.get("qq:playlist:1").get("name").getAsString());
         assertEquals(1, unique.size());
     }
+    @Test void trackAliasesAndTranslationsIgnoreMalformedValuesAndStayImmutable() {
+        var mapper = new TuneWeaveEntityMapper(platform -> null);
+        var raw = new JsonObject();
+        raw.addProperty("ref", "qq:track:42");
+        var names = new JsonArray();
+        names.add("Alias"); names.add(42); names.add(JsonNull.INSTANCE); names.add(" "); names.add(new JsonObject());
+        raw.add("aliases", names);
+        var translations = new JsonArray();
+        translations.add("译名"); translations.add(false);
+        raw.add("translations", translations);
+        MusicDetail track = mapper.toTrack(TuneWeavePlatform.QQ, raw);
+        assertEquals(List.of("Alias"), track.getAlias());
+        assertEquals(List.of("译名"), track.getTranslations());
+        assertThrows(UnsupportedOperationException.class, () -> track.getAlias().clear());
+        names.add("Later");
+        assertEquals(List.of("Alias"), track.getAlias());
+        raw.addProperty("ref", "qq:track:43");
+        raw.addProperty("aliases", "not an array");
+        raw.add("translations", JsonNull.INSTANCE);
+        MusicDetail malformed = mapper.toTrack(TuneWeavePlatform.QQ, raw);
+        assertTrue(malformed.getAlias().isEmpty());
+        assertTrue(malformed.getTranslations().isEmpty());
+    }
 }

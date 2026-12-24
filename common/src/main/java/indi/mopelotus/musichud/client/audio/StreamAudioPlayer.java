@@ -28,6 +28,15 @@ public final class StreamAudioPlayer {
     public float reactiveMid() { return energy(PlaybackEnergy.Band.MID); }
     public float reactiveLevel() { return energy(PlaybackEnergy.Band.LEVEL); }
 
+    /** Same weighted background scale as upstream, from this client's audible PCM lane. */
+    public float reactiveScale(double amount, double lowWeight, double midWeight) {
+        PlaybackEngine engine = handoff.current();
+        if (engine == null || amount <= 1e-4) return 1f;
+        float energy = Math.clamp((float) (engine.energy(PlaybackEnergy.Band.BASS) * lowWeight
+                + engine.energy(PlaybackEnergy.Band.MID) * midWeight), 0f, 1f);
+        return engine == handoff.current() ? 1f + energy * (float) amount : 1f;
+    }
+
     private float energy(PlaybackEnergy.Band band) {
         PlaybackEngine engine = handoff.current();
         return engine == null ? 0f : engine.energy(band);

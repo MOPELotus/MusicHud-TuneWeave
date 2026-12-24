@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.platform.mod.neoforge.registry;
 
 import indi.mopelotus.musichud.client.interfaces.IClientEventService;
 import indi.mopelotus.musichud.client.interfaces.IKeyRegistryService;
+import indi.mopelotus.musichud.client.utils.HeldKeyGuard;
 import net.minecraft.client.KeyMapping;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
@@ -12,14 +13,13 @@ import java.util.LinkedHashMap;
 public class NeoForgeKeyRegistryService implements IKeyRegistryService {
     private static volatile NeoForgeKeyRegistryService instance;
     private final LinkedHashMap<KeyMapping, Runnable> bindings = new LinkedHashMap<>();
+    private final HeldKeyGuard heldKeyGuard = new HeldKeyGuard();
+    private final java.util.function.BiConsumer<KeyMapping, Runnable> consumeBinding =
+            (mapping, action) -> heldKeyGuard.run(mapping, !mapping.isDown(), action);
 
     private NeoForgeKeyRegistryService() {
         IClientEventService.getInstance().registerClientTickPost(() -> {
-            bindings.forEach((mapping, runnable) -> {
-                while (mapping.consumeClick()) {
-                    runnable.run();
-                }
-            });
+            bindings.forEach(consumeBinding);
         });
     }
 

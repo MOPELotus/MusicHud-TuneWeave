@@ -1,7 +1,7 @@
 package indi.mopelotus.musichud.client.ui.hud;
 
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.*;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
 import indi.mopelotus.musichud.client.ui.hud.presentation.HudSignals;
 import indi.mopelotus.musichud.client.ui.hud.presentation.HudText;
 import indi.mopelotus.musichud.client.ui.hud.presentation.ResolvedLayout;
@@ -13,7 +13,8 @@ import java.lang.reflect.Proxy;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HudLayoutsTest {
-    private static final HudText TRACK = HudText.track("Morning", "A", "B", 240);
+    private static final java.util.function.UnaryOperator<String> TRACK = template ->
+            HudText.resolve(template, "Morning", "A", "B", "00:00", "04:00", "04:00");
     private static final HudTextMetrics METRICS = new HudTextMetrics() {
         @Override public float displayWidth(String text, float fontSize) {
             return text.length() * fontSize / 2;
@@ -25,7 +26,7 @@ class HudLayoutsTest {
     };
 
     private static ResolvedLayout resolve(int width, int height) {
-        var result = HudPresetRepository.loadBuiltIn(HudPresetRepository.DEFAULT_ID);
+        var result = HudPresetFixtures.legacyDefault();
         assertTrue(result.ok(), () -> result.issues().toString());
         ClientConfig legacy = (ClientConfig) Proxy.newProxyInstance(ClientConfig.class.getClassLoader(),
                 new Class<?>[]{ClientConfig.class}, (proxy, method, args) -> switch (method.getName()) {
@@ -35,21 +36,21 @@ class HudLayoutsTest {
                     default -> throw new AssertionError(method);
                 });
         var document = HudLayoutMigration.migrate(legacy, result.document());
-        var layout = new ResolvedLayout(new Layout("Base", 0, 0, 0, 0, 0), METRICS, TRACK::resolve);
+        var layout = new ResolvedLayout(new SceneStyle(0, 0, 0, 0, 0), METRICS, TRACK);
         layout.apply(document);
         layout.arrange(HudSignals.ALL, 960, 540, 0);
         return layout;
     }
 
-    private static Layout text(ResolvedLayout layout, String id) {
+    private static SceneStyle text(ResolvedLayout layout, String id) {
         return layout.textSpecs().stream().filter(spec -> spec.id().equals(id)).findFirst().orElseThrow().style();
     }
 
     @Test
     void titleReclaimsHiddenIconsAndClockDoesNotPushArtistOffScreen() {
         var layout = resolve(180, 52);
-        Layout title = text(layout, "title");
-        Layout platform = layout.style(HudElementKind.PLATFORM);
+        SceneStyle title = text(layout, "title");
+        SceneStyle platform = layout.style(HudElementKind.PLATFORM);
         float narrowTitle = title.getWidth();
         assertTrue(narrowTitle > 0);
         assertBefore(title, platform);
@@ -71,7 +72,7 @@ class HudLayoutsTest {
     void migratedDefaultWidthKeepsStatusAndTotalTimeInsideTheContentPadding() {
         var layout = resolve(152, 52);
         float contentRight = layout.contentWidth() - 4f * layout.document().scale();
-        for (Layout element : new Layout[]{text(layout, "totalTime"), layout.style(HudElementKind.STATUS)}) {
+        for (SceneStyle element : new SceneStyle[]{text(layout, "totalTime"), layout.style(HudElementKind.STATUS)}) {
             assertTrue(element.getWidth() > 0);
             assertEquals(contentRight, element.getX() + element.getWidth(), 0.01f);
         }
@@ -82,9 +83,6 @@ class HudLayoutsTest {
         var layout = resolve(180, 52);
         var document = layout.document();
         float width = layout.contentWidth();
-        assertEquals("MHAlbumPosition", layout.style(HudElementKind.COVER).getUBOName());
-        assertEquals("MHProgressPosition", layout.style(HudElementKind.PROGRESS).getUBOName());
-        assertEquals("MHBasePosition", layout.primaryBackgroundStyle().getUBOName());
         layout.setScaleMultiplier(2);
         layout.snapAnimations();
         layout.setExplicitPlacement(8, 12);
@@ -132,7 +130,7 @@ class HudLayoutsTest {
                 assertEquals(width, layout.contentWidth(), 0.01f);
                 assertTrue(Float.isFinite(layout.contentHeight()) && layout.contentHeight() > 0);
                 for (var text : layout.textSpecs()) {
-                    Layout style = text.style();
+                    SceneStyle style = text.style();
                     assertTrue(Float.isFinite(style.getWidth()) && style.getWidth() >= 0);
                     assertTrue(Float.isFinite(style.getHeight()) && style.getHeight() >= 0);
                     if (style.getWidth() > 0 && style.getX() + style.getWidth() > width + 0.01f) {
@@ -145,19 +143,16 @@ class HudLayoutsTest {
     }
 
     @Test
-    void templatesTreatTrackMetadataLiterallyAndClampTheClock() {
-        var text = HudText.track("$1 {album}", "A", "B", 3601);
-        assertEquals("$1 {album} 01:00:01", text.at(-1).resolve("{name} {remaining_time}"));
-        assertEquals("01:00:01 / 01:00:01", text.at(4000).resolve("{play_time} / {total_time}"));
-        assertEquals("00:00:00", text.at(4000).resolve("{remaining_time}"));
-        var longTitle = HudText.track("🎵".repeat(3000), "", "", 1);
-        String expanded = longTitle.resolve("A{name}".repeat(256));
+    void templatesTreatTrackMetadataLiterallyAndBoundExpandedStrings() {
+        assertEquals("$1 {album} 01:00:01", HudText.resolve("{name} {remaining_time}",
+                "$1 {album}", "A", "B", "00:00:00", "01:00:01", "01:00:01"));
+        String expanded = HudText.resolve("A{name}".repeat(256), "🎵".repeat(3000), "", "", "", "", "");
         assertEquals(4095, expanded.length());
         assertFalse(Character.isSurrogate(expanded.charAt(0)));
         assertTrue(Character.isLowSurrogate(expanded.charAt(expanded.length() - 1)));
     }
 
-    private static void assertBefore(Layout left, Layout right) {
+    private static void assertBefore(SceneStyle left, SceneStyle right) {
         assertTrue(right.getWidth() > 0 && left.getX() + left.getWidth() <= right.getX() + 0.01f);
     }
 }

@@ -27,6 +27,7 @@ class PlaybackDecoderSlotTest {
 
     private static final class Decoder implements AudioDecoder {
         int closes;
+        public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() { throw new AssertionError("Slot must not read metadata"); }
         public byte[] readChunk(long size) { return null; }
         public int getFormat() { return 0; }
         public int getSampleRate() { return 44100; }

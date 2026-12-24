@@ -6,7 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import indi.mopelotus.musichud.companion.protocol.CompanionWire;
 import indi.mopelotus.musichud.companion.protocol.FramePublisher;
 import indi.mopelotus.musichud.companion.protocol.FrameTimings;
@@ -111,9 +111,6 @@ public final class CompanionBridge {
         if (current != null) current.setLocked(locked);
     }
 
-    public static void extract(GuiGraphics normal, DeltaTracker delta) {
-        HudRendererManager.getInstance().renderFrame(normal, delta);
-    }
 
     private static DesktopCanvas desktopCanvas;
     public static DesktopCanvas desktopCanvas() { return RenderSystem.isOnRenderThread() && drawingDesktop ? desktopCanvas : null; }
@@ -170,7 +167,7 @@ public final class CompanionBridge {
         // Scope the override to this renderer only; the real window and game settings stay intact.
 
         try {
-            var hudSize = HudRendererManager.getInstance().desktopSize();
+            var hudSize = HudScene.getInstance().desktopSize();
             DesktopCanvas canvas = DesktopCanvas.of(hudSize.width(), hudSize.height(), scale);
             if (renderer == null) {
                 renderer = new GuiRenderer(STATE, minecraft.renderBuffers().bufferSource(), minecraft.gameRenderer.getSubmitNodeStorage(), minecraft.gameRenderer.getFeatureRenderDispatcher(), List.of());
@@ -193,7 +190,7 @@ public final class CompanionBridge {
                     target.getColorTexture(), 0, target.getDepthTexture(), 1);
             drawingDesktop = true;
             replayed = false;
-            HudRendererManager.getInstance().renderDesktopFrame(graphics, () -> {
+            HudScene.getInstance().renderDesktopFrame(graphics, () -> {
                 if (projection == null) projection = new net.minecraft.client.renderer.CachedOrthoProjectionMatrixBuffer("Companion GUI projection", 1000, 21000, true);
                 renderer.render(projection.getBuffer(canvas.guiWidth(), canvas.guiHeight()));
             });

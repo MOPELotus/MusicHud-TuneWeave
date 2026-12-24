@@ -56,7 +56,8 @@ public class LyricHighlightTextView extends TextView {
         phrases = phrases1;
         highlightCalculator = new LyricHighlightCalculator(lyricLine);
 
-        Duration fadeAt1 = line.getStartTime().plus(line.getDuration() == null ? Duration.ZERO : line.getDuration());
+        Duration fadeAt1 = line.getStartTime()
+                .plus(line.getDuration() == null ? Duration.ZERO : line.getDuration()).minusMillis(500);
         if (line.isWordByWord() && phrases1 != null && !phrases1.isEmpty()) {
             Duration lastPhraseEndAt = phrases1.getLast().endTime();
             if (lastPhraseEndAt.compareTo(fadeAt1) > 0) {

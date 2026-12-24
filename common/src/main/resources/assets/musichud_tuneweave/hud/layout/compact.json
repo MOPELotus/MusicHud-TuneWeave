@@ -1,9 +1,12 @@
 {
   "version": 1,
+  "uuid": "da8aa18a-37f4-484f-8a39-1a3b47ed6cdf",
+  "name": "Compact",
   "scale": 1,
   "root": {
     "type": "box",
-    "id": "root",
+    "id": "ed904044f7a4",
+    "name": "root",
     "direction": "row",
     "alignSelf": "auto",
     "background": {
@@ -34,7 +37,8 @@
     "children": [
       {
         "type": "box",
-        "id": "coverWrapper",
+        "id": "a009af28c36f",
+        "name": "coverWrapper",
         "direction": "row",
         "alignItems": "stretch",
         "height": {
@@ -56,7 +60,9 @@
         "children": [
           {
             "type": "leaf",
-            "id": "cover",
+            "id": "cbf35e918feb",
+            "name": "cover",
+            "kind": "cover",
             "height": {
               "mode": "match",
               "value": 0
@@ -83,7 +89,8 @@
       },
       {
         "type": "box",
-        "id": "content",
+        "id": "376e81a4f414",
+        "name": "content",
         "direction": "column",
         "alignItems": "stretch",
         "grow": 1,
@@ -111,7 +118,8 @@
         "children": [
           {
             "type": "box",
-            "id": "titleRow",
+            "id": "7c6e86e1c39d",
+            "name": "titleRow",
             "direction": "row",
             "justifyContent": "end",
             "height": {
@@ -128,7 +136,9 @@
             "children": [
               {
                 "type": "leaf",
-                "id": "title",
+                "id": "81c15c3d1705",
+                "name": "title",
+                "kind": "text",
                 "minWidth": 0,
                 "textAlign": "center",
                 "width": {
@@ -151,7 +161,9 @@
               },
               {
                 "type": "leaf",
-                "id": "head",
+                "id": "422122984c13",
+                "name": "head",
+                "kind": "head",
                 "visibleWhen": "playerHead",
                 "height": {
                   "mode": "match"
@@ -175,7 +187,9 @@
               },
               {
                 "type": "leaf",
-                "id": "status",
+                "id": "4c7a8063a49a",
+                "name": "status",
+                "kind": "status",
                 "visibleWhen": "statusIcon",
                 "height": {
                   "mode": "match"
@@ -197,5 +211,22 @@
         ]
       }
     ]
-  }
+  },
+  "quick": [
+    {
+      "key": "scale"
+    },
+    {
+      "node": "81c15c3d1705",
+      "key": "textAlign"
+    },
+    {
+      "node": "ed904044f7a4",
+      "key": "radius"
+    },
+    {
+      "node": "ed904044f7a4",
+      "key": "width"
+    }
+  ]
 }

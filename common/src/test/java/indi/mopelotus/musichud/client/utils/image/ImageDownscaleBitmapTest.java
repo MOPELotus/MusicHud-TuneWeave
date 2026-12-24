@@ -70,6 +70,19 @@ class ImageDownscaleBitmapTest {
         assertTrue(source.isClosed());
     }
 
+    @Test void independentArtworkSizesBorrowTheSameDecodedSource() throws Exception {
+        try (Bitmap source = BitmapFactory.decodeByteArray(PNG, 0, PNG.length);
+             Bitmap small = ImageDownscale.derive(source, 3, 2, false);
+             Bitmap smaller = ImageDownscale.derive(source, 1, 1, false)) {
+            assertFalse(source.isClosed());
+            assertEquals(6, source.getWidth());
+            assertEquals(3, small.getWidth());
+            assertEquals(1, smaller.getWidth());
+            assertThrows(IllegalArgumentException.class, () -> ImageDownscale.derive(source, -1, 1, false));
+            assertFalse(source.isClosed());
+        }
+    }
+
     private static int[] read(Bitmap bitmap) {
         int width = bitmap.getWidth(), height = bitmap.getHeight();
         // A padded row detects accidental assumptions about packed stride or buffer position.

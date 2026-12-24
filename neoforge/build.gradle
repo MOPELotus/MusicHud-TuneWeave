@@ -116,6 +116,11 @@ dependencies {
     compileOnly(project(path: ":processor"))
 
     implementation "io.github.mopelotus.modernui:ModernUI-Lumen-NeoForge:$rootProject.modernui_fork_version@jar"
+    // Reuse Loom's named artifact; the public Fabric JAR uses intermediary Minecraft names.
+    compileOnly files(provider {
+        rootProject.project(':common').sourceSets.main.compileClasspath.filter { it.name.startsWith('vulkanmod-') }
+    })
+    compileOnly "org.lwjgl:lwjgl-vulkan:$rootProject.lwjgl_version"
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
         exclude group: "org.slf4j", module: "slf4j-api"
         exclude group: "org.apache.logging.log4j", module: "log4j-core"
@@ -181,7 +186,7 @@ processResources {
     inputs.property 'version', project.version
     inputs.property 'modernUiDownload', rootProject.distribution == 'cf'
             ? 'https://www.curseforge.com/minecraft/mc-mods/modernui-lumen'
-            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12'
+            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.17'
 
     filesMatching('META-INF/neoforge.mods.toml') {
         expand version: inputs.properties.version, modernUiDownload: inputs.properties.modernUiDownload

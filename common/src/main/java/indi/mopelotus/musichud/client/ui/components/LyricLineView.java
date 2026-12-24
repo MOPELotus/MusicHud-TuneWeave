@@ -247,7 +247,7 @@ public class LyricLineView extends LinearLayout {
                     emphasizeAnim = emphasizeAnimSet;
                     emphasizeAnimSet.playTogether(scaleX, scaleY/*, alphaAnim*/);
                     emphasizeAnimSet.setDuration(SCALE_ANIMATION_DURATION);
-                    emphasizeAnimSet.setStartDelay(Math.max(0, SCALE_ANIMATION_DELAY - delta.toMillis()));
+                    emphasizeAnimSet.setStartDelay(SCALE_ANIMATION_DELAY);
                     emphasizeAnimSet.setCurrentPlayTime(playTime);
                     emphasizeAnimSet.start();
                 } else {
