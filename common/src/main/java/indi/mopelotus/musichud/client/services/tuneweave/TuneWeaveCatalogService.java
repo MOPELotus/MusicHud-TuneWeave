@@ -173,19 +173,47 @@ final class TuneWeaveCatalogService {
     }
 
     Artist loadArtistDetail(String reference) {
-        if (reference == null || reference.isBlank()) {
-            return new Artist();
-        }
-        TuneWeavePlatform platform = platform(reference);
-        Artist metadata = entities.toArtist(platform, unwrap(gateway.requestForPlatform(
-                platform, "GET", "/v1/artists/"
-                        + TuneWeaveApiClient.encodePathSegment(reference), Map.of(), null).data()));
-        // An empty initial list cannot produce a scroll event to start pagination.
-        // Keep the metadata object unchanged while materializing the first page.
+        Artist metadata = artistHeader(reference);
+        if (reference == null || reference.isBlank()) return metadata;
         List<MusicDetail> initialTracks = loadArtistTracks(reference, 0);
         return new Artist(metadata.getId(), metadata.getName(), metadata.getAvatarUrl(),
                 metadata.getAlbumCount(), metadata.getMusicCount(), metadata.getDescription(),
                 new ArrayList<>(initialTracks), metadata.getTotalMusicCount(), metadata.getSourceRef());
+    }
+
+    Artist artistHeader(String reference) {
+        if (reference == null || reference.isBlank()) {
+            return new Artist();
+        }
+        TuneWeavePlatform platform = platform(reference);
+        return entities.toArtist(platform, unwrap(gateway.requestForPlatform(
+                platform, "GET", "/v1/artists/"
+                        + TuneWeaveApiClient.encodePathSegment(reference), Map.of(), null).data()));
+    }
+
+    TuneWeaveClientService.ArtistPage artistPage(String reference, int offset, boolean albums, boolean newest) {
+        TuneWeavePlatform platform = platform(reference);
+        if (offset < 0) throw new IllegalArgumentException("Negative artist offset");
+        var query = new LinkedHashMap<String, String>();
+        query.put("limit", albums ? "30" : "50");
+        query.put("offset", Integer.toString(offset));
+        if (!albums) query.put("order", artistOrder(platform, newest));
+        var response = gateway.requestForPlatform(platform, "GET", "/v1/artists/"
+                + TuneWeaveApiClient.encodePathSegment(reference) + (albums ? "/albums" : "/tracks"), query, null);
+        var page = OffsetPagination.readPage(response, offset);
+        return new TuneWeaveClientService.ArtistPage(
+                albums ? List.of() : ItemMapping.map("artist tracks", page.items(),
+                        item -> entities.toTrack(platform, unwrap(item))),
+                albums ? ItemMapping.map("artist albums", page.items(),
+                        item -> entities.toAlbum(platform, unwrap(item))) : List.of(),
+                page.nextOffset(), page.complete());
+    }
+
+    static String artistOrder(TuneWeavePlatform platform, boolean newest) {
+        return switch (platform) {
+            case KUWO, MIGU, SODA -> "platform_default";
+            default -> newest ? "time" : "hot";
+        };
     }
 
     List<MusicDetail> loadArtistTracks(long id, int offset) {
@@ -202,7 +230,7 @@ final class TuneWeaveCatalogService {
                 platform, "GET", "/v1/artists/"
                         + TuneWeaveApiClient.encodePathSegment(reference) + "/tracks",
                 Map.of("limit", "50", "offset", Integer.toString(Math.max(0, offset)), "order",
-                        platform == TuneWeavePlatform.KUWO || platform == TuneWeavePlatform.MIGU ? "platform_default" : "hot"), null).data()), item -> {
+                        artistOrder(platform, false)), null).data()), item -> {
             MusicDetail track = entities.toTrack(platform, unwrap(item));
             return track == MusicDetail.NONE ? null : track;
         });
