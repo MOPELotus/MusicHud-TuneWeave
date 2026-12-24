@@ -16,6 +16,7 @@
     "MinecraftCompanionFrameMixin",
     "WindowCompanionMixin",
     "GuiFrameHudMixin",
+    "HttpTextureAccessor",
     "HudShaderLifecycleMixin",
     "ReactiveMusicCompatMixin",
     "SoundEngineMixin",
