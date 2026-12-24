@@ -28,9 +28,14 @@ public record ClientRemoveMusicFromQueueMessage(int index, long id, UUID queueUn
             INetworkRegister.getInstance().autoRegisterPayload(
                     ClientRemoveMusicFromQueueMessage.class, CODEC,
                     ServerDataPacketVThreadExecutor.executeOrdered((message, player) -> {
-                            MusicPlayerServerService.getInstance().removeMusicDetailFromQueue(
-                                    message.index, message.id, message.queueUniqueID, player.getUUID()
-                            );
+                        var result = MusicPlayerServerService.getInstance().removeMusicDetailFromQueue(
+                                message.id, message.queueUniqueID, player.getUUID());
+                        if (!result.message().isBlank()) indi.mopelotus.musichud.network.IServerNetworkService.getInstance()
+                                .sendToPlayer(player, new indi.mopelotus.musichud.network.payloads.pushMessages.s2c.CommonNotificationMessage(
+                                        indi.mopelotus.musichud.beans.music.actions.MessagedResult.fail(
+                                                result.message().endsWith(".text.queueRemoveNotOwned")
+                                                        ? "You can only remove music you added to the queue."
+                                                        : "This music is no longer in the queue.", null)));
                     })
             );
         }

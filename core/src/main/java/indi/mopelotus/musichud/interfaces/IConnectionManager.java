@@ -35,6 +35,8 @@ public interface IConnectionManager {
 
     void connectToExternalServer();
 
+    void autoConnectToExternalServer();
+
     void launchIsolated();
 
     void switchToIsolate();

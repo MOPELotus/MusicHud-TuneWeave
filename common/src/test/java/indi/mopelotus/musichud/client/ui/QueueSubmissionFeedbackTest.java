@@ -52,4 +52,16 @@ class QueueSubmissionFeedbackTest {
         failed.completeExceptionally(new IllegalStateException()); ui.removeFirst().run();
         assertEquals(java.util.List.of(REJECTED), received);
     }
+    @Test void serverAcknowledgementAndReasonAreDeliveredButExpiredResponsesAreSilent() {
+        for (var result : java.util.List.of(ACCEPTED, SERVER_REJECTED, EXPIRED)) {
+            var ui = new ArrayList<Runnable>();
+            var received = new ArrayList<QueueSubmissionGate.Result>();
+            var request = new QueueSubmissionGate.Submission(CompletableFuture.completedFuture(result),
+                    () -> result != EXPIRED, () -> "server-reason");
+            QueueSubmissionFeedback.observe(request, ui::add, () -> true, received::add, () -> {});
+            ui.removeFirst().run();
+            assertEquals(result == EXPIRED ? java.util.List.of() : java.util.List.of(result), received);
+            assertEquals("server-reason", request.message().get());
+        }
+    }
 }
