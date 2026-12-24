@@ -47,8 +47,6 @@ public interface IClientMusicService {
     /** Captures queue ordering and ownership before dispatching asynchronous publication. */
     Runnable prepareQueueRefresh(Queue<QueueItem> queue);
 
-    void sendPushMusicToQueue(MusicDetail musicDetail);
-
     void sendRemoveMusicFromQueue(int index, QueueItem item);
 
     void switchMusic(PlaybackSession playbackSession, MusicDetail nextIdleMusicDetail, String message);
