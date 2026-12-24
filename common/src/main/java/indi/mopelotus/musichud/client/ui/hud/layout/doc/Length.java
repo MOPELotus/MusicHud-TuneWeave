@@ -22,6 +22,11 @@ public record Length(float value, Unit unit) {
         return unit == Unit.PX ? value : value * scale;
     }
 
+    private static Length parsed(String raw, Unit unit) {
+        float value = Float.parseFloat(raw);
+        return Float.isFinite(value) && Math.abs(value) <= MAX_VALUE ? new Length(value, unit) : null;
+    }
+
     /** Parses {@code 4}, {@code "4du"} and {@code "2px"}; unknown text yields {@code null}. */
     public static Length parse(String raw) {
         if (raw == null) {
@@ -29,11 +34,13 @@ public record Length(float value, Unit unit) {
         }
         String text = raw.trim().toLowerCase(java.util.Locale.ROOT);
         try {
-            boolean pixels = text.endsWith("px");
-            if (pixels || text.endsWith("du")) text = text.substring(0, text.length() - 2);
-            float number = Float.parseFloat(text);
-            if (!Float.isFinite(number) || Math.abs(number) > MAX_VALUE) return null;
-            return pixels ? px(number) : du(number);
+            if (text.endsWith("px")) {
+                return parsed(text.substring(0, text.length() - 2), Unit.PX);
+            }
+            if (text.endsWith("du")) {
+                return parsed(text.substring(0, text.length() - 2), Unit.DU);
+            }
+            return parsed(text, Unit.DU);
         } catch (NumberFormatException e) {
             return null;
         }

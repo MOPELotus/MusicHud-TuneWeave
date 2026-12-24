@@ -1,12 +1,18 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
+import indi.mopelotus.musichud.client.ui.render.*;
+import indi.mopelotus.musichud.client.ui.render.pipeline.*;
+import indi.mopelotus.musichud.client.ui.render.text.*;
+
 import icyllis.modernui.mc.FontResourceManager;
 import icyllis.modernui.mc.text.ModernStringSplitter;
 import icyllis.modernui.mc.text.TextLayoutEngine;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
+import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
+import indi.mopelotus.musichud.client.ui.render.text.GradientSpec;
 import indi.mopelotus.musichud.client.ui.lyric.LyricHighlightCalculator;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.SpringValue;
@@ -17,45 +23,53 @@ import net.minecraft.client.gui.Font;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import indi.mopelotus.musichud.client.utils.ui.GraphemeProgress;
 import java.util.ArrayList;
-import indi.mopelotus.musichud.client.ui.hud.renderer.text.GradientSpec;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 
-public class ScrollingLyricLineRenderer implements HudRenderer {
+public class ScrollingLyricLineRenderer implements RenderLayer {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
     private static final int LYRICS_ANIMATION_DURATION = 300;
     private static final float BASE_RESPONSE_SECONDS = (float) LYRICS_ANIMATION_DURATION / 1000f;
-    // Very short lines collapse the switch to a near-instant slide instead of dropping the line.
     private static final float MIN_RESPONSE_SECONDS = 0.05f;
     private static final float DURATION_RESPONSE_FACTOR = 0.75f;
     private static final float SWITCH_DAMPING = 1f;
+    // Highlight half-width in unscaled font pixels.
+    private static final float GRADIENT_SMOOTH_PX = 4f;
+    // Horizontal edge mask for overflowing lines: ramp width in units of the line height, and the
+    // cut amount (gui px) over which an edge mask fades in so it never pops on.
+    private static final float EDGE_FADE_WIDTH = 0.9f;
+    private static final float EDGE_FADE_RAMP_PX = 6f;
+    // Vertical offsets are normalized to the current container height so scale changes stay aligned.
+    private static final float OFFSET_VALUE_EPSILON = 0.001f;
+    private static final float OFFSET_VELOCITY_EPSILON = 0.01f;
     private final List<LinePair> pairs = new ArrayList<>();
-    private final java.util.concurrent.ArrayBlockingQueue<PendingLines> pendingLines = new java.util.concurrent.ArrayBlockingQueue<>(256);
+    private final ConcurrentLinkedQueue<PendingLines> pendingLines = new ConcurrentLinkedQueue<>();
     ModernStringSplitter modernStringSplitter;
     @Setter
     private float line1Height;
     @Setter
     private float line2Height;
     @Setter
-    private Layout layout;
+    private SceneStyle hudStyle;
     private int cachedContainerWidth;
+    private int cachedContainerHeight;
     @Setter
-    private float lineSpacing;
-    private Integer unsungColor;
-    private Integer highlightColor;
-    private Integer translationColor;
+    private float lineSpacing = 0f;
+    /** Document colors; Theme values until the layout configures them. */
+    @Setter
+    private int unsungColor = Theme.HUD_FADE_COLOR;
+    @Setter
+    private int highlightColor = Theme.HUD_EMPHASIZE_COLOR;
+    @Setter
+    private int translationColor = Theme.HUD_FADE_COLOR;
 
-    public void setUnsungColor(int color) { unsungColor = color; }
-    public void setHighlightColor(int color) { highlightColor = color; }
-    public void setTranslationColor(int color) { translationColor = color; }
-
+    /** Container height the lyrics area reserves: a track with lyrics always gets both lines. */
     public float measureDisplayHeight(float line1, float line2, float spacing) {
-        return line1 + line2 + spacing;
+        return line1 + spacing + line2;
     }
 
     public ScrollingLyricLineRenderer() {
@@ -72,59 +86,47 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
         }
     }
 
-    /** Ordinary playback changes slide the outgoing lyrics away. */
     public synchronized void clear() {
         pendingLines.clear();
-        setLines(new Line(null, "", 0, 0, 0), new Line(null, "", 0, 0, 0), true);
+        setLines(
+                new Line(null, "", 0),
+                new Line(null, "", 0),
+                true
+        );
     }
 
-    /** Resource teardown must discard every queued update and active animation immediately. */
+    /** Playback retirement is immediate; ordinary clear retains the upstream slide-out. */
     public synchronized void hardClear() {
         pendingLines.clear();
         pairs.clear();
     }
 
-    /**
-     * 设置双行文本及其样式
-     * <p>
-     * May be called from a worker thread: the request is queued and applied on the render
-     * thread (see {@link #applyPendingLines(long)}). Every request is kept in order, so rapid
-     * switches never overwrite (and thus never drop) a line; the renderer decides how to animate.
-     *
-     * @param line1   第一行的文本和颜色
-     * @param line2   第二行的文本和颜色
-     * @param animate whether to start the vertical switch spring
-     */
-    public void setLines(Line line1, Line line2) { setLines(line1, line2, true); }
-
     public synchronized void setLines(Line line1, Line line2, boolean animate) {
-        java.util.Objects.requireNonNull(line1); java.util.Objects.requireNonNull(line2);
-        if (!animate) { pendingLines.clear(); pairs.clear(); }
-        PendingLines pending = new PendingLines(line1, line2, animate);
-        // Bound backlog during a stalled render loop; ordinary short lines retain their order.
-        if (!pendingLines.offer(pending)) { pendingLines.poll(); pendingLines.offer(pending); }
+        pendingLines.add(new PendingLines(line1, line2, animate));
     }
 
-    private void applyPendingLines(long nowNanos) {
-        // One per frame: if the producer ever enqueues faster than we render, each line still gets a
-        // frame instead of being overwritten.
+    private void applyPendingLines(long nowNanos, boolean animateSwitch) {
         PendingLines pending = pendingLines.poll();
         if (pending == null) {
             return;
         }
+        // Keep every transition during normal playback, but never replay a hidden backlog.
+        if (!animateSwitch) {
+            PendingLines next;
+            while ((next = pendingLines.poll()) != null) {
+                pending = next;
+            }
+        }
 
         Line line1 = pending.line1();
         Line line2 = pending.line2();
-        float height = layout.getHeight();
 
-        // Non-animated update: drop every running pair and snap to the new lines.
-        if (!pending.animate()) {
+        if (!animateSwitch || !pending.animate()) {
             pairs.clear();
             LinePair pair = new LinePair();
-            applyPair(pair, line1, line2, computeMaxScrollOffset(line1.text(), line1Height, cachedContainerWidth), computeMaxScrollOffset(line2.text(), line2Height, cachedContainerWidth));
+            applyPair(pair, line1, line2);
             pair.offset.jumpTo(0f);
             pairs.add(pair);
-            startScrollingIfPossible(pair);
             return;
         }
 
@@ -133,28 +135,23 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
             return; // already showing the active pair
         }
 
-        // Strict single line: keep only the pair currently on screen and discard any older outgoing
-        // pair, so at most one leaving + one entering pair exist. The kept pair keeps its current
-        // value and velocity (setTarget), so the hand-off has no jump.
+        // At most one incoming and one outgoing pair. Retargeting preserves velocity.
         if (pairs.size() > 1) {
             pairs.subList(0, pairs.size() - 1).clear();
         }
         for (LinePair pair : pairs) {
-            pair.requestLeave(nowNanos, height);
+            pair.requestLeave(nowNanos);
         }
 
         LinePair pair = new LinePair();
-        applyPair(pair, line1, line2, computeMaxScrollOffset(line1.text(), line1Height, cachedContainerWidth), computeMaxScrollOffset(line2.text(), line2Height, cachedContainerWidth));
-        pair.offset.set(height, 0f, 0f, nowNanos); // enter from below, target rest
+        applyPair(pair, line1, line2);
+        pair.offset.set(1f, 0f, 0f, nowNanos); // enter from one container height below, target rest
         pairs.add(pair);
     }
 
-    private void applyPair(LinePair pair, Line line1, Line line2, float maxScroll1, float maxScroll2) {
+    private void applyPair(LinePair pair, Line line1, Line line2) {
         pair.line1.reset(line1);
         pair.line2.reset(line2);
-        applyScrollMetrics(pair.line1, maxScroll1);
-        applyScrollMetrics(pair.line2, maxScroll2);
-        // Per-line switch speed: short lines switch fast so the slide finishes before the next line.
         pair.offset.setResponse(computeSwitchResponse(line1));
     }
 
@@ -168,17 +165,12 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
     }
 
     private void startScrollingIfPossible(LinePair pair) {
-        if (pair.scrollStarted || cachedContainerWidth <= 0) {
+        if (pair.scrollStarted || !hasContainer()) {
             return;
         }
         pair.scrollStarted = true;
-        startScrollingIfNeeded(pair.line1, cachedContainerWidth);
-        startScrollingIfNeeded(pair.line2, cachedContainerWidth);
-    }
-
-    private void applyScrollMetrics(LineState line, float maxScrollOffset) {
-        line.maxScrollOffset = maxScrollOffset;
-        line.needScroll = maxScrollOffset < 0f;
+        startScrollingIfNeeded(pair.line1, line1Height);
+        startScrollingIfNeeded(pair.line2, line2Height);
     }
 
     private float computeMaxScrollOffset(String text, float lineHeight, int containerWidth) {
@@ -189,37 +181,36 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
         return textWidth > containerWidth ? -(textWidth - containerWidth) : 0f;
     }
 
-    private void startScrollingIfNeeded(LineState line, int containerWidth) {
+    private void startScrollingIfNeeded(LineState line, float lineHeight) {
         if (line.line == null) return;
-        if (line.needScroll && containerWidth > 0) {
+        float maxScrollOffset = computeMaxScrollOffset(line.line.text(), lineHeight, cachedContainerWidth);
+        if (maxScrollOffset < 0f && cachedContainerWidth > 0) {
             line.isScrolling = true;
             line.scrollStartTime = System.currentTimeMillis();
-            line.scrollOffset = 0;
-            line.scrollTarget = line.maxScrollOffset;
+            line.scrollProgress = 0f;
             if (line.line.scrollMs <= 0) {
                 line.isScrolling = false;
-                line.scrollOffset = line.scrollTarget;
+                line.scrollProgress = 1f;
             }
         } else {
             line.isScrolling = false;
-            line.scrollOffset = 0;
+            line.scrollProgress = 0f;
         }
     }
 
     private void updateScrolling(LineState line, long now) {
         if (!line.isScrolling) return;
-        if (line.line.scrollMs <= 0) {
+        if (line.line == null || line.line.scrollMs <= 0) {
             line.isScrolling = false;
-            line.scrollOffset = line.scrollTarget;
+            line.scrollProgress = 1f;
             return;
         }
         long elapsed = now - line.scrollStartTime;
         if (elapsed >= line.line.scrollMs) {
             line.isScrolling = false;
-            line.scrollOffset = line.scrollTarget;
+            line.scrollProgress = 1f;
         } else {
-            float progress = Easing.EASE_IN_OUT_SINE.getInterpolation((float) elapsed / line.line.scrollMs);
-            line.scrollOffset = line.scrollTarget * progress;
+            line.scrollProgress = Easing.EASE_IN_OUT_SINE.getInterpolation((float) elapsed / line.line.scrollMs);
         }
     }
 
@@ -232,35 +223,40 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
                 rawWidth = modernStringSplitter.stringWidth(text);
             } catch (Throwable e) {
                 modernStringSplitter = null;//fallback;
-                rawWidth = font.width(text);
+                rawWidth = submitVanillaCalcWidth(text, font);
             }
         } else {
-            rawWidth = font.width(text);
+            rawWidth = submitVanillaCalcWidth(text, font);
         }
         return rawWidth * lineHeight / font.lineHeight;
     }
 
-    private void updateAnimations() {
+    private float submitVanillaCalcWidth(String text, Font font) {
+        try {
+            return Minecraft.getInstance().submit(() -> font.width(text)).get();
+        } catch (InterruptedException | ExecutionException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void updateAnimations(boolean animateSwitch) {
         long now = System.currentTimeMillis();
         long nowNanos = System.nanoTime();
 
-        applyPendingLines(nowNanos);
+        applyPendingLines(nowNanos, animateSwitch);
 
-        // Every pair owns its own offset spring: retargeting preserves velocity, so the loop just
-        // advances each spring and retires the ones that have finished sliding off the top.
         for (Iterator<LinePair> it = pairs.iterator(); it.hasNext(); ) {
             LinePair pair = it.next();
             pair.offset.update(nowNanos);
 
             if (pair.leaving) {
-                if (pair.offset.isSettled()) {
+                if (pair.offset.isSettled(OFFSET_VALUE_EPSILON, OFFSET_VELOCITY_EPSILON)) {
                     it.remove();
                 }
                 continue;
             }
 
-            // Reached rest: start the horizontal scroll animation for the active line.
-            if (!pair.scrollStarted && pair.offset.isSettled()) {
+            if (!pair.scrollStarted && pair.offset.isSettled(OFFSET_VALUE_EPSILON, OFFSET_VELOCITY_EPSILON)) {
                 startScrollingIfPossible(pair);
             }
             updateScrolling(pair.line1, now);
@@ -268,58 +264,60 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
         }
     }
 
-    public synchronized void render(HudRenderContext context) {
-        if (layout == null) {
+    private boolean hasContainer() {
+        return cachedContainerWidth > 0 && cachedContainerHeight > 0;
+    }
+
+    @Override
+    public synchronized void update() {
+        boolean hadContainer = hasContainer();
+        cachedContainerWidth = hudStyle == null ? 0 : (int) hudStyle.getWidth();
+        cachedContainerHeight = hudStyle == null ? 0 : (int) hudStyle.getHeight();
+        updateAnimations(hadContainer && hasContainer());
+    }
+
+    public synchronized void render(SceneRenderContext context) {
+        if (hudStyle == null || !hasContainer()) {
             return;
         }
 
-        // 计算实际布局绝对坐标和尺寸
-        Layout.AbsolutePosition absPos = layout.calcAbsolutePosition(context);
-        // 布局缓存（每次渲染时更新）
-        int cachedContainerX = (int) absPos.x();
-        int cachedContainerY = (int) absPos.y();
-        cachedContainerWidth = (int) layout.getWidth();
-        int cachedContainerHeight = (int) layout.getHeight();
-
-        if (cachedContainerWidth <= 0 || cachedContainerHeight <= 0) return;
-
-        updateAnimations();
-
-        int totalHeight = Math.round(measureDisplayHeight(line1Height, line2Height, lineSpacing));
-        int startY = cachedContainerY + (cachedContainerHeight - totalHeight) / 2; // 垂直居中
-        Layout.AbsolutePosition absolutePosition = layout.calcAbsolutePosition(context);
-
-        float x = absolutePosition.x();
-        float y = absolutePosition.y();
-        layout.pushClip(context);
+        hudStyle.pushClip(context);
         try {
+            SceneStyle.AbsolutePosition absPos = hudStyle.calcAbsolutePosition(context);
+            float baseX = absPos.x();
+            float containerHeight = hudStyle.getHeight();
+            float totalHeight = line1Height + lineSpacing + line2Height;
+            float startY = absPos.y() + (containerHeight - totalHeight) / 2f;
+
+            float x = absPos.x();
+            float y = absPos.y();
             context.pushScissor((int) Math.floor(x), (int) Math.floor(y),
-                    (int) Math.ceil(x + layout.getWidth()), (int) Math.ceil(y + layout.getHeight()));
+                    (int) Math.ceil(x + hudStyle.getWidth()), (int) Math.ceil(y + containerHeight));
             try {
                 for (LinePair pair : pairs) {
-                    float yOffset = pair.offset.getValue();
+                    float yOffset = pair.offset.getValue() * containerHeight;
                     Line line1 = pair.line1.line;
-                    if (line1 == null || line1.lyricLine == null) continue;
-                    int active = highlightColor == null ? line1.emphasizeColor : highlightColor;
-                    int pending = unsungColor == null ? line1.fadeColor : unsungColor;
-                    if (line1.lyricLine.isWordByWord()) {
-                        renderLineHighlight(context, pair.line1, active, pending,
-                                cachedContainerX, startY, line1Height, yOffset);
-                    } else {
-                        renderLine(context, pair.line1, active, cachedContainerX, startY, line1Height, yOffset);
+                    if (line1 == null || line1.lyricLine == null) {
+                        continue;
                     }
-                    Line line2 = pair.line2.line;
-                    if (clientConfig.getShowTranslatedCnLyrics() && line2 != null && line2.lyricLine != null) {
-                        int translated = translationColor == null ? line2.fadeColor : translationColor;
-                        renderLine(context, pair.line2, translated, cachedContainerX,
-                                Math.round(startY + lineSpacing + line1Height), line2Height, yOffset);
+                    if (line1.lyricLine.isWordByWord()) {
+                        renderLineHighlight(context, pair.line1, highlightColor, unsungColor, baseX, startY, line1Height, yOffset);
+                    } else {
+                        renderLine(context, pair.line1, highlightColor, baseX, startY, line1Height, yOffset);
+                    }
+                    if (clientConfig.getShowTranslatedCnLyrics()) {
+                        Line line2 = pair.line2.line;
+                        if (line2 != null && line2.lyricLine != null) {
+                            renderLine(context, pair.line2, translationColor, baseX,
+                                    startY + lineSpacing + line1Height, line2Height, yOffset);
+                        }
                     }
                 }
             } finally {
                 context.popScissor();
             }
         } finally {
-            layout.popClip(context);
+            hudStyle.popClip(context);
         }
     }
 
@@ -348,12 +346,12 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
     }
 
     private float calcTextWidthAt(LineState line, float offset, float lineHeight) {
-        String text = line.line.text;
-        return line.graphemes.interpolate(offset, boundary ->
-                boundary == 0 ? 0 : calcTextWidth(text.substring(0, boundary), lineHeight));
+        String text = line.line.text();
+        return line.graphemes.interpolate(offset,
+                boundary -> boundary == 0 ? 0 : calcTextWidth(text.substring(0, boundary), lineHeight));
     }
 
-    private void renderLine(HudRenderContext context, LineState line, int color, int baseX, int baseY, float lineHeight, float yOffset) {
+    private void renderLine(SceneRenderContext context, LineState line, int color, float baseX, float baseY, float lineHeight, float yOffset) {
         if (line.line == null) return;
         String text = line.line.text;
         if (text.isEmpty()) return;
@@ -361,36 +359,90 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
         float scale = lineHeight / Minecraft.getInstance().font.lineHeight;
         if (scale <= 0) return;
 
-        float scrollOffset = line.scrollOffset;
+        float maxScrollOffset = computeMaxScrollOffset(text, lineHeight, (int) hudStyle.getWidth());
+        float scrollOffset = maxScrollOffset * line.scrollProgress;
 
-        // 始终左对齐：起始X = baseX + scrollOffset
         float drawX = baseX + scrollOffset;
         float drawY = baseY + yOffset;
+        int drawColor = applyStyleAlpha(color);
+        TextEdgeFade fade = edgeFade(lineHeight, scale, drawX, baseX, maxScrollOffset);
 
         context.transform()
                 .translate(drawX, drawY)
                 .scale(scale)
-                .end(transforming -> {
-                    context.drawGradientString(Minecraft.getInstance().font, text, 0, 0, GradientSpec.flat(color), layout.getEffectiveAlpha());
-                });
+                .end(transforming ->
+                        context.drawGradientString(Minecraft.getInstance().font, text, 0, 0,
+                                GradientSpec.flat(drawColor), 1f, fade)
+                );
     }
 
-    /** Smooth karaoke boundary in text space, including the entire first and last glyph. */
-    private void renderLineHighlight(HudRenderContext context, LineState line, int sungColor, int pendingColor,
-                                     int baseX, int baseY, float lineHeight, float yOffset) {
-        if (line.line == null || line.line.text.isEmpty()) return;
+    /**
+     * Horizontal edge mask for one line: an edge is masked only while the run actually crosses that
+     * box edge, and the ramp width follows the cut amount, so a line that just starts to overflow
+     * dissolves in smoothly instead of flipping a hard mask on.
+     */
+    private TextEdgeFade edgeFade(float lineHeight, float scale, float drawGuiX, float boxLeft,
+                                  float maxScrollOffset) {
+        float overhang = -maxScrollOffset;
+        if (overhang <= 0.5f || scale <= 0f) {
+            return TextEdgeFade.NONE;
+        }
+        float boxWidth = hudStyle.getWidth();
+        float cutLeft = Math.max(0f, boxLeft - drawGuiX);
+        float cutRight = Math.max(0f, overhang - cutLeft);
+        float baseBand = Math.min(lineHeight * EDGE_FADE_WIDTH, boxWidth * 0.4f);
+        return TextEdgeFade.between(boxLeft, boxLeft + boxWidth,
+                Math.min(baseBand, cutLeft), Math.min(baseBand, cutRight),
+                TextEdgeFade.smoothstep(cutLeft / EDGE_FADE_RAMP_PX),
+                TextEdgeFade.smoothstep(cutRight / EDGE_FADE_RAMP_PX),
+                drawGuiX, scale);
+    }
+
+    /**
+     * Karaoke sweep as a per-vertex gradient: sung text keeps {@code sungColor}, the rest fades to
+     * {@code pendingColor} across a small band at the current offset, so the transition stays inside
+     * one glyph. The window center travels {@code 2 * band} past the text span, so sweep 0 and 1 are
+     * reached continuously instead of snapping.
+     */
+    private void renderLineHighlight(SceneRenderContext context, LineState line, int sungColor, int pendingColor,
+                                     float baseX, float baseY, float lineHeight, float yOffset) {
+        if (line.line == null) return;
         String text = line.line.text;
+        if (text.isEmpty()) return;
+
         float scale = lineHeight / Minecraft.getInstance().font.lineHeight;
-        if (!(scale > 0f)) return;
+        if (scale <= 0) return;
+
+        float maxScrollOffset = computeMaxScrollOffset(text, lineHeight, (int) hudStyle.getWidth());
+        float scrollOffset = maxScrollOffset * line.scrollProgress;
+        float drawX = baseX + scrollOffset;
+        float drawY = baseY + yOffset;
+
         float totalWidth = calcTextWidth(text, lineHeight);
-        float sweep = totalWidth > 0f ? Math.clamp(calcHighlightWidth(line, lineHeight) / totalWidth, 0f, 1f) : 1f;
+        float sweep = totalWidth > 0
+                ? Math.clamp(calcHighlightWidth(line, lineHeight) / totalWidth, 0f, 1f)
+                : 1f;
         float rawWidth = calcTextWidth(text, Minecraft.getInstance().font.lineHeight);
-        float band = rawWidth > 0f ? Math.clamp(4f / rawWidth, 0.002f, 0.5f) : 0.002f;
+        float band = rawWidth > 0 ? Math.clamp(GRADIENT_SMOOTH_PX / rawWidth, 0.002f, 0.5f) : 0.002f;
+
+        int sung = applyStyleAlpha(sungColor);
+        int pending = applyStyleAlpha(pendingColor);
+        // Overshoot moves the entire gradient past each endpoint.
         float center = sweep * (1f + 2f * band) - band;
-        GradientSpec gradient = GradientSpec.window(sungColor, pendingColor, center, band);
-        context.transform().translate(baseX + line.scrollOffset, baseY + yOffset).scale(scale)
-                .end(transforming -> context.drawGradientString(Minecraft.getInstance().font, text,
-                        0, 0, gradient, layout.getEffectiveAlpha()));
+        GradientSpec spec = GradientSpec.window(sung, pending, center, band);
+        TextEdgeFade fade = edgeFade(lineHeight, scale, drawX, baseX, maxScrollOffset);
+
+        context.transform()
+                .translate(drawX, drawY)
+                .scale(scale)
+                .end(transforming ->
+                        context.drawGradientString(Minecraft.getInstance().font, text, 0, 0, spec, 1f, fade)
+                );
+    }
+
+    private int applyStyleAlpha(int color) {
+        int alpha = (int) (((color >>> 24) & 0xFF) * hudStyle.calcAbsoluteAlpha());
+        return (Math.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
     }
 
     private record PendingLines(Line line1, Line line2, boolean animate) {
@@ -409,43 +461,37 @@ public class ScrollingLyricLineRenderer implements HudRenderer {
         boolean scrollStarted;
 
         /**
-         * Retarget upward toward {@code -height}; keeps current value and velocity.
+         * Retarget upward by one current container height; keeps current value and velocity.
          */
-        void requestLeave(long nowNanos, float height) {
+        void requestLeave(long nowNanos) {
             if (leaving) {
                 return;
             }
             leaving = true;
-            offset.setTarget(-height, nowNanos);
+            offset.setTarget(-1f, nowNanos);
         }
     }
 
     private static class LineState {
         Line line;
-        boolean needScroll;
-        float maxScrollOffset;
         boolean isScrolling;
         long scrollStartTime;
-        float scrollTarget;
-        float scrollOffset;
+        float scrollProgress;
         LyricHighlightCalculator highlightCalculator;
-        GraphemeProgress graphemes;
+        indi.mopelotus.musichud.client.utils.ui.GraphemeProgress graphemes;
 
         void reset(@Nullable Line line) {
             this.line = line;
-            this.graphemes = new GraphemeProgress(line == null ? "" : line.text);
-            this.needScroll = false;
-            this.maxScrollOffset = 0;
+            this.graphemes = new indi.mopelotus.musichud.client.utils.ui.GraphemeProgress(line == null ? "" : line.text());
             this.isScrolling = false;
             this.scrollStartTime = 0;
-            this.scrollTarget = 0;
-            this.scrollOffset = 0;
+            this.scrollProgress = 0f;
             this.highlightCalculator = line == null || line.lyricLine() == null
                     ? null
                     : new LyricHighlightCalculator(line.lyricLine());
         }
     }
 
-    public record Line(LyricLine lyricLine, String text, int fadeColor, int emphasizeColor, long scrollMs) {
+    public record Line(LyricLine lyricLine, String text, long scrollMs) {
     }
 }

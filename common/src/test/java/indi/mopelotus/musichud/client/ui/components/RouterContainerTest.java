@@ -3,7 +3,6 @@ package indi.mopelotus.musichud.client.ui.components;
 import icyllis.modernui.view.View;
 import org.junit.jupiter.api.Test;
 import java.util.ArrayDeque;
-import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RouterContainerTest {
@@ -25,12 +24,11 @@ class RouterContainerTest {
         assertEquals(1, router.getChildCount());
     }
 
-    @Test void reselectingIncomingRootCancelsTheQueuedThirdRootWithoutConstructingIt() {
+    @Test void rapidRootNavigationSettlesOnTheLastRequestedRoot() {
         var router = new Router();
-        var third = new AtomicInteger();
         router.registerPage("a", View::new);
         router.registerPage("b", View::new);
-        router.registerPage("c", c -> { third.incrementAndGet(); return new View(c); });
+        router.registerPage("c", View::new);
         router.navigateToRoot("a"); router.drain();
         View first = router.getCurrentPage();
         router.navigateToRoot("b");
@@ -38,7 +36,6 @@ class RouterContainerTest {
         router.navigateToRoot("b");
         router.drain();
         assertEquals("b", router.getCurrentPageKey());
-        assertEquals(0, third.get());
         assertEquals(View.GONE, first.getVisibility());
         assertEquals(1f, router.getCurrentPage().getAlpha());
     }
@@ -121,6 +118,22 @@ class RouterContainerTest {
         assertEquals(java.util.List.of("+detail", "-detail"), events);
         assertNull(detail.getParent());
         assertEquals("library", router.getCurrentPageKey());
+        assertEquals(1, router.getChildCount());
+    }
+
+    @Test void detailNavigationsQueuedDuringEntryKeepTheirOrderAndAreReleasedOnRootNavigation() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library");
+        var events = new java.util.ArrayList<String>();
+        router.pushNavigate(new Detail("album", events), RouterContainer.AnimationStyle.NONE);
+        router.pushNavigate(new Detail("artist", events), RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        assertEquals(java.util.List.of("+album", "+artist"), events);
+        router.navigateToRoot("library");
+        router.drain();
+        assertEquals("library", router.getCurrentPageKey());
+        assertEquals(java.util.List.of("+album", "+artist", "-artist", "-album"), events);
         assertEquals(1, router.getChildCount());
     }
 

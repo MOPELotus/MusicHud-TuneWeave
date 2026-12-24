@@ -7,7 +7,7 @@ import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import indi.mopelotus.musichud.companion.protocol.CompanionWire;
 import indi.mopelotus.musichud.companion.protocol.FramePublisher;
 import indi.mopelotus.musichud.companion.protocol.FrameTimings;
@@ -111,9 +111,6 @@ public final class CompanionBridge {
         if (current != null) current.setLocked(locked);
     }
 
-    public static void extract(GuiGraphicsExtractor normal, DeltaTracker delta) {
-        HudRendererManager.getInstance().renderFrame(normal, delta);
-    }
 
     public static boolean renderingWithoutGameSurface() {
         return desktopOnlyFrame;
@@ -168,7 +165,7 @@ public final class CompanionBridge {
         var window = minecraft.gameRenderer.gameRenderState().windowRenderState;
         int oldWidth = window.width, oldHeight = window.height, oldScale = window.guiScale;
         try {
-            var hudSize = HudRendererManager.getInstance().desktopSize();
+            var hudSize = HudScene.getInstance().desktopSize();
             DesktopCanvas canvas = DesktopCanvas.of(hudSize.width(), hudSize.height(), scale);
             if (renderer == null) {
                 renderer = new GuiRenderer(STATE, minecraft.gameRenderer.featureRenderDispatcher(), List.of());
@@ -192,7 +189,7 @@ public final class CompanionBridge {
                     target.getColorTexture(), new Vector4f(0f), target.getDepthTexture(), 0);
             drawingDesktop = true;
             replayed = false;
-            HudRendererManager.getInstance().renderDesktopFrame(graphics, () -> {
+            HudScene.getInstance().renderDesktopFrame(graphics, () -> {
                 renderer.render();
                 renderer.endFrame();
             });

@@ -1,57 +1,48 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
+import indi.mopelotus.musichud.client.ui.render.*;
+import indi.mopelotus.musichud.client.ui.render.pipeline.*;
+import indi.mopelotus.musichud.client.ui.render.text.*;
+
 import indi.mopelotus.musichud.client.ui.hud.metadata.DynamicStatusUniform;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
 import indi.mopelotus.musichud.client.ui.hud.metadata.ProgressBarData;
-import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderPipelines;
-import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
+import indi.mopelotus.musichud.client.ui.render.pipeline.SceneRenderPipelines;
+import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureSetup;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.gui.render.TextureSetup;
 import org.joml.Matrix3x2f;
 
-public class ProgressRenderer implements HudRenderer {
-    private static volatile ProgressRenderer instance;
+public class ProgressRenderer implements RenderLayer {
     private final DynamicStatusUniform hudDynamicStatus = DynamicStatusUniform.getInstance();
     @Setter
     @Getter
     private ProgressBarData progressData;
-
-    public static ProgressRenderer getInstance() {
-        if (instance == null) {
-            synchronized (ProgressRenderer.class) {
-                if (instance == null)
-                    instance = new ProgressRenderer();
-            }
-        }
-        return instance;
-    }
 
     public void configure(ProgressBarData data) {
         this.progressData = data;
     }
 
     @Override
-    public void render(HudRenderContext hudRenderContext) {
-        if (progressData == null || progressData.getLayout() == null) return;
+    public void render(SceneRenderContext hudRenderContext) {
+        if (progressData == null || progressData.getHudStyle().getHeight() <= 0) return;
 
-        Layout layout = progressData.getLayout();
-        if (layout.getWidth() <= 0 || layout.getHeight() <= 0 || layout.getEffectiveAlpha() <= 0) return;
-        layout.pushClip(hudRenderContext);
+        SceneStyle hudStyle = progressData.getHudStyle();
+        hudStyle.pushClip(hudRenderContext);
         try {
-            hudRenderContext.submitHudRenderState(
-                    new HudRenderState(
-                            HudRenderPipelines.PROGRESS_BAR,
-                            TextureSetup.noTexture(),
+            hudRenderContext.submit(this,
+                    new SceneElementRenderState(
+                            SceneRenderPipelines.PROGRESS_BAR,
+                            SceneTextureSetup.NONE,
                             new Matrix3x2f(hudRenderContext.currentPose()),
-                            layout,
-                            layout,
+                            hudStyle,
+                            hudStyle,
                             progressData,
                             hudDynamicStatus
                     )
             );
         } finally {
-            layout.popClip(hudRenderContext);
+            hudStyle.popClip(hudRenderContext);
         }
     }
 }

@@ -117,6 +117,13 @@ final class FlacPcmDecoder implements AudioDecoder {
     }
 
     private static int metadataLength(byte[] header) { return (header[1] & 255) << 16 | (header[2] & 255) << 8 | header[3] & 255; }
+    @Override public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() {
+        return new indi.mopelotus.musichud.client.audio.info.AudioStreamInfo(
+                indi.mopelotus.musichud.beans.music.FormatType.FLAC,
+                indi.mopelotus.musichud.client.audio.info.AudioChannelLayout.fromChannels(output.channels),
+                output.sampleRate, output.channels, output.bits, 0, totalSamples,
+                totalSamples * 1000 / output.sampleRate, false);
+    }
     @Override public boolean hasDownmixedChannels() {
         return output.channels > 2 && indi.mopelotus.musichud.client.audio.OpenAlFormatSelector.channels(output.format()) <= 2;
     }

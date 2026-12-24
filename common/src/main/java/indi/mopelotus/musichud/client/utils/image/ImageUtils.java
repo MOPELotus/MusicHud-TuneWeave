@@ -20,6 +20,7 @@ import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.text.style.DynamicDrawableSpan;
 import icyllis.modernui.text.style.ImageSpan;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.SneakyThrows;
@@ -46,14 +47,22 @@ public class ImageUtils {
     private static final Logger LOGGER = getLogger(ImageUtils.class);
 
     private static final int DEFAULT_MAX_CONCURRENT_DOWNLOADS = 40;
+    public static final int CANONICAL_MAX = 2048;
+    private static volatile String coverPlaceholder;
     @Getter(AccessLevel.PACKAGE)
     private static final Cache<TextureCacheKey, ImageTextureData> cachedTexturesData = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(20))
-            .maximumSize(64)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .maximumWeight(64L * 1024 * 1024)
+            .weigher((TextureCacheKey key, ImageTextureData value) -> {
+                NativeImage pixels = value.getPixels();
+                return pixels == null ? 0 : (int) Math.min(Integer.MAX_VALUE,
+                        (long) pixels.getWidth() * pixels.getHeight() * 4);
+            })
             .build();
     private static final ImageRequests<PendingKey, Object> pendingDownloads = new ImageRequests<>();
     private static final ImageRequests<TextureCacheKey, ImageTextureData> textureDownloads = new ImageRequests<>();
     private static final SharedImageBytes sourceBytes = new SharedImageBytes(64L * 1024 * 1024);
+    private static final SharedImageBitmaps sourceBitmaps = new SharedImageBitmaps();
     private static volatile Object cacheEpoch = new Object();
     // 使用虚拟线程的 ExecutorService
     private static ExecutorService downloadExecutor;
@@ -64,6 +73,7 @@ public class ImageUtils {
     static {
         initializeVirtualThreadExecutor();
     }
+
 
     /**
      * 初始化虚拟线程执行器
@@ -142,6 +152,38 @@ public class ImageUtils {
         return downloadTextureAsync(url, true, width, height);
     }
 
+    /** Upstream owned artwork contract, using TuneWeave's bounded public-media byte cache. */
+    public static CompletableFuture<ImageTextureData[]> downloadScaledSetOwned(String url, int[] boxes) {
+        int[] requested = boxes.clone();
+        for (int box : requested) {
+            if (box < 1 || box > CANONICAL_MAX)
+                return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid artwork box"));
+        }
+        if (requested.length == 0) return CompletableFuture.completedFuture(new ImageTextureData[0]);
+        return loadBitmap(url, CANONICAL_MAX, CANONICAL_MAX, false).thenApplyAsync(base -> {
+            ImageTextureData[] result = new ImageTextureData[requested.length];
+            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            try {
+                for (int i = 0; i < requested.length; i++) {
+                    Bitmap pixels = ImageDownscale.derive(base, requested[i], requested[i], false);
+                    try {
+                        result[i] = getImageTextureData(url + "#owned" + requested[i], pixels, pixelArt);
+                    } finally {
+                        if (pixels != base) pixels.close();
+                    }
+                }
+                return result;
+            } catch (RuntimeException | Error error) {
+                for (var texture : result) if (texture != null) texture.close();
+                throw error;
+            }
+        }, downloadExecutor);
+    }
+
+    public static void prefetchBytes(String url) {
+        if (url != null && !url.isBlank()) downloadAsync(url, stream -> null, false);
+    }
+
     private static CompletableFuture<ImageTextureData> downloadTextureAsync(String url, boolean squareCrop, int width, int height) {
         if (width < 0 || height < 0 || (width == 0) != (height == 0)) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid artwork target dimensions"));
@@ -156,23 +198,34 @@ public class ImageUtils {
             LOGGER.debug("Artwork cache hit");
             return CompletableFuture.completedFuture(cached);
         }
-        return textureDownloads.get(cacheKey, () -> downloadAsync(url, inputStream -> {
-            var opts = new BitmapFactory.Options();
-            opts.inPreferredFormat = Bitmap.Format.RGBA_8888;
-
-            try (Bitmap scaled = ImageDownscale.resize(decodeBounded(ImageInputLimits.read(inputStream), opts), width, height, squareCrop)) {
-                ImageTextureData imageTextureData = squareCrop
-                        ? getSquareImageTextureData(url, scaled)
-                        : getImageTextureData(url, scaled);
-                synchronized (ImageUtils.class) {
-                    if (epoch == cacheEpoch) cachedTexturesData.put(cacheKey, imageTextureData);
-                }
-                return imageTextureData;
-            } catch (IOException e) {
-                throw new RuntimeException(e);
+        int targetW = width > 0 ? width : CANONICAL_MAX;
+        int targetH = height > 0 ? height : CANONICAL_MAX;
+        return textureDownloads.get(cacheKey, () -> loadBitmap(url, targetW, targetH, squareCrop).thenApplyAsync(bitmap -> {
+            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            ImageTextureData imageTextureData = squareCrop
+                    ? getSquareImageTextureData(url, bitmap, pixelArt) : getImageTextureData(url, bitmap, pixelArt);
+            synchronized (ImageUtils.class) {
+                if (epoch == cacheEpoch) cachedTexturesData.put(cacheKey, imageTextureData);
             }
-        }, false));
+            return imageTextureData;
+        }, downloadExecutor));
     }
+
+    /** Borrowed decoded pixels: callers must not close a shared result. */
+    public static CompletableFuture<Bitmap> loadBitmap(String url, int minW, int minH, boolean squareCrop) {
+        return sourceBitmaps.loadBitmap(url, minW, minH, squareCrop, (source, box) ->
+                downloadAsyncInternal(source, stream -> {
+                    try {
+                        var options = new BitmapFactory.Options();
+                        options.inPreferredFormat = Bitmap.Format.RGBA_8888;
+                        return decodeBounded(ImageInputLimits.read(stream), options);
+                    } catch (IOException error) {
+                        throw new CompletionException(error);
+                    }
+                }));
+    }
+
+    public static boolean isPixelArt(String url) { return sourceBitmaps.isPixelArt(url); }
 
     /**
      * 异步下载图片
@@ -321,6 +374,7 @@ public class ImageUtils {
             pendingDownloads.clear();
             textureDownloads.clear();
             sourceBytes.clear();
+            sourceBitmaps.stop();
         }
 
         // Never wait on downloads here: they can be waiting for a queued render-thread upload.
@@ -341,12 +395,27 @@ public class ImageUtils {
     public static ImageTextureData loadBase64(String data) {
         byte[] imageBytes = ImageInputLimits.base64(data);
         try (Bitmap source = decodeBounded(imageBytes, new BitmapFactory.Options())) {
-            return getImageTextureData(data, source);
+            return getImageTextureData(data, source, ImageSampling.isPixelArt(source));
+        }
+    }
+
+    /** Upstream large bundled placeholder, not a provider request or the small protocol icon. */
+    public static @Nullable String coverPlaceholder() {
+        String cached = coverPlaceholder;
+        if (cached != null) return cached;
+        try (InputStream stream = MusicHud.class.getResourceAsStream("/assets/musichud_tuneweave/icon.png")) {
+            if (stream == null) return null;
+            String uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(stream.readAllBytes());
+            coverPlaceholder = uri;
+            return uri;
+        } catch (IOException failure) {
+            LOGGER.debug("While reading the cover placeholder icon", failure);
+            return null;
         }
     }
 
     @NotNull
-    private static ImageTextureData getImageTextureData(String data, Bitmap source) {
+    private static ImageTextureData getImageTextureData(String data, Bitmap source, boolean pixelArt) {
         Supplier<ImageTextureData> create = () -> {
             DynamicTexture texture = ClientGraphicsResources.RENDER.create(() -> {
                 NativeImage pixels = convertBitmapToNativeImage(source);
@@ -357,22 +426,36 @@ public class ImageUtils {
                     throw error;
                 }
             });
-            return new ImageTextureData(data, texture);
+            return new ImageTextureData(data, texture, pixelArt);
         };
         if (RenderSystem.isOnRenderThread()) return create.get();
         return ClientGraphicsResources.RENDER.submit(Minecraft.getInstance()::execute, create).join();
     }
 
-    private static ImageTextureData getSquareImageTextureData(String data, Bitmap source) {
+    private static ImageTextureData getSquareImageTextureData(String data, Bitmap source, boolean pixelArt) {
         if (source.getWidth() == source.getHeight()) {
-            return getImageTextureData(data, source);
+            return getImageTextureData(data, source, pixelArt);
         }
         int side = Math.min(source.getWidth(), source.getHeight());
         int left = (source.getWidth() - side) / 2;
         int top = (source.getHeight() - side) / 2;
         try (Bitmap cropped = source.subImage(left, top, side, side)) {
-            return getImageTextureData(data, cropped);
+            return getImageTextureData(data, cropped, pixelArt);
         }
+    }
+
+    public static @Nullable ScaledImageDrawable getIconDrawable(Context context, String resourceName, int heightPx) {
+        return getIconDrawable(context, resourceName, heightPx, 1f);
+    }
+
+    /** Share the texture, but keep bounds and opacity local to this drawable. */
+    public static @Nullable ScaledImageDrawable getIconDrawable(Context context, String resourceName, int heightPx, float alpha) {
+        Image image = getImageFromResource(resourceName);
+        if (image == null) return null;
+        var drawable = new ScaledImageDrawable(context.getResources(), image, heightPx, heightPx);
+        drawable.setFilter(true);
+        drawable.setAlpha(alpha);
+        return drawable;
     }
 
     public static @NotNull ImageSpan getIconSpan(Image image) {

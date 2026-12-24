@@ -10,6 +10,8 @@ public class ModMenuConfigurer implements ModMenuApi {
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
         return parent -> {
+            if (!indi.mopelotus.musichud.client.ui.ModernUiSupport.available())
+                return new indi.mopelotus.musichud.client.ui.screen.ModernUiRequiredScreen(parent);
             var fragment = new MainFragment();
             fragment.setDefaultSelectedIndex(3);//Setting page
             return MusicHudScreen.createScreen(fragment, null, parent, MusicHud.DISPLAY_NAME);

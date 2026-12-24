@@ -1,78 +1,93 @@
 package indi.mopelotus.musichud.client.ui.components;
 
-import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
-
+import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.mc.ui.ClampingScrollView;
-import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
-import icyllis.modernui.text.style.ImageSpan;
+import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
-import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
+import icyllis.modernui.text.style.ImageSpan;
+import icyllis.modernui.view.ViewGroup;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrite;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.client.services.music.MusicService;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
+import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrite;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.AsyncCollectionMutation;
+import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.interfaces.Unregister;
-import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.utils.CollectionUpdateNotifier;
 import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
-import net.minecraft.client.resources.language.I18n;
-
-import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import net.minecraft.client.resources.language.I18n;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.SequencedSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public class MusicCollectionDetailView extends LibraryDetailPane {
+public class MusicCollectionDetailView extends FrameLayout implements RouterContainer.RouteAware {
     private static final MusicService musicService = MusicService.getInstance();
+    private static final int COVER_SIZE = 1024;
+    private static final int BAR_MARGIN = 12;
+    private static final int BAR_CORNER_RADIUS = 16;
+    private static final int PANEL_WIDTH_DP = 280;
+    private static final int PANEL_PADDING_DP = 20;
+    private static final int PANEL_MARGIN_DP = 12;
+    private static final int PANEL_GAP_DP = 12;
+    private static final int PANEL_WIDTH = PANEL_WIDTH_DP + PANEL_PADDING_DP * 2;
+    private static final int LIST_RIGHT_INSET = PANEL_WIDTH + PANEL_MARGIN_DP + PANEL_GAP_DP;
+    private static final String ICON_LIST_MUSIC = "/assets/musichud_tuneweave/textures/gui/icons/list_music.png";
+    private static final String ICON_LIKE_LIST_MUSIC = "/assets/musichud_tuneweave/textures/gui/icons/heart_filled.png";
+    private static final String ICON_RECOMMEND_LIST_MUSIC = "/assets/musichud_tuneweave/textures/gui/icons/radio.png";
+    private static final String ICON_DISC_ALBUM = "/assets/musichud_tuneweave/textures/gui/icons/disc_album.png";
+    private static final String ICON_AUDIO_LINES = "/assets/musichud_tuneweave/textures/gui/icons/audio_lines.png";
+    private final LinearLayout topBar;
+    private final ScrollView scrollView;
     private final ProgressBar progressBar;
     private final VirtualizedListLayout<MusicDetail, MusicListItem> tracksListView;
-    private final ClampingScrollView scrollView;
-    private final DetailSearch search;
-    private List<MusicDetail> visibleSource = List.of();
-
-    private void showTracks(List<MusicDetail> tracks) {
-        visibleSource = tracks;
-        tracksListView.updateItems(search.filter(tracks));
-    }
-
-    private void filterTracks() {
-        scrollView.scrollTo(0, 0);
-        tracksListView.resetItems(search.filter(visibleSource));
-        updateTrackWindow();
-    }
+    private final DetailFilter<MusicDetail> filter;
+    private final TextView noMatches;
     private final UrlImageView imageView;
-    private final int imageSize = dp(280);
-    private final TextView extraInfo;
     private final TextView typeText;
-    private TextView nameView;
-    private TextView playedCountView;
-    private TextView musicTrackCountView;
+    private final TextView nameView;
+    private final TextView musicTrackCountView;
+    private final TextView playedCountView;
+    private final LinearLayout statsRow;
+    private final TextView extraInfo;
+    private final AtomicBoolean syncPending = new AtomicBoolean();
+    private final int imageSize = dp(PANEL_WIDTH_DP);
     private MusicCollection musicCollection;
-    private final boolean editablePlaylist;
     private Unregister tracksSyncUnregister = null;
     private Unregister updateNotifierUnregister = null;
-    private final AtomicBoolean syncPending = new AtomicBoolean();
+    private String currentCoverUrl = null;
+    private long collectionId = -1;
+    private boolean albumCollection = false;
+    private boolean routeActive;
+    private final boolean editablePlaylist;
     private final CallbackGeneration callbacks = new CallbackGeneration();
     private long viewGeneration;
     private boolean detached;
@@ -80,9 +95,6 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     private boolean detailComplete;
     private Object detailScope;
     private final AsyncCollectionMutation edits = new AsyncCollectionMutation();
-    private String currentCoverUrl = null;
-    private long collectionId = -1;
-    private boolean albumCollection = false;
 
     public MusicCollectionDetailView(Context context, MusicCollection musicCollection) {
         this(context, musicCollection, false);
@@ -90,70 +102,158 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
 
     public MusicCollectionDetailView(Context context, MusicCollection musicCollection, boolean editablePlaylist) {
         super(context);
-
         this.musicCollection = musicCollection;
         this.editablePlaylist = editablePlaylist;
 
-        ImageButton backButton = new ImageButton(context);
-        String tooltipText = I18n.get(MusicHud.MOD_ID + ".button.back");
-        Image image = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
-        if (image != null) {
-            backButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            backButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), image, dp(16), dp(16)));
-        }
-        Tooltip.attach(backButton, tooltipText);
-        backButton.setOnClickListener(view -> {
-            RouterContainer router = RouterContainer.getInstance();
-            if (router != null) router.popNavigate();
+        // The list fills the page and scrolls underneath the floating bar, so it is added first.
+        tracksListView = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
+            public long idOf(MusicDetail track) { return track.getId(); }
+            public MusicListItem createItem(ViewGroup parent) { return createTrackItem(context); }
+            public void clearItem(MusicListItem item) { item.clearData(); }
+            public void bindItem(MusicListItem item, MusicDetail track) {
+                item.bindData(track);
+                setItemEditingEnabled(item);
+            }
+            public long boundIdOf(MusicListItem item) {
+                return item.getMusicDetail() == null ? -1 : item.getMusicDetail().getId();
+            }
         });
-        backButton.setContentDescription(tooltipText);
-        InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
-                .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(14)).build();
-        backgroundFactory.applyBackgroundTo(backButton);
-        imageView = new UrlImageView(context);
-        imageView.loadUrl(musicCollection.getImageThumbnailUrl(imageSize));
-        imageView.setCornerRadius(dp(10));
+        tracksListView.setItemTransition(StagedLayoutTransition.standard());
+        tracksListView.setDefaultItemHeight(dp(MusicListItem.imageSize));
+        tracksListView.setRevealMode(VirtualizedListLayout.RevealMode.TOGETHER);
+        scrollView = new ScrollView(context);
+        scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        scrollView.setClipToPadding(false);
+        scrollView.addView(tracksListView, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                updateVirtualWindow());
+        scrollView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updateVirtualWindow());
+        scrollView.post(this::updateVirtualWindow);
+        LayoutParams params = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        params.setMargins(dp(2), 0, dp(2), 0);
+        addView(scrollView, params);
 
+        noMatches = new TextView(context);
+        noMatches.setText(I18n.get(MusicHud.MOD_ID + ".text.filterNoMatches"));
+        noMatches.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        noMatches.setVisibility(GONE);
+        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER);
+        params1.setMargins(0, 0, dp(PANEL_WIDTH + PANEL_MARGIN_DP) / 2, 0);
+        addView(noMatches, params1);
+        filter = new DetailFilter<>(scrollView, tracksListView, DetailSearchIndex::track, this::displayTracks);
+
+        progressBar = new ProgressBar(context);
+        FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        progressParams.setMargins(0, dp(32), dp(LIST_RIGHT_INSET), 0);
+        addView(progressBar, progressParams);
+
+        LinearLayout infoPanel = new LinearLayout(context);
+        infoPanel.setOrientation(LinearLayout.VERTICAL);
+        infoPanel.setPadding(dp(PANEL_PADDING_DP), dp(PANEL_PADDING_DP), dp(PANEL_PADDING_DP), dp(PANEL_PADDING_DP));
+        PanelStyle.applyDynamically(infoPanel, dp(BAR_CORNER_RADIUS),
+                new InsetBackgroundFactory.Padding(0, 0, 0, 0),
+                InsetBackgroundFactory.BackdropBlur.UI_LAYER);
+
+        imageView = new UrlImageView(context);
+        imageView.setCornerRadius(dp(8));
+        infoPanel.addView(imageView, new LinearLayout.LayoutParams(MATCH_PARENT, imageSize));
+        loadCoverImage();
+
+        nameView = new TextView(context);
+        nameView.setTextSize(Theme.TEXT_SIZE_LARGE);
+        nameView.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        nameParams.setMargins(0, dp(12), 0, 0);
+        infoPanel.addView(nameView, nameParams);
+
+        musicTrackCountView = createStatView(context);
+        playedCountView = createStatView(context);
+        statsRow = new LinearLayout(context);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.setBaselineAligned(false);
+        statsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams statsRowParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        statsRowParams.setMargins(0, dp(6), 0, 0);
+        infoPanel.addView(statsRow, statsRowParams);
+        LinearLayout.LayoutParams musicTrackCountParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        musicTrackCountParams.setMargins(0, 0, dp(12), 0);
+        statsRow.addView(musicTrackCountView, musicTrackCountParams);
+        statsRow.addView(playedCountView, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+
+        ScrollView extraInfoScroll = new ScrollView(context);
+        extraInfoScroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        LinearLayout.LayoutParams extraInfoScrollParams = new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1);
+        extraInfoScrollParams.setMargins(0, dp(12), 0, 0);
+        infoPanel.addView(extraInfoScroll, extraInfoScrollParams);
+
+        extraInfo = new TextView(context);
+        extraInfo.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        extraInfo.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        extraInfoScroll.addView(extraInfo, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(dp(PANEL_WIDTH), MATCH_PARENT);
+        panelParams.gravity = Gravity.TOP | Gravity.END;
+        panelParams.setMargins(0, dp(64), dp(PANEL_MARGIN_DP), dp(PANEL_MARGIN_DP));
+        addView(infoPanel, panelParams);
+
+        topBar = new LinearLayout(context);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        typeText = sectionLabel("");
-        actions.addView(typeText, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        LinearLayout stats = new LinearLayout(context);
-        stats.setGravity(Gravity.CENTER_VERTICAL);
-        musicTrackCountView = new TextView(context);
-        musicTrackCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        musicTrackCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        LayoutParams countParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        countParams.rightMargin = dp(12);
-        stats.addView(musicTrackCountView, countParams);
-        if (musicCollection instanceof Playlist playlist) {
-            updatePlaylistTrackCountView(playlist);
-            playedCountView = new TextView(context);
-            playedCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            playedCountView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            stats.addView(playedCountView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        } else if (musicCollection instanceof Album album) {
-            updateAlbumTrackCountView(album);
+        actions.setClickable(true);
+
+        InsetBackgroundFactory buttonBackgroundFactory = InsetBackgroundFactory.builder()
+                .backgroundColor(Theme.GHOST_BUTTON_STATES)
+                .inset(dp(1))
+                .cornerRadius(dp(14))
+                .build();
+        {
+            ImageButton backButton = new ImageButton(context);
+            Tooltip.attach(backButton, I18n.get(MusicHud.MOD_ID + ".button.back"));
+            Image backIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
+            if (backIcon != null) {
+                backButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                backButton.setImageDrawable(new ScaledImageDrawable(getContext().getResources(), backIcon, dp(16), dp(16)));
+            }
+            backButton.setOnClickListener(view -> {
+                RouterContainer routerContainer = RouterContainer.getInstance();
+                if (routerContainer != null) {
+                    routerContainer.popNavigate();
+                }
+            });
+            buttonBackgroundFactory.applyBackgroundTo(backButton);
+            actions.addView(backButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
 
-        int actionSize = dp(40);
+        typeText = new TextView(context);
+        typeText.setTextSize(Theme.TEXT_SIZE_LARGE);
+        typeText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        typeText.setSingleLine();
+        typeText.setEllipsize(TextUtils.TruncateAt.END);
+        typeText.setMaxWidth(dp(320));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        titleParams.setMargins(dp(4), 0, dp(4), 0);
+        actions.addView(typeText, titleParams);
+
         {
             ImageButton refreshButton = new ImageButton(context);
-            backgroundFactory.applyBackgroundTo(refreshButton);
+            buttonBackgroundFactory.applyBackgroundTo(refreshButton);
             Tooltip.attach(refreshButton, I18n.get(MusicHud.MOD_ID + ".button.refresh"));
             refreshButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            var resources = getContext().getResources();
-            Image image1 = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
-            if (image1 != null) refreshButton.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(resources, image1, dp(12), dp(16)), dp(3)));
-            refreshButton.setOnClickListener((v) -> {
-                refreshData(!loadFailed);
-            });
-            actions.addView(refreshButton, new LayoutParams(actionSize, actionSize));
+            Image refreshIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/rotate_cw.png");
+            if (refreshIcon != null) {
+                refreshButton.setImageDrawable(new InsetDrawable(
+                        new ScaledImageDrawable(getContext().getResources(), refreshIcon, dp(12), dp(16)), dp(3)));
+            }
+            refreshButton.setOnClickListener(view -> refreshData(!loadFailed));
+            actions.addView(refreshButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
         {
             ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
-            backgroundFactory.applyBackgroundTo(toggleSubscribeButton);
-            actions.addView(toggleSubscribeButton, new LayoutParams(actionSize, actionSize, 0));
+            buttonBackgroundFactory.applyBackgroundTo(toggleSubscribeButton);
+            actions.addView(toggleSubscribeButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
             if (musicCollection instanceof Playlist playlist) {
                 Profile current = Profile.getCurrent();
                 if (current == null || current.equals(Profile.ANONYMOUS) || playlist.getCreator().getUserId() == current.getUserId()) {
@@ -167,49 +267,34 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                 toggleSubscribeButton.bindState(subscribeState);
             }
         }
-        actions.addView(new IdlePlaySourceWidget(context, musicCollection, actionSize),
-                new LayoutParams(WRAP_CONTENT, actionSize));
-
+        {
+            var idlePlaySourceWidget = new IdlePlaySourceWidget(context, this.musicCollection, dp(40));
+            actions.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        }
         if (musicCollection instanceof Playlist playlist
                 && TuneWeaveClientService.getInstance().supportsFavoriteIntelligence(playlist)) {
-            ToggleFavoriteIntelligenceButton intelligenceButton =
-                    new ToggleFavoriteIntelligenceButton(context);
-            backgroundFactory.applyBackgroundTo(intelligenceButton);
-            intelligenceButton.bindPlaylist(playlist);
-            actions.addView(intelligenceButton, new LayoutParams(actionSize, actionSize, 0));
+            ToggleFavoriteIntelligenceButton intelligence = new ToggleFavoriteIntelligenceButton(context);
+            buttonBackgroundFactory.applyBackgroundTo(intelligence);
+            intelligence.bindPlaylist(playlist);
+            actions.addView(intelligence, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
 
-        nameView = new TextView(context);
-        nameView.setTextSize(Theme.TEXT_SIZE_LARGER);
-        nameView.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        extraInfo = new TextView(context);
-        extraInfo.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        extraInfo.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        updateHeader(musicCollection);
-        progressBar = new ProgressBar(context);
-        scrollView = new ClampingScrollView(context);
-        scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-        scrollView.setFillViewport(true);
-        search = new DetailSearch(context, this::filterTracks);
-        actions.addView(search, new LayoutParams(dp(180), dp(40)));
-        assemble(backButton, actions, imageView, nameView, stats, extraInfo, scrollView, progressBar);
+        topBar.addView(actions, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        DetailSearchBox search = new DetailSearchBox(context, filter::setQuery);
+        search.setMinimumWidth(dp(284));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(44));
+        searchParams.setMargins(dp(8), 0, 0, 0);
+        topBar.addView(search, searchParams);
+        PanelStyle.applyDynamically(actions, dp(BAR_CORNER_RADIUS),
+                new InsetBackgroundFactory.Padding(dp(2), dp(2), dp(2), dp(2)),
+                InsetBackgroundFactory.BackdropBlur.UI_LAYER);
+        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        topBarParams.gravity = Gravity.TOP;
+        topBarParams.setMargins(0, dp(BAR_MARGIN), 0, dp(BAR_MARGIN));
+        // Added last: its backdrop blur samples the content recorded underneath.
+        addView(topBar, topBarParams);
 
-        tracksListView = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
-            public long idOf(MusicDetail track) { return track.getId(); }
-            public MusicListItem createItem(ViewGroup parent) { return createTrackItem(context); }
-            public void clearItem(MusicListItem item) { item.clearData(); }
-            public void bindItem(MusicListItem item, MusicDetail track) {
-                item.bindData(track);
-                setItemEditingEnabled(item);
-            }
-            public long boundIdOf(MusicListItem item) {
-                return item.getMusicDetail() == null ? -1 : item.getMusicDetail().getId();
-            }
-        });
-        tracksListView.setDefaultItemHeight(dp(64));
-        scrollView.addView(tracksListView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        scrollView.setOnScrollChangeListener((v, x, y, oldX, oldY) -> updateTrackWindow());
-        scrollView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateTrackWindow());
+        updateHeader(musicCollection);
 
         if (musicCollection instanceof Playlist playlist) {
             collectionId = playlist.getId();
@@ -218,7 +303,33 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             collectionId = album.getId();
             albumCollection = true;
         }
+
         refreshData(false);
+    }
+
+    /**
+     * The list inset equals the space the bar and the info panel occupy, which is only known after
+     * measure for the bar. Applying it before laying children out keeps the first frame correct.
+     */
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) topBar.getLayoutParams();
+        int topInset = lp.topMargin + topBar.getMeasuredHeight() + lp.bottomMargin;
+        int rightInset = dp(LIST_RIGHT_INSET);
+        if (scrollView.getPaddingTop() != topInset || scrollView.getPaddingRight() != rightInset) {
+            scrollView.setPadding(0, topInset, rightInset, 0);
+        }
+        super.onLayout(changed, left, top, right, bottom);
+    }
+
+    private void updateVirtualWindow() {
+        int viewport = scrollView.getHeight();
+        if (viewport <= 0) {
+            return;
+        }
+        // The list is laid out below the bar, so shift the window up by that inset to keep the
+        // content covered by the bar realized (it is what the bar's blur samples).
+        tracksListView.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), viewport);
     }
 
     @Override
@@ -229,6 +340,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             refreshData(false);
         }
         registerUpdateNotifier();
+        setArtwork(musicCollection.getImageThumbnailUrl(COVER_SIZE));
     }
 
     private void registerUpdateNotifier() {
@@ -282,6 +394,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        MinecraftBackgroundView.clearArtworkOverride(this);
         detached = true;
         viewGeneration = callbacks.next();
         syncPending.set(false);
@@ -298,6 +411,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         typeText.setText(albumType.isBlank() || albumType.equals(type) ? type : type + " - " + albumType);
         nameView.setText(collection.getName());
         setArtwork(collection.getImageThumbnailUrl(1024));
+        playedCountView.setVisibility(collection instanceof Playlist playlist && playlist.getDisplayPlayedCount() >= 0 ? VISIBLE : GONE);
         if (collection instanceof Playlist playlist) {
             extraInfo.setText(playlist.getDescription());
             if (playedCountView != null) {
@@ -313,9 +427,15 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             extraInfo.setText((company.isBlank() ? "" : company + "\n") + artists + (alias.isBlank() ? "" : "\n" + alias)
                     + (album.getDescription().isBlank() ? "" : "\n" + album.getDescription()));
         }
+        extraInfo.setVisibility(extraInfo.getText().toString().isBlank() ? GONE : VISIBLE);
+        if (collection instanceof Playlist playlist) updatePlaylistTrackCountView(playlist);
+        else if (collection instanceof Album album) updateAlbumTrackCountView(album);
+        statsRow.setVisibility(musicTrackCountView.getVisibility() == VISIBLE
+                || playedCountView.getVisibility() == VISIBLE ? VISIBLE : GONE);
     }
 
     private void updatePlaylistTrackCountView(Playlist playlist) {
+        musicTrackCountView.setVisibility(playlist.getMusicTrackCount() >= 0 ? VISIBLE : GONE);
         SpannableString text = new SpannableString("  " + playlist.getMusicTrackCount());
         String iconPath = TuneWeaveClientService.getInstance().isFavoritePlaylist(playlist) ? "heart_filled.png" : playlist.isPersonalized() ? "radio.png" : "list_music.png";
         Image icon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/" + iconPath);
@@ -354,8 +474,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         }
         if (isAttachedToWindow()) registerUpdateNotifier();
         Context context = getContext();
-        visibleSource = List.of();
-        tracksListView.resetItems(visibleSource);
+        filter.replace(List.of());
         syncPending.set(false);
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setIndeterminate(true);
@@ -430,13 +549,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             return;
         }
         long generation = viewGeneration;
-        Consumer<MusicDetail> onChange = musicDetail -> scheduleTracksSync(generation);
-        Unregister addUnregister = tracks.registerOnAdd(onChange);
-        Unregister removeUnregister = tracks.registerOnRemove(onChange);
-        tracksSyncUnregister = () -> {
-            addUnregister.unregister();
-            removeUnregister.unregister();
-        };
+        tracksSyncUnregister = tracks.registerOnChange(() -> scheduleTracksSync(generation));
     }
 
     private void scheduleTracksSync(long generation) {
@@ -468,8 +581,50 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void syncTracksList(ObservableSequencedSet<MusicDetail> tracks) {
-        showTracks(new ArrayList<>(tracks));
+        showTracks(tracks.snapshot());
         updateTrackWindow();
+    }
+
+    private void showTracks(List<MusicDetail> tracks) {
+        filter.replace(tracks);
+    }
+
+    private void displayTracks(List<MusicDetail> tracks, boolean filterChanged) {
+        noMatches.setVisibility(tracks.isEmpty() && !filter.query().isBlank() ? VISIBLE : GONE);
+        tracksListView.syncItems(tracks, filterChanged);
+        updateTrackWindow();
+    }
+
+    private TextView createStatView(Context context) {
+        TextView view = new TextView(context);
+        view.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        view.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        return view;
+    }
+
+    private void loadCoverImage() {
+        String url = musicCollection.getImageThumbnailUrl(COVER_SIZE);
+        if (!url.isBlank()) {
+            currentCoverUrl = url;
+            imageView.loadUrl(url, imageSize, imageSize);
+        }
+    }
+
+    private void setArtwork(String url) {
+        if (routeActive) MinecraftBackgroundView.setArtworkOverride(this, url);
+    }
+
+    @Override public void onRoutePushed() {
+        routeActive = true;
+        setArtwork(musicCollection.getImageThumbnailUrl(COVER_SIZE));
+    }
+
+    @Override public void onRoutePopped() {
+        routeActive = false;
+        detached = true;
+        viewGeneration = callbacks.next();
+        filter.dispose();
+        MinecraftBackgroundView.clearArtworkOverride(this);
     }
 
     private MusicListItem createTrackItem(Context context) {

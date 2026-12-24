@@ -1,32 +1,33 @@
 package indi.mopelotus.musichud.client.ui.hud.metadata;
 
-import com.mojang.blaze3d.buffers.Std140Builder;
-import com.mojang.blaze3d.buffers.Std140SizeCalculator;
-import indi.mopelotus.musichud.client.ui.hud.pipelines.HudUniform;
+import indi.mopelotus.musichud.client.ui.render.*;
+import indi.mopelotus.musichud.client.ui.render.pipeline.*;
+
+import indi.mopelotus.musichud.client.ui.render.pipeline.SceneUniform;
+import indi.mopelotus.musichud.client.ui.render.pipeline.Std140Sizes;
+import indi.mopelotus.musichud.client.ui.render.pipeline.Std140Writer;
 import indi.mopelotus.musichud.client.utils.ui.UniformDataUtils;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.util.Objects;
-
-public class ProgressBarData implements HudUniform {
-    public static final int UBO_SIZE = new Std140SizeCalculator().putVec3().putVec4().putVec4().putVec4().align(16).get();
+public class ProgressBarData implements SceneUniform {
+    public static final int UBO_SIZE = Std140Sizes.calc().putVec3().putVec4().putVec4().putVec4().align(16).get();
     public final int playedColor;
     public final int currentColor;
     public final int backgroundColor;
-    public final float gradientLength;
+    public final float gradientHeightFactor;
     public final float gradientRightOffset;
     public final float transitionBorderRate;
     @Getter
     @Setter
-    private Layout layout;
+    private SceneStyle hudStyle;
 
-    public ProgressBarData(Layout layout, int playedColor, int currentColor, int backgroundColor, float gradientLength, float gradientRightOffset, float transitionBorderRate) {
-        this.layout = layout;
+    public ProgressBarData(SceneStyle hudStyle, int playedColor, int currentColor, int backgroundColor, float gradientHeightFactor, float gradientRightOffset, float transitionBorderRate) {
+        this.hudStyle = hudStyle;
         this.playedColor = playedColor;
         this.currentColor = currentColor;
         this.backgroundColor = backgroundColor;
-        this.gradientLength = gradientLength;
+        this.gradientHeightFactor = gradientHeightFactor;
         this.gradientRightOffset = gradientRightOffset;
         this.transitionBorderRate = transitionBorderRate;
     }
@@ -43,22 +44,13 @@ public class ProgressBarData implements HudUniform {
     }
 
     @Override
-    public void write(Std140Builder builder) {
+    public void write(Std140Writer builder) {
+        // Derived per write: the progress node has zero bounds while hidden by visibleWhen.
+        float gradientLength = Math.max(0f, hudStyle.getHeight()) * gradientHeightFactor;
+        //noinspection SuspiciousNameCombination
         builder.putVec3(gradientLength, gradientRightOffset, transitionBorderRate)
                .putVec4(UniformDataUtils.colorToVector(playedColor))
                .putVec4(UniformDataUtils.colorToVector(currentColor))
                .putVec4(UniformDataUtils.colorToVector(backgroundColor));
-    }
-
-    @Override
-    public boolean shouldUseBuffer(HudUniform lastBuffered) {
-        return lastBuffered instanceof ProgressBarData progressBarData
-                && Objects.equals(playedColor, progressBarData.playedColor)
-                && Objects.equals(currentColor, progressBarData.currentColor)
-                && Objects.equals(backgroundColor, progressBarData.backgroundColor)
-                && Objects.equals(gradientLength, progressBarData.gradientLength)
-                && Objects.equals(gradientRightOffset, progressBarData.gradientRightOffset)
-                && Objects.equals(transitionBorderRate, progressBarData.transitionBorderRate)
-                && layout.shouldUseBuffer(progressBarData.layout);
     }
 }

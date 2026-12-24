@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.ui.hud.layout.doc;
 import indi.mopelotus.musichud.client.ui.hud.layout.Corners;
 import org.jetbrains.annotations.Nullable;
 
-/** Corner radii of one element; {@link Auto} follows the enclosing fixed-radius boxes. */
+/** Radii for boxes, covers and progress bars. Even a transparent box can supply an automatic radius. */
 public sealed interface RadiusDoc {
     RadiusDoc AUTO = new Auto();
 
@@ -21,7 +21,7 @@ public sealed interface RadiusDoc {
             if (text.endsWith("%")) {
                 try {
                     float amount = Float.parseFloat(text.substring(0, text.length() - 1));
-                    return Float.isFinite(amount) && amount >= 0 && amount <= Length.MAX_VALUE ? new Value(amount, true) : null;
+                    return Float.isFinite(amount) && amount >= 0 ? new Value(amount, true) : null;
                 } catch (NumberFormatException ignored) {
                     return null;
                 }

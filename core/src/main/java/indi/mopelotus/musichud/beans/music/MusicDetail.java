@@ -123,6 +123,12 @@ public class MusicDetail implements IdentifiedBeans {
         return Objects.requireNonNullElse(name, "");
     }
 
+    /** Display metadata from the normalized TuneWeave response; never used for provider routing. */
+    public void setSearchNames(List<String> aliases, List<String> translatedNames) {
+        alias = List.copyOf(aliases);
+        translations = List.copyOf(translatedNames);
+    }
+
     public List<Artist> getArtists() {
         if (artists == null || artists.isEmpty()) {
             return List.of();

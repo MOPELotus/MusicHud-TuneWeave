@@ -55,7 +55,7 @@ public class AudioQualityWidget extends Button {
             hide();
             return;
         }
-        updateLabel(info.actualQuality().canonical());
+        updateLabel(info.effectiveQuality().canonical());
         setVisibility(VISIBLE);
     }
 
