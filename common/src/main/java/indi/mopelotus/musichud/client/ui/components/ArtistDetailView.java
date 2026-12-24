@@ -1,6 +1,9 @@
 package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.core.Context;
+import indi.mopelotus.musichud.beans.music.Album;
+import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
+import indi.mopelotus.musichud.client.ui.layouts.VirtualizedCardGrid;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
@@ -38,8 +41,13 @@ public class ArtistDetailView extends LibraryDetailPane {
     private final LinkedHashMap<Long, MusicDetail> loaded = new LinkedHashMap<>();
     private int nextOffset;
     private final Artist artist;
-    private boolean loading, finished;
-    private int total;
+    private boolean loading, finished, manual, retrying;
+    private final LinkedHashMap<String, Album> records = new LinkedHashMap<>();
+    private final VirtualizedCardGrid<Album> grid;
+    private final DetailSearch search;
+    private final Button mode;
+    private final boolean sortable;
+    private boolean showAlbums, newest;
 
     public ArtistDetailView(Context context, Artist artist) {
         super(context);
@@ -56,7 +64,7 @@ public class ArtistDetailView extends LibraryDetailPane {
         LinearLayout actions = new LinearLayout(context);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.addView(sectionLabel(I18n.get(MusicHud.MOD_ID + ".text.artist")), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        actions.addView(button("rotate_cw", ".button.refresh", view -> refresh(true)), new LayoutParams(dp(40), dp(40)));
+        actions.addView(button("rotate_cw", ".button.refresh", view -> refresh()), new LayoutParams(dp(40), dp(40)));
         LinearLayout stats = new LinearLayout(context);
         stats.setGravity(Gravity.CENTER_VERTICAL);
         albums = stat(stats);
@@ -85,6 +93,26 @@ public class ArtistDetailView extends LibraryDetailPane {
         });
         rows.setDefaultItemHeight(dp(64));
         list.addView(rows, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        grid = new VirtualizedCardGrid<>(context, 174, 280, album -> new MusicCollectionCard(context, album));
+        list.addView(grid, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        String ref = artist.getSourceRef();
+        sortable = ref.startsWith("netease:") || ref.startsWith("qq:") || ref.startsWith("kugou:");
+        mode = new Button(context);
+        styleButton(mode);
+        mode.setOnClickListener(v -> {
+            if (!showAlbums && sortable && !newest) newest = true;
+            else {
+                showAlbums = !showAlbums;
+                newest = false;
+            }
+            refresh();
+        });
+        actions.addView(mode, new LayoutParams(WRAP_CONTENT, dp(40)));
+        search = new DetailSearch(context, () -> {
+            scroll.scrollTo(0, 0);
+            renderWorks();
+        });
+        actions.addView(search, new LayoutParams(dp(172), dp(40)));
         footer = new Button(context);
         footer.setTextSize(Theme.TEXT_SIZE_NORMAL);
         footer.setTextColor(Theme.SECONDARY_TEXT_COLOR);
@@ -147,7 +175,7 @@ public class ArtistDetailView extends LibraryDetailPane {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         tasks.attach();
-        refresh(false);
+        refresh();
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -155,64 +183,76 @@ public class ArtistDetailView extends LibraryDetailPane {
         super.onDetachedFromWindow();
     }
 
-    private void refresh(boolean force) {
+    private void refresh() {
         if (!tasks.isCurrent()) return;
         loading = true;
-        loaded.clear();
+        finished = manual = retrying = false;
         nextOffset = 0;
+        loaded.clear();
+        records.clear();
+        grid.setItems(List.of());
         rows.resetItems(List.of());
+        grid.setVisibility(showAlbums ? VISIBLE : GONE);
+        rows.setVisibility(showAlbums ? GONE : VISIBLE);
+        String key = showAlbums ? "albums" : newest ? "latest" : sortable ? "hot" : "tracks";
+        mode.setText(I18n.get(MusicHud.MOD_ID + ".detail." + key) + " ↻");
         scroll.scrollTo(0, 0);
-        finished = false;
         progress.setVisibility(VISIBLE);
         footer.setVisibility(GONE);
-        tasks.<Artist>load(ignore -> music.loadArtist(artist.getId(), force).join(), value -> {
-            if (value == null) { failed(() -> refresh(true)); return; }
+        var api = TuneWeaveClientService.getInstance();
+        tasks.<Artist>load(ignore -> api.artistHeader(artist.getSourceRef()), value -> {
             bindHeader(value);
-            total = Math.max(value.getMusicCount(), value.getTotalMusicCount());
-            applyPage(value.getMusicDetails(), false);
-        }, error -> failed(() -> refresh(true)));
+            loading = false;
+            loadMore();
+        }, error -> failed(() -> refresh()));
     }
 
-    private void applyPage(List<MusicDetail> page, boolean more) {
-        progress.setVisibility(GONE);
-        // Providers can repeat the last item at the page boundary. The virtualized list
-        // needs one row per id, but the provider offset still counts every returned entry.
-        int before = loaded.size();
-        for (MusicDetail track : page) {
-            if (track != null && !MusicDetail.NONE.equals(track)) loaded.putIfAbsent(track.getId(), track);
-        }
-        nextOffset += page.size();
-        rows.updateItems(List.copyOf(loaded.values()));
-        finished = (more && loaded.size() == before) || (total > 0 && nextOffset >= total)
-                || (total <= 0 && page.size() < 50);
-        loading = false;
-        footer.setVisibility(finished ? VISIBLE : GONE);
-        footer.setEnabled(false);
-        footer.setOnClickListener(null);
-        footer.setText(I18n.get(MusicHud.MOD_ID + ".text.searchNoMoreResult"));
+    private void renderWorks() {
+        if (showAlbums) grid.syncItems(records.values().stream().filter(a -> search.matches(a.getName())).toList());
+        else rows.updateItems(search.filter(List.copyOf(loaded.values())));
         scroll.post(this::updateWindow);
+        if (retrying) return;
+        footer.setVisibility(finished || (manual || search.filtering()) && !loading ? VISIBLE : GONE);
+        footer.setEnabled(!finished);
+        footer.setText(I18n.get(MusicHud.MOD_ID + (finished ? ".text.searchNoMoreResult" : ".detail.more")));
+        footer.setOnClickListener(v -> loadMore());
     }
 
     private void updateWindow() {
         if (!tasks.isCurrent() || scroll.getHeight() <= 0) return;
-        int visibleTop = scroll.getScrollY() - scroll.getPaddingTop();
-        rows.updateWindow(visibleTop, scroll.getHeight());
-        if (!loading && !finished && rows.getHeight() - visibleTop <= scroll.getHeight() + dp(100)) loadMore();
+        int top = scroll.getScrollY() - scroll.getPaddingTop();
+        if (!showAlbums) rows.updateWindow(top, scroll.getHeight());
+        int height = showAlbums ? grid.getHeight() : rows.getHeight();
+        if (!loading && !finished && !manual && !search.filtering() && height - top <= scroll.getHeight() + dp(100)) loadMore();
     }
 
     private void loadMore() {
         if (!tasks.isCurrent() || loading) return;
         loading = true;
+        retrying = finished = false;
         footer.setVisibility(GONE);
         progress.setVisibility(VISIBLE);
         int offset = nextOffset;
-        tasks.read(() -> music.loadArtistMusic(artist.getId(), offset).join(),
-                page -> applyPage(page, true), error -> failed(this::loadMore));
+        boolean albumsPage = showAlbums, time = newest;
+        tasks.read(() -> TuneWeaveClientService.getInstance().artistPage(artist.getSourceRef(), offset, albumsPage, time),
+                page -> {
+                    int previousSize = loaded.size() + records.size();
+                    for (var track : page.tracks()) {
+                        if (!MusicDetail.NONE.equals(track)) loaded.putIfAbsent(track.getId(), track);
+                    }
+                    for (var record : page.albums()) records.putIfAbsent(record.getSourceRef(), record);
+                    manual = previousSize == loaded.size() + records.size();
+                    nextOffset = page.nextOffset();
+                    finished = page.complete() || nextOffset >= 100_000;
+                    loading = false;
+                    progress.setVisibility(GONE);
+                    renderWorks();
+                }, error -> failed(this::loadMore));
     }
 
     private void failed(Runnable retry) {
         loading = false;
-        finished = true;
+        retrying = finished = true;
         progress.setVisibility(GONE);
         footer.setText(I18n.get(MusicHud.MOD_ID + ".button.retry"));
         footer.setEnabled(true);

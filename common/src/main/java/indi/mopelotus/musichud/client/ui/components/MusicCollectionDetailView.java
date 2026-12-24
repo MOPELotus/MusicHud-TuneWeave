@@ -48,6 +48,19 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     private final ProgressBar progressBar;
     private final VirtualizedListLayout<MusicDetail, MusicListItem> tracksListView;
     private final ClampingScrollView scrollView;
+    private final DetailSearch search;
+    private List<MusicDetail> visibleSource = List.of();
+
+    private void showTracks(List<MusicDetail> tracks) {
+        visibleSource = tracks;
+        tracksListView.updateItems(search.filter(tracks));
+    }
+
+    private void filterTracks() {
+        scrollView.scrollTo(0, 0);
+        tracksListView.resetItems(search.filter(visibleSource));
+        updateTrackWindow();
+    }
     private final UrlImageView imageView;
     private final int imageSize = dp(280);
     private final TextView extraInfo;
@@ -177,6 +190,8 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         scrollView = new ClampingScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setFillViewport(true);
+        search = new DetailSearch(context, this::filterTracks);
+        actions.addView(search, new LayoutParams(dp(180), dp(40)));
         assemble(backButton, actions, imageView, nameView, stats, extraInfo, scrollView, progressBar);
 
         tracksListView = new VirtualizedListLayout<>(context, new VirtualizedListLayout.Adapter<>() {
@@ -339,14 +354,15 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         }
         if (isAttachedToWindow()) registerUpdateNotifier();
         Context context = getContext();
-        tracksListView.resetItems(List.of());
+        visibleSource = List.of();
+        tracksListView.resetItems(visibleSource);
         syncPending.set(false);
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setIndeterminate(true);
         // Keep an already materialized partial/complete snapshot interactive while the
         // detail request fills missing pages. The request below remains authoritative.
         Collection<MusicDetail> cachedTracks = musicCollection.getMusicDetails();
-        tracksListView.resetItems(cachedTracks.stream().filter(Objects::nonNull)
+        showTracks(cachedTracks.stream().filter(Objects::nonNull)
                 .filter(track -> track != MusicDetail.NONE).toList());
         if (!cachedTracks.isEmpty()) {
             progressBar.setVisibility(GONE);
@@ -383,7 +399,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                     }
                 }
                 progressBar.setVisibility(View.GONE);
-                tracksListView.updateItems(new ArrayList<>(musicDetails));
+                showTracks(new ArrayList<>(musicDetails));
                 updateTrackWindow();
                 updateEditingEnabled();
                 unregisterTracksSync();
@@ -452,7 +468,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void syncTracksList(ObservableSequencedSet<MusicDetail> tracks) {
-        tracksListView.updateItems(new ArrayList<>(tracks));
+        showTracks(new ArrayList<>(tracks));
         updateTrackWindow();
     }
 
