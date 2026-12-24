@@ -38,6 +38,20 @@ class PlayerHeadViewBindingTest {
             result.set(first); bind.invoke(view, supplier);
             bind.invoke(view, new Object[]{null});
             assertNull(skin.invoke(view));
+            Object current = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class).newInstance("current");
+            AtomicInteger resolutions = new AtomicInteger();
+            AtomicReference<Supplier<Object>> reentrant = new AtomicReference<>();
+            reentrant.set(() -> {
+                if (resolutions.incrementAndGet() == 1) {
+                    try { bind.invoke(view, reentrant.get()); }
+                    catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+                    return first;
+                }
+                return current;
+            });
+            bind.invoke(view, reentrant.get());
+            assertEquals(current, skin.invoke(view), "Same supplier reentry must keep the newer resolution");
+            assertEquals(2, resolutions.get());
         }
     }
 }
