@@ -1,89 +1,136 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
-import indi.mopelotus.musichud.MusicHud;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.platform.Window;
 import indi.mopelotus.musichud.client.ui.hud.metadata.BackgroundData;
+import indi.mopelotus.musichud.client.ui.hud.metadata.BackgroundImages;
 import indi.mopelotus.musichud.client.ui.hud.metadata.DynamicStatusUniform;
-import indi.mopelotus.musichud.client.ui.hud.metadata.HudRenderData;
-import indi.mopelotus.musichud.client.ui.hud.metadata.Layout;
-import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderPipelines;
-import indi.mopelotus.musichud.client.ui.hud.pipelines.HudRenderState;
+import indi.mopelotus.musichud.client.ui.hud.metadata.SceneRenderData;
+import indi.mopelotus.musichud.client.ui.render.RenderLayer;
+import indi.mopelotus.musichud.client.ui.render.RenderRuntime;
+import indi.mopelotus.musichud.client.ui.render.SceneElementRenderState;
+import indi.mopelotus.musichud.client.ui.render.SceneRenderContext;
+import indi.mopelotus.musichud.client.ui.render.SceneStyle;
+import indi.mopelotus.musichud.client.ui.render.gpu.ArtworkDownsampleCache;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuContext;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuTexture;
+import indi.mopelotus.musichud.client.ui.render.gpu.blaze3d.BlazeTextureRefs;
+import indi.mopelotus.musichud.client.ui.render.pipeline.SceneRenderPipelines;
+import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureSetup;
 import indi.mopelotus.musichud.client.utils.image.ImageTextureData;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
-import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import indi.mopelotus.musichud.client.utils.ui.Transitionable;
+import org.jetbrains.annotations.Nullable;
 
-public class AlbumImageRenderer implements HudRenderer {
-    private static volatile AlbumImageRenderer instance;
-    private HudRenderData currentData;
+public class AlbumImageRenderer implements RenderLayer {
+    private final ArtworkDownsampleCache artworkCache = new ArtworkDownsampleCache();
+    private SceneRenderData currentData;
     private ImageTextureData icon;
 
-    public static AlbumImageRenderer getInstance() {
-        if (instance == null) {
-            synchronized (AlbumImageRenderer.class) {
-                if (instance == null)
-                    instance = new AlbumImageRenderer();
-            }
-        }
-        return instance;
-    }
-
-    public void configure(HudRenderData data) {
+    public void configure(SceneRenderData data) {
         this.currentData = data;
     }
 
     @Override
-    public void render(HudRenderContext context) {
-        if (currentData == null || currentData.getLayout() == null || currentData.getTransitionableBackground() == null) return;
-        Layout layout = currentData.getLayout();
-        if (layout.getWidth() <= 0 || layout.getHeight() <= 0 || layout.getEffectiveAlpha() <= 0) return;
-        DynamicStatusUniform.getInstance().setTransitionable(currentData.getTransitionableBackground());
+    public void render(SceneRenderContext context) {
+        if (currentData == null) return;
 
-        TextureSetup textureSetup = getMixedTextureSetup();
-
-        layout.pushClip(context);
+        SceneStyle hudStyle = currentData.getHudStyle();
+        SceneTextureSetup textureSetup = getTextureSetup(hudStyle);
+        if (textureSetup == null) {
+            return;
+        }
+        hudStyle.pushClip(context);
         try {
-            HudRenderState hudRenderState = new HudRenderState(
-                    HudRenderPipelines.ROUNDED_ALBUM,
+            SceneElementRenderState hudRenderState = new SceneElementRenderState(
+                    SceneRenderPipelines.ROUNDED_ALBUM,
                     textureSetup,
                     context.currentPose(),
-                    layout,
-                    layout,
+                    hudStyle,
+                    hudStyle,
                     DynamicStatusUniform.getInstance()
             );
-            context.submitHudRenderState(hudRenderState);
+            context.submit(this, hudRenderState);
         } finally {
-            layout.popClip(context);
+            hudStyle.popClip(context);
         }
     }
 
-    record Artwork(DynamicTexture current, DynamicTexture next, boolean available) {}
-
-    Artwork artwork(Transitionable<BackgroundData> background) {
-        DynamicTexture current = texture(background.getCurrent());
-        DynamicTexture next = background.isTransitioning() ? texture(background.getNext()) : current;
-        boolean available = current != null || next != null;
-        if (current == null) current = getIconTexture();
-        if (next == null) next = getIconTexture();
-        return new Artwork(current, next, available);
+    private @Nullable SceneTextureSetup getTextureSetup(SceneStyle hudStyle) {
+        SceneGpuContext gpu;
+        try {
+            gpu = RenderRuntime.getInstance().gpu();
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        var transition = currentData.getTransitionableBackground();
+        if (transition == null) {
+            return null;
+        }
+        SceneGpuTexture current = resample(gpu, transition.getCurrent(), hudStyle);
+        if (current == null) {
+            return null;
+        }
+        // The album pipeline always samples Sampler1, so it needs a second binding even without a
+        // crossfade.
+        SceneGpuTexture next = transition.isTransitioning()
+                ? resample(gpu, transition.getNext(), hudStyle) : null;
+        return SceneTextureSetup.doubleTexture(current, next != null ? next : current);
     }
 
-    private static DynamicTexture texture(BackgroundData data) {
-        if (data == null || data.image() == null) return null;
-        ImageTextureData image = data.image().current;
-        return image == null ? null : image.getTexture();
+    /** Resamples the artwork to the display size. */
+    private @Nullable SceneGpuTexture resample(SceneGpuContext gpu, @Nullable BackgroundData data,
+                                               SceneStyle hudStyle) {
+        ImageTextureData source = sourceOf(data);
+        if (source == null) {
+            return null;
+        }
+        DynamicTexture texture = source.getTexture();
+        if (texture == null) {
+            return null;
+        }
+        NativeImage pixels = source.getPixels();
+        if (pixels == null) {
+            return null;
+        }
+        float guiScale = guiScale();
+        float targetWidth = hudStyle.getWidth() * guiScale;
+        float targetHeight = hudStyle.getHeight() * guiScale;
+        return artworkCache.get(gpu, source, BlazeTextureRefs.of(texture),
+                pixels.getWidth(), pixels.getHeight(), targetWidth, targetHeight);
     }
 
-    private TextureSetup getMixedTextureSetup() {
-        var art = artwork(currentData.getTransitionableBackground());
-        return TextureSetup.doubleTexture(art.current().getTextureView(),
-                art.next().getTextureView());
+    private @Nullable ImageTextureData sourceOf(@Nullable BackgroundData data) {
+        if (data != null && data.image() != null) {
+            BackgroundImages images = data.image();
+            if (images.source != null) {
+                return images.source;
+            }
+            if (images.original != null) {
+                return images.original;
+            }
+            if (images.current != null) {
+                return images.current;
+            }
+        }
+        return getIcon();
     }
 
-    private DynamicTexture getIconTexture() {
+    private @Nullable ImageTextureData getIcon() {
         if (icon == null) {
-            icon = ImageUtils.loadBase64(MusicHud.ICON_BASE64);
+            String placeholder = ImageUtils.coverPlaceholder();
+            if (placeholder == null) {
+                return null;
+            }
+            icon = ImageUtils.loadBase64(placeholder);
         }
-        return icon.getTexture();
+        return icon;
+    }
+
+    private static float guiScale() {
+        Window window = Minecraft.getInstance().getWindow();
+        //noinspection ConstantValue
+        return window == null ? 1f : (float) window.getGuiScale();
     }
 }

@@ -11,6 +11,7 @@ final class WavPcmDecoder implements AudioDecoder {
     private final PcmOutput output;
     private final boolean ieeeFloat;
     private long remaining;
+    private final long totalFrames;
     private long framesRead;
     private volatile boolean closed;
 
@@ -36,6 +37,7 @@ final class WavPcmDecoder implements AudioDecoder {
             if (tag.equals("data")) {
                 if (found == null || size % (found.channels * found.bits / 8) != 0) throw new IOException("Invalid WAVE data alignment");
                 output = found; ieeeFloat = floatingInput; remaining = size;
+                totalFrames = size / (found.channels * found.bits / 8);
                 return;
             }
             if (size > 1_048_576 - headerBytes) throw new IOException("WAVE header too large");
@@ -97,6 +99,13 @@ final class WavPcmDecoder implements AudioDecoder {
     private static long unsigned(byte[] data, int offset) { return Integer.toUnsignedLong(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(offset)); }
     @Override public boolean hasDownmixedChannels() {
         return output.channels > 2 && indi.mopelotus.musichud.client.audio.OpenAlFormatSelector.channels(output.format()) <= 2;
+    }
+    @Override public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() {
+        return new indi.mopelotus.musichud.client.audio.info.AudioStreamInfo(
+                indi.mopelotus.musichud.beans.music.FormatType.WAV,
+                indi.mopelotus.musichud.client.audio.info.AudioChannelLayout.fromChannels(output.channels),
+                output.sampleRate, output.channels, output.bits, output.sampleRate * output.channels * output.bits,
+                totalFrames, totalFrames * 1000 / output.sampleRate, false);
     }
     @Override public int getFormat() { return output.format(); }
     @Override public int getSampleRate() { return output.sampleRate; }

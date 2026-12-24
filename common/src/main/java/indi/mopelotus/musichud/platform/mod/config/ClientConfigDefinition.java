@@ -8,7 +8,6 @@ import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.ScrobbleMode;
 import indi.mopelotus.musichud.beans.music.AudioOutputMode;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
-import indi.mopelotus.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.utils.JsonUtil;
 import lombok.Getter;
@@ -29,10 +28,14 @@ public class ClientConfigDefinition implements ClientConfig {
 
     private boolean enable = getDefaultEnable();
     private volatile boolean enableLyricBlur = getDefaultEnableLyricBlur();
+    private volatile boolean forceGL32Path;
+    private volatile boolean forceRgba8Fallback;
+    private volatile boolean debugLogRenderStats;
     private boolean showTranslatedCnLyrics = getDefaultShowTranslatedCnLyrics();
     private boolean disableVanillaMusic = getDefaultDisableVanillaMusic();
     private boolean hideHudWhenNotPlaying = getDefaultHideHudWhenNotPlaying();
     private boolean enableHud = getDefaultEnableHud();
+    private volatile boolean hudOnTop = getDefaultHudOnTop();
     private volatile boolean companionEnabled;
     private volatile int companionFps = 60;
     private volatile int companionScale = 2;
@@ -107,10 +110,14 @@ public class ClientConfigDefinition implements ClientConfig {
         }
         enable = SimpleTomlConfig.getBoolean(values, "enable", enable);
         enableLyricBlur = SimpleTomlConfig.getBoolean(values, "enableLyricBlur", getDefaultEnableLyricBlur());
+        forceGL32Path = SimpleTomlConfig.getBoolean(values, "forceGL32Path", getDefaultForceGL32Path());
+        forceRgba8Fallback = SimpleTomlConfig.getBoolean(values, "forceRgba8Fallback", getDefaultForceRgba8Fallback());
+        debugLogRenderStats = SimpleTomlConfig.getBoolean(values, "debugLogRenderStats", getDefaultDebugLogRenderStats());
         showTranslatedCnLyrics = SimpleTomlConfig.getBoolean(values, "showTranslatedCnLyrics", showTranslatedCnLyrics);
         disableVanillaMusic = SimpleTomlConfig.getBoolean(values, "disableVanillaMusic", disableVanillaMusic);
         hideHudWhenNotPlaying = SimpleTomlConfig.getBoolean(values, "hideHudWhenNotPlaying", hideHudWhenNotPlaying);
         enableHud = SimpleTomlConfig.getBoolean(values, "enableHud", enableHud);
+        hudOnTop = SimpleTomlConfig.getBoolean(values, "hudOnTop", getDefaultHudOnTop());
         companionEnabled = SimpleTomlConfig.getBoolean(values, "companionEnabled", false);
         int savedCompanionFps = SimpleTomlConfig.getInt(values, "companionFps", 60);
         companionFps = savedCompanionFps == 30 || savedCompanionFps == 60 ? savedCompanionFps : 60;
@@ -141,8 +148,9 @@ public class ClientConfigDefinition implements ClientConfig {
         setHudHorizontalPosition(SimpleTomlConfig.getString(values, "horizontalPosition", getDefaultHudHorizontalPosition()));
         hudOffsetX = SimpleTomlConfig.getInt(values, "hudOffsetX", hudOffsetX);
         hudOffsetY = SimpleTomlConfig.getInt(values, "hudOffsetY", hudOffsetY);
-        String presetId = SimpleTomlConfig.getString(values, "hudLayout", getDefaultActiveLayout());
-        activeLayout = HudPresetRepository.isValidId(presetId) ? presetId : getDefaultActiveLayout();
+        String presetId = SimpleTomlConfig.getString(values, "hudLayout",
+                java.nio.file.Files.exists(path) ? "default" : getDefaultActiveLayout());
+        activeLayout = validLayoutId(presetId) ? presetId : getDefaultActiveLayout();
         hudLayoutMigrated = SimpleTomlConfig.getBoolean(values, "hudLayoutMigrated", false);
         hudWidth = SimpleTomlConfig.getInt(values, "hudWidth", hudWidth);
         hudHeight = SimpleTomlConfig.getInt(values, "hudHeight", hudHeight);
@@ -185,6 +193,14 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override public boolean getEnableLyricBlur() { return enableLyricBlur; }
     @Override public void setEnableLyricBlur(boolean enabled) { enableLyricBlur = enabled; save(); }
+    @Override public boolean getForceGL32Path() { return forceGL32Path; }
+    @Override public void setForceGL32Path(boolean force) { forceGL32Path = force; save(); }
+    @Override public boolean getForceRgba8Fallback() { return forceRgba8Fallback; }
+    @Override public void setForceRgba8Fallback(boolean force) { forceRgba8Fallback = force; save(); }
+    @Override public boolean getDebugLogRenderStats() { return debugLogRenderStats; }
+    @Override public void setDebugLogRenderStats(boolean enabled) { debugLogRenderStats = enabled; save(); }
+    @Override public boolean getHudOnTop() { return hudOnTop; }
+    @Override public void setHudOnTop(boolean onTop) { hudOnTop = onTop; save(); }
 
     @Override
     public void setShowTranslatedCnLyrics(boolean showTranslatedCnLyrics) {
@@ -351,8 +367,14 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override public String getActiveLayout() { return activeLayout; }
 
+    private static boolean validLayoutId(String id) {
+        return id != null && !id.isBlank() && id.length() <= 256
+                && !id.equals(".") && !id.equals("..") && id.indexOf('/') < 0
+                && id.indexOf('\\') < 0 && id.indexOf(':') < 0;
+    }
+
     @Override public void setActiveLayout(String id) {
-        if (!HudPresetRepository.isValidId(id)) throw new IllegalArgumentException("Invalid HUD layout ID");
+        if (!validLayoutId(id)) throw new IllegalArgumentException("Invalid HUD layout ID");
         activeLayout = id;
     }
 
@@ -634,10 +656,14 @@ public class ClientConfigDefinition implements ClientConfig {
         SimpleTomlConfig.write(SimpleTomlConfig.path(FILE_NAME), List.of(
                 new SimpleTomlConfig.Entry("enable", "Enable MusicHud TuneWeave functions", enable),
                 new SimpleTomlConfig.Entry("enableLyricBlur", "Blur non-highlighted lyric lines", enableLyricBlur),
+                new SimpleTomlConfig.Entry("forceGL32Path", "Force the GL3.2 background path", forceGL32Path),
+                new SimpleTomlConfig.Entry("forceRgba8Fallback", "Force RGBA8 background targets", forceRgba8Fallback),
+                new SimpleTomlConfig.Entry("debugLogRenderStats", "Log scene rendering statistics", debugLogRenderStats),
                 new SimpleTomlConfig.Entry("showTranslatedCnLyrics", "Show translated Chinese lyrics", showTranslatedCnLyrics),
                 new SimpleTomlConfig.Entry("disableVanillaMusic", "Disable vanilla game music", disableVanillaMusic),
                 new SimpleTomlConfig.Entry("hideHudWhenNotPlaying", "Hide HUD when not playing music", hideHudWhenNotPlaying),
                 new SimpleTomlConfig.Entry("enableHud", "Enable HUD", enableHud),
+                new SimpleTomlConfig.Entry("hudOnTop", "Draw HUD above screen effects", hudOnTop),
                 new SimpleTomlConfig.Entry("companionEnabled", "Enable desktop HUD and restore it on the next game launch", companionEnabled),
                 new SimpleTomlConfig.Entry("companionFps", "Desktop HUD frame limit (30|60)", companionFps),
                 new SimpleTomlConfig.Entry("companionScale", "Desktop HUD scale (1..4)", companionScale),

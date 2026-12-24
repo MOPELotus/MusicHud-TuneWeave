@@ -28,6 +28,13 @@ final class ManagedAudioDecoder implements AudioDecoder {
     return backend;
   }
 
+  @Override public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() {
+    var stream = decoder.getStreamInfo();
+    return new indi.mopelotus.musichud.client.audio.info.AudioStreamInfo(detected, stream.channelLayout(),
+        stream.sampleRate(), stream.channels(), stream.bitsPerSample(), stream.bitrateBps(),
+        stream.totalSamples(), stream.durationMs(), stream.variableBitrate());
+  }
+
   @Override public void startReadAhead(java.util.concurrent.Executor executor) {
     if (!closed.get() && resource instanceof JavaAudioResource media) media.startReadAhead(executor);
   }

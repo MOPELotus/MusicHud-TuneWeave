@@ -51,6 +51,7 @@ public final class SceneCanvasLayer {
         return null;
     }
 
+
     /** Full snapshots must use the same path as cropped UI panels, including the blur passes. */
     public static @Nullable Image snapshot(@NotNull Surface surface) {
         return snapshot(surface, 0, 0, surface.getWidth(), surface.getHeight());
