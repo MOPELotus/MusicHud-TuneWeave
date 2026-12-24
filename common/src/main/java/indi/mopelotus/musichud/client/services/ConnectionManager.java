@@ -44,9 +44,6 @@ public class ConnectionManager implements IConnectionManager {
     private static final IClientNetworkService clientNetworkService = IClientNetworkService.getInstance();
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final long TOGGLE_DEBOUNCE_DELAY_MILLIS = 300;
-    // Network handshakes, especially LAN hosts during world startup, can exceed one second.
-    // The generation guard still cancels this fallback after a real response or disconnect.
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static volatile ConnectionManager instance;
     private final ConnectionActionGate connectionActions = new ConnectionActionGate(this);
     private final java.util.concurrent.atomic.AtomicInteger connectGeneration = new java.util.concurrent.atomic.AtomicInteger(0);
@@ -123,7 +120,7 @@ public class ConnectionManager implements IConnectionManager {
         }
         registry.leave(VanillaPlayerProxy.ofPlayer((net.minecraft.world.entity.player.Player) previous));
         if (mode == ConnectionMode.EXTERNAL && MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED) {
-            connectToExternalServer();
+            autoConnectToExternalServer();
         } else if (mode == ConnectionMode.EXTERNAL || mode == ConnectionMode.ISOLATED) {
             // Re-handshaking an already accepted connection would reset the live playback engine.
             requestInitialState();
@@ -150,7 +147,12 @@ public class ConnectionManager implements IConnectionManager {
     public int getConnectionGeneration() { return connectGeneration.get(); }
 
     @Override
-    public synchronized void connectToExternalServer() {
+    public synchronized void connectToExternalServer() { startConnectSequence(false); }
+
+    @Override
+    public synchronized void autoConnectToExternalServer() { startConnectSequence(true); }
+
+    private void startConnectSequence(boolean automatic) {
         connectionActions.invalidate();
         handshake.invalidate();
         leaveLocalPlayer();
@@ -159,34 +161,17 @@ public class ConnectionManager implements IConnectionManager {
             mode = ConnectionMode.EXTERNAL;
             lastMode = ConnectionMode.EXTERNAL;
             MusicHud.setConnectStatus(MusicHud.ConnectStatus.NOT_CONNECTED);
-            handshake.begin();
-            scheduleConnectTimeoutFallback();
+            connectGeneration.incrementAndGet();
             ConnectRequest request = ConnectRequest.current();
             var transport = (indi.mopelotus.musichud.client.network.vanilla.VanillaClientNetworkService) clientNetworkService;
-            handshake.sendWhenReady(() -> Minecraft.getInstance().getCurrentServer() == null
+            handshake.connect(automatic, () -> Minecraft.getInstance().getCurrentServer() == null
                             || transport.isNetworkChannelReady(request),
-                    () -> clientNetworkService.sendToServer(request));
+                    () -> clientNetworkService.sendToServer(request),
+                    (delay, action) -> java.util.concurrent.CompletableFuture.delayedExecutor(delay,
+                            java.util.concurrent.TimeUnit.MILLISECONDS, Minecraft.getInstance()).execute(action));
         }
     }
 
-    private void scheduleConnectTimeoutFallback() {
-        int generation = connectGeneration.incrementAndGet();
-        var minecraft = Minecraft.getInstance();
-        Object connection = minecraft.getConnection();
-        java.util.concurrent.CompletableFuture.delayedExecutor(CONNECT_TIMEOUT.toMillis(),
-                java.util.concurrent.TimeUnit.MILLISECONDS, minecraft).execute(() -> {
-            synchronized (ConnectionManager.this) {
-                if (connection != null && connection == minecraft.getConnection() && minecraft.player != null
-                        && generation == connectGeneration.get() && mode == ConnectionMode.EXTERNAL
-                        && MusicHud.getConnectStatus() == MusicHud.ConnectStatus.NOT_CONNECTED) {
-                    if (clientConfig.getEnableIsolatedMode()) {
-                        logger.warn("No ConnectResponse within {}, falling back to isolated mode", CONNECT_TIMEOUT);
-                    } else logger.warn("No ConnectResponse within {}; isolated mode is disabled", CONNECT_TIMEOUT);
-                    handshake.timeout();
-                }
-            }
-        });
-    }
 
     @Override
     public synchronized void launchIsolated() {

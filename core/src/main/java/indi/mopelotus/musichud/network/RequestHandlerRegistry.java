@@ -40,9 +40,18 @@ public final class RequestHandlerRegistry {
      */
     public static <R extends ApiRequestPayload, S extends ApiResponsePayload> void autoRegisterPayload(
             Class<R> requestType, ByteBufCodec<R> codec, RequestHandler<R, S> handler) {
+        autoRegisterPayload(requestType, codec, handler, false);
+    }
+
+    public static <R extends ApiRequestPayload, S extends ApiResponsePayload> void autoRegisterOrderedPayload(
+            Class<R> requestType, ByteBufCodec<R> codec, RequestHandler<R, S> handler) {
+        autoRegisterPayload(requestType, codec, handler, true);
+    }
+
+    private static <R extends ApiRequestPayload, S extends ApiResponsePayload> void autoRegisterPayload(
+            Class<R> requestType, ByteBufCodec<R> codec, RequestHandler<R, S> handler, boolean ordered) {
         register(requestType, handler);
-        INetworkRegister.getInstance().autoRegisterPayload(requestType, codec,
-                ServerDataPacketVThreadExecutor.execute((request, player) -> {
+        java.util.function.BiConsumer<R, IPlayerClient> receive = (request, player) -> {
                     RequestHandler<R, S> requestHandler = getHandler(requestType);
                     if (requestHandler == null) {
                         throw new IllegalStateException("No handler registered for request type: " + requestType.getName());
@@ -53,7 +62,9 @@ public final class RequestHandlerRegistry {
                         response.setRequestId(request.getRequestId());
                         IServerNetworkService.getInstance().sendToPlayer(player, response);
                     }
-                })
-        );
+                };
+        INetworkRegister.getInstance().autoRegisterPayload(requestType, codec, ordered
+                ? ServerDataPacketVThreadExecutor.executeOrdered(receive)
+                : ServerDataPacketVThreadExecutor.execute(receive));
     }
 }
