@@ -51,12 +51,18 @@ public class ImageUtils {
     private static volatile String coverPlaceholder;
     @Getter(AccessLevel.PACKAGE)
     private static final Cache<TextureCacheKey, ImageTextureData> cachedTexturesData = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(20))
-            .maximumSize(64)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .maximumWeight(64L * 1024 * 1024)
+            .weigher((TextureCacheKey key, ImageTextureData value) -> {
+                NativeImage pixels = value.getPixels();
+                return pixels == null ? 0 : (int) Math.min(Integer.MAX_VALUE,
+                        (long) pixels.getWidth() * pixels.getHeight() * 4);
+            })
             .build();
     private static final ImageRequests<PendingKey, Object> pendingDownloads = new ImageRequests<>();
     private static final ImageRequests<TextureCacheKey, ImageTextureData> textureDownloads = new ImageRequests<>();
     private static final SharedImageBytes sourceBytes = new SharedImageBytes(64L * 1024 * 1024);
+    private static final SharedImageBitmaps sourceBitmaps = new SharedImageBitmaps();
     private static volatile Object cacheEpoch = new Object();
     // 使用虚拟线程的 ExecutorService
     private static ExecutorService downloadExecutor;
@@ -67,6 +73,7 @@ public class ImageUtils {
     static {
         initializeVirtualThreadExecutor();
     }
+
 
     /**
      * 初始化虚拟线程执行器
@@ -153,34 +160,24 @@ public class ImageUtils {
                 return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid artwork box"));
         }
         if (requested.length == 0) return CompletableFuture.completedFuture(new ImageTextureData[0]);
-        return downloadAsync(url, stream -> {
-            var options = new BitmapFactory.Options();
-            options.inPreferredFormat = Bitmap.Format.RGBA_8888;
+        return loadBitmap(url, CANONICAL_MAX, CANONICAL_MAX, false).thenApplyAsync(base -> {
             ImageTextureData[] result = new ImageTextureData[requested.length];
-            try (Bitmap decoded = decodeBounded(ImageInputLimits.read(stream), options)) {
-                boolean pixelArt = ImageSampling.isPixelArt(decoded);
-                Bitmap base = ImageDownscale.derive(decoded, CANONICAL_MAX, CANONICAL_MAX, false);
-                try {
-                    for (int i = 0; i < requested.length; i++) {
-                        Bitmap pixels = ImageDownscale.derive(base, requested[i], requested[i], false);
-                        try {
-                            result[i] = getImageTextureData(url + "#owned" + requested[i], pixels, pixelArt);
-                        } finally {
-                            if (pixels != base) pixels.close();
-                        }
+            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            try {
+                for (int i = 0; i < requested.length; i++) {
+                    Bitmap pixels = ImageDownscale.derive(base, requested[i], requested[i], false);
+                    try {
+                        result[i] = getImageTextureData(url + "#owned" + requested[i], pixels, pixelArt);
+                    } finally {
+                        if (pixels != base) pixels.close();
                     }
-                    return result;
-                } finally {
-                    if (base != decoded) base.close();
                 }
-            } catch (IOException error) {
-                for (var texture : result) if (texture != null) texture.close();
-                throw new CompletionException(error);
+                return result;
             } catch (RuntimeException | Error error) {
                 for (var texture : result) if (texture != null) texture.close();
                 throw error;
             }
-        }, false);
+        }, downloadExecutor);
     }
 
     public static void prefetchBytes(String url) {
@@ -201,26 +198,34 @@ public class ImageUtils {
             LOGGER.debug("Artwork cache hit");
             return CompletableFuture.completedFuture(cached);
         }
-        return textureDownloads.get(cacheKey, () -> downloadAsync(url, inputStream -> {
-            var opts = new BitmapFactory.Options();
-            opts.inPreferredFormat = Bitmap.Format.RGBA_8888;
-
-            try (Bitmap source = decodeBounded(ImageInputLimits.read(inputStream), opts)) {
-                boolean pixelArt = ImageSampling.isPixelArt(source);
-                try (Bitmap scaled = ImageDownscale.resize(source, width, height, squareCrop)) {
-                    ImageTextureData imageTextureData = squareCrop
-                            ? getSquareImageTextureData(url, scaled, pixelArt)
-                            : getImageTextureData(url, scaled, pixelArt);
-                    synchronized (ImageUtils.class) {
-                        if (epoch == cacheEpoch) cachedTexturesData.put(cacheKey, imageTextureData);
-                    }
-                    return imageTextureData;
-                }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
+        int targetW = width > 0 ? width : CANONICAL_MAX;
+        int targetH = height > 0 ? height : CANONICAL_MAX;
+        return textureDownloads.get(cacheKey, () -> loadBitmap(url, targetW, targetH, squareCrop).thenApplyAsync(bitmap -> {
+            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            ImageTextureData imageTextureData = squareCrop
+                    ? getSquareImageTextureData(url, bitmap, pixelArt) : getImageTextureData(url, bitmap, pixelArt);
+            synchronized (ImageUtils.class) {
+                if (epoch == cacheEpoch) cachedTexturesData.put(cacheKey, imageTextureData);
             }
-        }, false));
+            return imageTextureData;
+        }, downloadExecutor));
     }
+
+    /** Borrowed decoded pixels: callers must not close a shared result. */
+    public static CompletableFuture<Bitmap> loadBitmap(String url, int minW, int minH, boolean squareCrop) {
+        return sourceBitmaps.loadBitmap(url, minW, minH, squareCrop, (source, box) ->
+                downloadAsyncInternal(source, stream -> {
+                    try {
+                        var options = new BitmapFactory.Options();
+                        options.inPreferredFormat = Bitmap.Format.RGBA_8888;
+                        return decodeBounded(ImageInputLimits.read(stream), options);
+                    } catch (IOException error) {
+                        throw new CompletionException(error);
+                    }
+                }));
+    }
+
+    public static boolean isPixelArt(String url) { return sourceBitmaps.isPixelArt(url); }
 
     /**
      * 异步下载图片
@@ -369,6 +374,7 @@ public class ImageUtils {
             pendingDownloads.clear();
             textureDownloads.clear();
             sourceBytes.clear();
+            sourceBitmaps.stop();
         }
 
         // Never wait on downloads here: they can be waiting for a queued render-thread upload.

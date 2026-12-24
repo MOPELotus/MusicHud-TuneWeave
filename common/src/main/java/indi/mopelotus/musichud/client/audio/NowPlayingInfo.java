@@ -172,10 +172,11 @@ public class NowPlayingInfo {
     }
 
     private static Path copyMediaArtwork(InputStream stream) throws IOException {
-        Path file = Files.createTempFile("musichud-tuneweave-media-", ".png");
+        var temporary = indi.mopelotus.musichud.utils.TempService.shared();
+        if (temporary == null) throw new IOException("TuneWeave temporary storage is unavailable");
+        Path file = temporary.allocateAlbum("media-", ".png");
         try {
             Files.copy(stream, file, StandardCopyOption.REPLACE_EXISTING);
-            file.toFile().deleteOnExit();
             return file;
         } catch (IOException | RuntimeException error) {
             Files.deleteIfExists(file);

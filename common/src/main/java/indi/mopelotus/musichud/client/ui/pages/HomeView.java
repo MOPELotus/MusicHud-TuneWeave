@@ -40,6 +40,8 @@ import indi.mopelotus.musichud.client.ui.shadow.BlurShadowDrawable;
 import indi.mopelotus.musichud.client.ui.shadow.BlurShadowSpec;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
+import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -278,12 +280,7 @@ public class HomeView extends ViewGroup {
 
         LinearLayout progressTexts = new LinearLayout(context);
         progressTexts.setOrientation(LinearLayout.HORIZONTAL);
-        LayoutTransition qualityTransition = new LayoutTransition();
-        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
-        qualityTransition.setAnimateParentHierarchy(false);
-        progressTexts.setLayoutTransition(qualityTransition);
+        progressTexts.setLayoutTransition(StagedLayoutTransition.standard());
         infoView.addView(progressTexts, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         {
             played = new TextView(context);
@@ -321,7 +318,7 @@ public class HomeView extends ViewGroup {
 
         albumImage = new UrlImageView(context);
         albumImage.setCornerRadius(dp(8));
-        albumImage.loadUrl(MusicHud.ICON_BASE64);
+        albumImage.loadUrl(ImageUtils.coverPlaceholder());
 
         coverContainer = new FrameLayout(context);
         coverContainer.addView(albumImage, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
@@ -602,7 +599,7 @@ public class HomeView extends ViewGroup {
     }
 
     private void bindIdle() {
-        albumImage.loadUrl(MusicHud.ICON_BASE64);
+        albumImage.loadUrl(ImageUtils.coverPlaceholder());
         updateCoverScale(false);
         name.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         name.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));

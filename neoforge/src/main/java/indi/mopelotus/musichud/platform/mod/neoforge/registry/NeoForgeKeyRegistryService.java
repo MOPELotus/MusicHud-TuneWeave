@@ -13,13 +13,13 @@ import java.util.LinkedHashMap;
 public class NeoForgeKeyRegistryService implements IKeyRegistryService {
     private static volatile NeoForgeKeyRegistryService instance;
     private final LinkedHashMap<KeyMapping, Runnable> bindings = new LinkedHashMap<>();
-    /** One action per press: the game emits a click for every key repeat while a key is held. */
     private final HeldKeyGuard heldKeyGuard = new HeldKeyGuard();
+    private final java.util.function.BiConsumer<KeyMapping, Runnable> consumeBinding =
+            (mapping, action) -> heldKeyGuard.run(mapping, !mapping.isDown(), action);
 
     private NeoForgeKeyRegistryService() {
         IClientEventService.getInstance().registerClientTickPost(() -> {
-            bindings.forEach((mapping, runnable) ->
-                    heldKeyGuard.run(mapping, !mapping.isDown(), ignored -> runnable.run()));
+            bindings.forEach(consumeBinding);
         });
     }
 

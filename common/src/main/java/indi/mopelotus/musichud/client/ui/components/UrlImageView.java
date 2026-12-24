@@ -21,11 +21,10 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.client.utils.image.ImageTextureData;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
+import indi.mopelotus.musichud.client.utils.image.UiImageCache;
 import lombok.NonNull;
-import lombok.Setter;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.concurrent.CompletableFuture;
@@ -43,20 +42,20 @@ public class UrlImageView extends FrameLayout {
     private ImageView nextImageView;
     private String currentURLString;
     private int loadTargetWidth, loadTargetHeight;
-    @Setter
     private int cornerRadius = -1;
     // 延迟加载相关字段
     private String pendingUrl = null;
     private boolean hasLoadedImage = false;
     private boolean isAttachedToWindow = false;
-    private final indi.mopelotus.musichud.client.ui.ImagePublication<ImageTextureData> publication =
-            new indi.mopelotus.musichud.client.ui.ImagePublication<>(MuiModApi::postToUiThread, ImageTextureData::close);
+    private final indi.mopelotus.musichud.client.ui.ImagePublication<Bitmap> publication =
+            new indi.mopelotus.musichud.client.ui.ImagePublication<>(MuiModApi::postToUiThread, Bitmap::close);
+    private int effectiveLoadW, effectiveLoadH;
+    private boolean loadFailed;
     private AnimatorSet activeAnimation;
     private int transitionDuration = 400;
 
     public void setTransitionDuration(int millis) { transitionDuration = Math.max(0, millis); }
-    private final java.util.Map<ImageView, Image> ownedImages = new java.util.IdentityHashMap<>();
-    private OnLayoutChangeListener pendingLayoutListener;
+    private final java.util.Map<ImageView, UiImageCache.Texture> ownedImages = new java.util.IdentityHashMap<>();
     // 滚动监听器
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::checkVisibilityAndLoad;
     private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
@@ -87,7 +86,7 @@ public class UrlImageView extends FrameLayout {
 
         progressRing = new ProgressBar(context);
         progressRing.setIndeterminate(true);
-        progressRing.setIndeterminateTintList(ColorStateList.valueOf(Theme.PRIMARY_COLOR));
+        progressRing.setIndeterminateTintList(ColorStateList.valueOf(Theme.EMPHASIZE_TEXT_COLOR));
         progressRing.setVisibility(GONE);
 
         var params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -130,6 +129,33 @@ public class UrlImageView extends FrameLayout {
     public void setAspectRatio(float aspectRatio) {
         this.aspectRatio = aspectRatio;
         requestLayout();
+    }
+
+    public void setCornerRadius(int cornerRadius) {
+        if (this.cornerRadius == cornerRadius) return;
+        this.cornerRadius = cornerRadius;
+        applyCornerRadius(imageView.getDrawable());
+        applyCornerRadius(nextImageView.getDrawable());
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        applyCornerRadius(imageView.getDrawable());
+        applyCornerRadius(nextImageView.getDrawable());
+    }
+
+    private void applyCornerRadius(icyllis.modernui.graphics.drawable.Drawable drawable) {
+        if (!(drawable instanceof RoundedImageDrawable rounded) || rounded.isCircular()) return;
+        int intrinsicWidth = rounded.getIntrinsicWidth(), intrinsicHeight = rounded.getIntrinsicHeight();
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
+        float scale = Math.min((float) getWidth() / intrinsicWidth, (float) getHeight() / intrinsicHeight);
+        if (scale > 0f) rounded.setCornerRadius(cornerRadius / scale);
+    }
+
+    private int implicitTargetSize() {
+        int side = Math.max(getWidth(), getHeight());
+        return Math.clamp(side > 0 ? side : dp(96), 32, 1024);
     }
 
     @Override
@@ -238,6 +264,10 @@ public class UrlImageView extends FrameLayout {
     public void loadUrl(String urlString, int targetWidth, int targetHeight) {
         if (targetWidth < 0 || targetHeight < 0 || (targetWidth == 0) != (targetHeight == 0))
             throw new IllegalArgumentException("Invalid artwork target dimensions");
+        if (urlString == null || urlString.isBlank()) urlString = ImageUtils.coverPlaceholder();
+        if (java.util.Objects.equals(urlString, currentURLString) && targetWidth == loadTargetWidth
+                && targetHeight == loadTargetHeight && hasLoadedImage && !loadFailed) return;
+        loadFailed = false;
         loadTargetWidth = targetWidth; loadTargetHeight = targetHeight;
         cancelLoad();
         if (autoSquareCrop) applySquareCrop(isBilibiliImage(urlString));
@@ -255,6 +285,15 @@ public class UrlImageView extends FrameLayout {
      * 实际执行加载的方法
      */
     private void actuallyLoadUrl(String urlString) {
+        effectiveLoadW = loadTargetWidth > 0 ? loadTargetWidth : implicitTargetSize();
+        effectiveLoadH = loadTargetHeight > 0 ? loadTargetHeight : effectiveLoadW;
+        UiImageCache.Texture cached = UiImageCache.reuseTexture(urlString, squareCrop, effectiveLoadW, effectiveLoadH);
+        if (cached != null) {
+            setLoading(false);
+            errorLayout.setVisibility(GONE);
+            createDrawable(cached, urlString);
+            return;
+        }
         setLoading(true);
         errorLayout.setVisibility(GONE);
 
@@ -265,38 +304,29 @@ public class UrlImageView extends FrameLayout {
         }
     }
 
-    private void loadBase64Image(String source) { loadImage(source, true); }
-    private void loadNetworkImage(String source) { loadImage(source, false); }
+    private void loadBase64Image(String source) { loadImage(source); }
+    private void loadNetworkImage(String source) { loadImage(source); }
 
-    private void loadImage(String source, boolean owned) {
+    private void loadImage(String source) {
         long ticket = publication.current();
-        CompletableFuture<ImageTextureData> future = owned
-                ? CompletableFuture.supplyAsync(() -> ImageUtils.loadBase64(source), MusicHud.EXECUTOR)
-                 : loadTargetWidth > 0
-                    ? ImageUtils.downloadScaledAsync(source, loadTargetWidth, loadTargetHeight)
-                    : ImageUtils.downloadAsync(source);
-        future.whenComplete((data, error) -> publication.complete(ticket, data, error, owned, value -> {
-            if (!isAttachedToWindow) return;
-            if (value == null) throw new IllegalStateException("Missing image");
-            try (Bitmap bitmap = value.convertToBitmap()) {
-                if (bitmap == null) throw new IllegalStateException("Missing image pixels");
+        CompletableFuture<Bitmap> future = ImageUtils.loadBitmap(source, effectiveLoadW, effectiveLoadH, squareCrop);
+        future.whenComplete((data, error) -> publication.complete(ticket, data, error, false, bitmap -> {
+            if (!isAttachedToWindow || ClientGraphicsResources.isUiStopped()) return;
+            if (bitmap == null) throw new IllegalStateException("Missing image pixels");
+            // A second view may have completed the same single-flight decode first.
+            UiImageCache.Texture cached = UiImageCache.reuseTexture(source, squareCrop, effectiveLoadW, effectiveLoadH);
+            if (cached == null) {
                 Image image = createTexture(bitmap);
-                if (image != null) {
-                    try {
-                        createDrawable(image, source, value.isPixelArt());
-                    } finally {
-                        if (!ownedImages.containsValue(image)) ClientGraphicsResources.releaseImage(image);
-                    }
-                }
+                if (image == null) return;
+                cached = UiImageCache.storeTexture(source, squareCrop, image);
             }
+            createDrawable(cached, source);
         }, problem -> { if (isAttachedToWindow) showError(I18n.get(MusicHud.MOD_ID + ".button.loadingError")); }));
     }
 
-    private void createDrawable(Image image, String urlString, boolean pixelArt) {
-        if (!urlString.equals(currentURLString) || !isAttachedToWindow) {
-            ClientGraphicsResources.releaseImage(image);
-            return;
-        }
+    private void createDrawable(UiImageCache.Texture texture, String urlString) {
+        if (!urlString.equals(currentURLString) || !isAttachedToWindow) return;
+        Image image = texture.image();
         float ratio = (float) image.getWidth() / image.getHeight();
         setAspectRatio(squareCrop ? 1.0f : ratio);
 
@@ -306,8 +336,8 @@ public class UrlImageView extends FrameLayout {
         if (!circular && cornerRadius == 0) {
             var drawable = ClientGraphicsResources.createPlainDrawable(getContext().getResources(), image);
             drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
-                    pixelArt, image.getWidth(), image.getHeight(), getWidth(), getHeight()));
-            setImageWithAnimation(drawable, image);
+                    ImageUtils.isPixelArt(urlString), image.getWidth(), image.getHeight(), getWidth(), getHeight()));
+            setImageWithAnimation(drawable, texture);
             return;
         }
 
@@ -316,41 +346,14 @@ public class UrlImageView extends FrameLayout {
                 image
         );
         drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
-                pixelArt, image.getWidth(), image.getHeight(), getWidth(), getHeight()));
+                ImageUtils.isPixelArt(urlString), image.getWidth(), image.getHeight(), getWidth(), getHeight()));
 
         if (circular) {
             drawable.setCircular(true);
-            setImageWithAnimation(drawable, image);
+            setImageWithAnimation(drawable, texture);
         } else {
-            // 使用 OnLayoutChangeListener 确保在布局完成后设置圆角
-            setImageWithAnimation(drawable, image);
-            int imageHeight = image.getHeight();
-            int height = getHeight();
-            if (height > 0) {
-                float actualCornerRadius = (float) (cornerRadius * imageHeight) / height;
-                drawable.setCornerRadius(actualCornerRadius);
-            }
-            clearLayoutListener();
-            long layoutTicket = publication.current();
-            pendingLayoutListener = new OnLayoutChangeListener() {
-                @Override
-                public void onLayoutChange(View v, int left, int top, int right, int bottom,
-                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                    if (!publication.isCurrent(layoutTicket) || !isAttachedToWindow) {
-                        removeOnLayoutChangeListener(this);
-                        return;
-                    }
-                    int height = bottom - top;
-                    if (height > 0) {
-                        float actualCornerRadius = (float) (cornerRadius * imageHeight) / height;
-                        drawable.setCornerRadius(actualCornerRadius);
-                        invalidate();
-                        removeOnLayoutChangeListener(this);
-                        if (pendingLayoutListener == this) pendingLayoutListener = null;
-                    }
-                }
-            };
-            addOnLayoutChangeListener(pendingLayoutListener);
+            setImageWithAnimation(drawable, texture);
+            applyCornerRadius(drawable);
         }
     }
 
@@ -366,10 +369,10 @@ public class UrlImageView extends FrameLayout {
         }
     }
 
-    private void setImageWithAnimation(icyllis.modernui.graphics.drawable.Drawable drawable, Image image) {
+    private void setImageWithAnimation(icyllis.modernui.graphics.drawable.Drawable drawable, UiImageCache.Texture texture) {
         cancelAnimation();
         long ticket = publication.current();
-        replaceImage(nextImageView, drawable, image);
+        replaceImage(nextImageView, drawable, texture);
         progressRing.setVisibility(GONE);
         if (transitionDuration == 0) {
             ImageView old = imageView;
@@ -381,8 +384,8 @@ public class UrlImageView extends FrameLayout {
             return;
         }
 
-        ObjectAnimator fadeOut = ObjectAnimator.ofFloat(imageView, View.ALPHA, 1f, 0f);
-        ObjectAnimator fadeIn = ObjectAnimator.ofFloat(nextImageView, View.ALPHA, 0f, 1f);
+        ObjectAnimator fadeOut = ObjectAnimator.ofFloat(imageView, View.ALPHA, 0f);
+        ObjectAnimator fadeIn = ObjectAnimator.ofFloat(nextImageView, View.ALPHA, 1f);
 
         fadeOut.setDuration(transitionDuration);
         fadeIn.setDuration(transitionDuration);
@@ -404,8 +407,9 @@ public class UrlImageView extends FrameLayout {
     }
 
     private void showError(String message) {
+        loadFailed = true;
         progressRing.setVisibility(GONE);
-        retryButton.setTooltipText(message);
+        Tooltip.attach(retryButton, message);
         errorLayout.setVisibility(VISIBLE);
     }
 
@@ -436,11 +440,11 @@ public class UrlImageView extends FrameLayout {
     public void setCircular(boolean circular) {
         this.circular = circular;
         if (imageView.getDrawable() instanceof RoundedImageDrawable roundedImageDrawable) {
-            roundedImageDrawable.setCircular(true);
+            roundedImageDrawable.setCircular(circular);
             imageView.invalidate();
         }
         if (nextImageView.getDrawable() instanceof RoundedImageDrawable roundedImageDrawable) {
-            roundedImageDrawable.setCircular(true);
+            roundedImageDrawable.setCircular(circular);
             nextImageView.invalidate();
         }
     }
@@ -465,12 +469,15 @@ public class UrlImageView extends FrameLayout {
         return normalized.contains(".hdslb.com/") || normalized.contains(".biliimg.com/");
     }
 
-    private void replaceImage(ImageView target, icyllis.modernui.graphics.drawable.Drawable drawable, Image image) {
+    private void replaceImage(ImageView target, icyllis.modernui.graphics.drawable.Drawable drawable, UiImageCache.Texture texture) {
         var previousDrawable = target.getDrawable();
         target.setImageDrawable(drawable);
         if (previousDrawable != drawable) ClientGraphicsResources.releaseDrawable(previousDrawable);
-        Image previous = image == null ? ownedImages.remove(target) : ownedImages.put(target, image);
-        if (previous != image) ClientGraphicsResources.releaseImage(previous);
+        UiImageCache.Texture previous = texture == null ? ownedImages.remove(target) : ownedImages.put(target, texture);
+        if (previous != texture) {
+            if (texture != null) texture.retain();
+            if (previous != null) previous.release();
+        }
     }
 
     private void clearImages() {
@@ -478,12 +485,6 @@ public class UrlImageView extends FrameLayout {
         replaceImage(nextImageView, null, null);
     }
 
-    private void clearLayoutListener() {
-        if (pendingLayoutListener != null) {
-            removeOnLayoutChangeListener(pendingLayoutListener);
-            pendingLayoutListener = null;
-        }
-    }
 
     private void cancelAnimation() {
         AnimatorSet animation = activeAnimation;
@@ -493,9 +494,9 @@ public class UrlImageView extends FrameLayout {
 
     public void cancelLoad() {
         publication.next();
-        clearLayoutListener();
         pendingUrl = null;
+        hasLoadedImage = false;
         cancelAnimation();
-        // Do not cancel a shared download future; its completion still releases owned results.
+        // Shared source pixels remain borrowed until each queued completion has returned.
     }
 }

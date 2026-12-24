@@ -28,14 +28,19 @@ class AudioPlaybackInfoTest {
         }
         resource.setQualityMetadata(Quality.NONE, Quality.NONE);
         assertEquals(42, info.musicId());
-        assertEquals(FormatType.FLAC, info.format());
+        assertEquals(FormatType.FLAC, info.stream().container());
         assertEquals("java/flac", info.backend());
         assertEquals(Quality.HIRES, info.requestedQuality());
-        assertEquals(Quality.LOSSLESS, info.actualQuality());
+        assertEquals(Quality.LOSSLESS, info.reportedQuality());
+        assertEquals(Quality.HIRES, info.estimatedQuality());
+        assertEquals(Quality.LOSSLESS, info.effectiveQuality());
+        assertEquals("netease", info.source());
+        assertEquals(FormatType.MP3, info.reportedType());
+        assertEquals(24, info.stream().bitsPerSample());
         assertEquals(180000, info.durationMillis());
-        assertEquals(2, info.channels());
-        assertEquals(32, info.bits());
-        assertTrue(info.floating());
-        assertFalse(info.downmixed());
+        assertEquals(2, info.output().channels());
+        assertEquals(32, info.output().bitsPerSample());
+        assertTrue(info.output().float32());
+        assertFalse(info.output().downmixed());
     }
 }

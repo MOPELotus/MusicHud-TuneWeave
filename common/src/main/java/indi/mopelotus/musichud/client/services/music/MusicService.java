@@ -20,6 +20,10 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.network.RequestResponseManager;
 import indi.mopelotus.musichud.network.payloads.requestResponseCycle.RotateNextToPlayRequest;
 import indi.mopelotus.musichud.network.payloads.requestResponseCycle.RotateNextToPlayResponse;
+import indi.mopelotus.musichud.network.payloads.requestResponseCycle.PushMusicToQueueRequest;
+import indi.mopelotus.musichud.network.payloads.requestResponseCycle.PushMusicToQueueResponse;
+import indi.mopelotus.musichud.network.payloads.requestResponseCycle.RemoveMusicFromQueueRequest;
+import indi.mopelotus.musichud.network.payloads.requestResponseCycle.RemoveMusicFromQueueResponse;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.state.IIdlePlaySourceState;
 import indi.mopelotus.musichud.beans.state.IMusicTrackState;
@@ -316,7 +320,7 @@ public class MusicService implements IClientMusicService {
                 () -> favoriteIntelligenceState.accepts(generation, source)
                         && expectedConnection.same(captureQueueSubmissionScope()))
                 .result().whenComplete((result, error) -> {
-                    if (error != null || result == QueueSubmissionGate.Result.REJECTED)
+                    if (error != null || !result.submitted())
                         disableFavoriteIntelligenceIfCurrent(generation, source);
                 });
     }
@@ -480,14 +484,6 @@ public class MusicService implements IClientMusicService {
         return a.queueUniqueID().equals(b.queueUniqueID());
     }
 
-    @Override
-    public void sendPushMusicToQueue(MusicDetail musicDetail) {
-        // Preserve the existing binary entry point; both APIs use the same final admission gate.
-        submitMusicToQueue(musicDetail).result().whenComplete((result, error) -> {
-            if (error != null || result == QueueSubmissionGate.Result.REJECTED)
-                MusicHud.LOGGER.warn("Queue request rejected: the client connection is not ready");
-        });
-    }
 
     private QueueSubmissionGate.Scope captureQueueSubmissionScope() {
         var minecraft = Minecraft.getInstance();
@@ -503,11 +499,28 @@ public class MusicService implements IClientMusicService {
     /** The caller may invalidate a prepared selection before it reaches the client thread. */
     public QueueSubmissionGate.Submission submitMusicToQueue(MusicDetail musicDetail,
                                                              java.util.function.BooleanSupplier currentAction) {
+        var request = new PushMusicToQueueRequest(musicDetail);
+        var gate = queueSubmissionGate(currentAction, new ClientPushMusicToQueueMessage(musicDetail));
+        if (supportsQueueRequest(request)) return gate.submitAcknowledged(() -> RequestResponseManager.send(
+                        request, PushMusicToQueueResponse.class, Duration.ofSeconds(30))
+                .thenApply(PushMusicToQueueResponse::getResult));
+        // Older peers have no request channel: preserve one-way semantics, never retry a mutation.
+        return gate.submit(() -> clientNetworkService.sendToServer(new ClientPushMusicToQueueMessage(musicDetail)));
+    }
+
+    private boolean supportsQueueRequest(indi.mopelotus.musichud.network.payloads.C2SPayload request) {
+        return ClientConnectionRouting.usesLocalMembership(Minecraft.getInstance().getCurrentServer() == null,
+                ConnectionManager.getInstance().getMode(), MusicHud.getConnectStatus())
+                || ((VanillaClientNetworkService) clientNetworkService).isNetworkChannelReady(request);
+    }
+
+    private QueueSubmissionGate queueSubmissionGate(java.util.function.BooleanSupplier currentAction,
+                                                     indi.mopelotus.musichud.network.payloads.C2SPayload payload) {
         var minecraft = Minecraft.getInstance();
         var manager = ConnectionManager.getInstance();
         // Always enqueue, even on the MC thread: callers may hold MusicService's lock.
         // The final action takes the existing connection owner lock, never service -> owner inline.
-        var gate = new QueueSubmissionGate(manager, minecraft::schedule, this::captureQueueSubmissionScope, () -> {
+        return new QueueSubmissionGate(manager, minecraft::schedule, this::captureQueueSubmissionScope, () -> {
             var listener = minecraft.getConnection();
             if (!currentAction.getAsBoolean() || !clientConfig.getEnable()
                     || minecraft.player == null || minecraft.level == null
@@ -519,17 +532,32 @@ public class MusicService implements IClientMusicService {
             if (route == ClientConnectionRouting.Route.REMOTE)
                 return mode == ConnectionMode.EXTERNAL
                         && ((VanillaClientNetworkService) clientNetworkService)
-                        .isNetworkChannelReady(new ClientPushMusicToQueueMessage(musicDetail));
+                        .isNetworkChannelReady(payload);
             return route == ClientConnectionRouting.Route.LOCAL
                     && ClientConnectionRouting.usesLocalMembership(
                     !remote, mode, MusicHud.getConnectStatus());
         });
-        return gate.submit(() -> clientNetworkService.sendToServer(new ClientPushMusicToQueueMessage(musicDetail)));
     }
 
     @Override
     public void sendRemoveMusicFromQueue(int index, QueueItem item) {
-        clientNetworkService.sendToServer(new ClientRemoveMusicFromQueueMessage(index, item.musicDetail().getId(), item.queueUniqueID()));
+        var request = new RemoveMusicFromQueueRequest(item.musicDetail().getId(), item.queueUniqueID());
+        var legacy = new ClientRemoveMusicFromQueueMessage(index, item.musicDetail().getId(), item.queueUniqueID());
+        var gate = queueSubmissionGate(() -> true, legacy);
+        QueueSubmissionGate.Submission submission = supportsQueueRequest(request)
+                ? gate.submitAcknowledged(() -> RequestResponseManager.send(request,
+                        RemoveMusicFromQueueResponse.class, Duration.ofSeconds(10)).thenApply(RemoveMusicFromQueueResponse::getResult))
+                : gate.submit(() -> clientNetworkService.sendToServer(legacy));
+        submission.result().whenComplete((result, error) -> MuiModApi.postToUiThread(() -> {
+            if (!submission.current().getAsBoolean()) return;
+            String message = submission.message().get();
+            if (error != null || result == QueueSubmissionGate.Result.REJECTED)
+                message = MusicHud.MOD_ID + ".text.queueConnectionNotReady";
+            if (message == null || message.isBlank()) return;
+            var decor = UIManager.getInstance().getDecorView();
+            if (decor != null) ToastUtil.showOnUiThread(Toast.makeText(decor.getContext(),
+                    message.startsWith(MusicHud.MOD_ID + ".") ? I18n.get(message) : message, Toast.LENGTH_SHORT));
+        }));
     }
 
     @Override

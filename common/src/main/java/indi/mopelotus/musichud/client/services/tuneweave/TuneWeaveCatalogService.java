@@ -43,13 +43,14 @@ final class TuneWeaveCatalogService {
     private final TuneWeaveAccountService account;
     private record PageKey(AccountScope account, String path) {}
     private final ResumableOffsetCollection<PageKey, MusicDetail> pages = new ResumableOffsetCollection<>();
+    private final ArtistPageCache artistPages = new ArtistPageCache();
 
     private final PagedCollectionLoader videoPages;
     boolean isFavoritePlaylist(Playlist playlist) {
         return account.isFavoritePlaylist(playlist);
     }
 
-    void clear() { pages.clear(); videoPages.clear(); }
+    void clear() { pages.clear(); videoPages.clear(); artistPages.clear(); }
 
     Album loadKnownAlbumForImport(String reference) {
         TuneWeavePlatform platform = platform(reference);
@@ -189,6 +190,22 @@ final class TuneWeaveCatalogService {
         return entities.toArtist(platform, unwrap(gateway.requestForPlatform(
                 platform, "GET", "/v1/artists/"
                         + TuneWeaveApiClient.encodePathSegment(reference), Map.of(), null).data()));
+    }
+
+    java.util.concurrent.CompletableFuture<TuneWeaveClientService.ArtistPage> artistPageAsync(
+            String reference, int offset, boolean albums, boolean newest) {
+        TuneWeavePlatform platform = platform(reference);
+        String order = albums ? "" : artistOrder(platform, newest);
+        var key = new ArtistPageCache.Key(entities.accountScope(platform), gateway.accountIdentity(platform),
+                entities.captureEpoch(), reference, albums, order, offset);
+        var fetch = gateway.capture(entities.capture(() -> artistPage(reference, offset, albums, newest)));
+        return artistPages.load(key, () -> java.util.concurrent.CompletableFuture.supplyAsync(
+                fetch, indi.mopelotus.musichud.MusicHud.EXECUTOR));
+    }
+
+    void invalidateArtistPages(String reference, boolean albums, boolean newest) {
+        String order = albums ? "" : artistOrder(platform(reference), newest);
+        artistPages.invalidate(reference, albums, order);
     }
 
     TuneWeaveClientService.ArtistPage artistPage(String reference, int offset, boolean albums, boolean newest) {

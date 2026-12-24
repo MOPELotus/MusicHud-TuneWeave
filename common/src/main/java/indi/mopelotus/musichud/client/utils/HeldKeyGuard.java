@@ -5,12 +5,12 @@ import net.minecraft.client.KeyMapping;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * Turns the click stream the game produces for a held key into one action per press: GLFW repeats
  * presses while a key is held, so a toggle or queue-advancing binding would otherwise fire ~30 times
  * per second.
+ * Ported from Ephern/MusicHud 7cd9e2fb (LGPL-3.0).
  */
 public final class HeldKeyGuard {
     private final Map<KeyMapping, Boolean> held = Collections.synchronizedMap(new IdentityHashMap<>());
@@ -22,10 +22,10 @@ public final class HeldKeyGuard {
      *                  tick's clicks were consumed, so a repeat that was queued in the same tick as
      *                  the release cannot be mistaken for a fresh press
      */
-    public void run(KeyMapping mapping, boolean releasing, Consumer<KeyMapping> action) {
+    public void run(KeyMapping mapping, boolean releasing, Runnable action) {
         while (mapping.consumeClick()) {
             if (held.putIfAbsent(mapping, Boolean.TRUE) == null) {
-                action.accept(mapping);
+                action.run();
             }
         }
         if (releasing) {

@@ -96,6 +96,7 @@ public class Keybinds implements ClientRegister {
                 clientConfig.save();
                 MainFragment.refreshCoverScale();
                 ToastUtil.show(getVolumeToastString());
+                indi.mopelotus.musichud.client.ui.components.volume.VolumeUiController.getInstance().refresh();
             });
         });
         service.register(increaseVolume, () -> {
@@ -104,6 +105,7 @@ public class Keybinds implements ClientRegister {
                 clientConfig.save();
                 MainFragment.refreshCoverScale();
                 ToastUtil.show(getVolumeToastString());
+                indi.mopelotus.musichud.client.ui.components.volume.VolumeUiController.getInstance().refresh();
             });
         });
         service.register(decreaseVolume, () -> {
@@ -112,6 +114,7 @@ public class Keybinds implements ClientRegister {
                 clientConfig.save();
                 MainFragment.refreshCoverScale();
                 ToastUtil.show(getVolumeToastString());
+                indi.mopelotus.musichud.client.ui.components.volume.VolumeUiController.getInstance().refresh();
             });
         });
     }

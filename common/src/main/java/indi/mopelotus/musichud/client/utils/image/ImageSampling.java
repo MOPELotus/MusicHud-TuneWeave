@@ -13,9 +13,9 @@ public final class ImageSampling {
         int sample = Math.min(256, Math.min(width, height));
         int originX = (width - sample) / 2;
         int originY = (height - sample) / 2;
-        int[] pixels = new int[sample * sample];
+        int[] pixels;
         try {
-            bitmap.getPixels(pixels, 0, sample, originX, originY, sample, sample);
+            pixels = ImageDownscale.readPixels(bitmap, originX, originY, sample, sample);
         } catch (RuntimeException failure) {
             return false;
         }

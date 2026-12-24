@@ -127,6 +127,7 @@ public final class ClientGraphicsResources {
 
     /** UI owner destruction, before the host releases its recording context. */
     public static void finishUiShutdown() {
+        UiImageCache.clear();
         UI.close();
         ImageUtils.clearIconCache();
         PlatformIconUtils.clearCache();

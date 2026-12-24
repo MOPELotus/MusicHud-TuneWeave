@@ -38,7 +38,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
  */
 public class SegmentedBar extends FrameLayout {
     public static final int COMPACT_CORNER_RADIUS_DP = 6;
-    public static final int COMPACT_WIDTH_DP = 28;
+    public static final int COMPACT_WIDTH_DP = 30;
     public static final int COMPACT_HEIGHT_DP = 30;
     private static final int ITEM_HEIGHT_DP = 40;
     private static final int ITEM_MIN_WIDTH_DP = 40;
@@ -144,6 +144,7 @@ public class SegmentedBar extends FrameLayout {
         }
 
         InsetBackgroundFactory.builder()
+                .backgroundColor(compact ? Theme.GHOST_BUTTON_STATES : Theme.GHOST_CHECK_BUTTON_STATES)
                 .padding(new InsetBackgroundFactory.Padding(dp(2), dp(1), dp(2), dp(1)))
                 .cornerRadius(dp(compact ? COMPACT_CORNER_RADIUS_DP : 14)).inset(dp(1)).build()
                 .applyBackgroundTo(button);

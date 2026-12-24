@@ -40,7 +40,7 @@ final class ImageDownscale {
         }
     }
 
-    private static int[] readPixels(Bitmap source, int x, int y, int width, int height) {
+    static int[] readPixels(Bitmap source, int x, int y, int width, int height) {
         // Buffer copies preserve storage format and alpha type. Normalize other inputs in
         // one bitmap-to-bitmap copy so the filter always receives straight RGBA bytes.
         if (source.getFormat() != Bitmap.Format.RGBA_8888 || source.isPremultiplied()

@@ -31,12 +31,17 @@ public final class CommonInitializer {
         modEventBus.register(this);
 
         boolean inClient = FMLEnvironment.getDist().isClient();
-        if (inClient) indi.mopelotus.musichud.client.compat.ModernUiHost.isLumen();
         MusicHud.setCurrentEnvironment(Environment.of(
                 inClient ? Environment.Side.CLIENT : Environment.Side.SERVER,
                 Environment.Platform.NEOFORGE
         ));
         MusicHud.setConfigDirectory(FMLPaths.CONFIGDIR.get());
+        if (inClient && !indi.mopelotus.musichud.client.ui.ModernUiSupport.available()) {
+            container.registerExtensionPoint(IConfigScreenFactory.class, new ConfigScreenFactory());
+            indi.mopelotus.musichud.client.config.UnavailableUiKeybind.register();
+            modEventBus.register(NeoForgeKeyRegistryService.getInstance());
+            return;
+        }
         ServerConfigDefinition.getInstance().load();
         if (inClient) {
             ClientConfigDefinition.getInstance().load();
@@ -61,6 +66,8 @@ public final class CommonInitializer {
 
     @SubscribeEvent
     private void onRegisterPayloadHandlers(final RegisterPayloadHandlersEvent event) {
+        if (FMLEnvironment.getDist().isClient()
+                && !indi.mopelotus.musichud.client.ui.ModernUiSupport.available()) return;
         NeoForgeNetworkManager.getInstance().onRegisterPayloadHandlers(event);
     }
 

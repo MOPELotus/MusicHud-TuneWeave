@@ -7,7 +7,10 @@ import java.util.function.Supplier;
 
 /** One queue action belongs to the connection and account where it was requested; never replay it. */
 public final class QueueSubmissionGate {
-    public enum Result { SUBMITTED, REJECTED }
+    public enum Result {
+        SUBMITTED, ACCEPTED, REJECTED, SERVER_REJECTED, EXPIRED;
+        public boolean submitted() { return this == SUBMITTED || this == ACCEPTED; }
+    }
     public record Scope(Object connection, Object player, int generation, Object account) {
         boolean same(Scope other) {
             return connection != null && player != null && other != null
@@ -15,7 +18,9 @@ public final class QueueSubmissionGate {
                     && generation == other.generation && account == other.account;
         }
     }
-    public record Submission(CompletableFuture<Result> result, BooleanSupplier current) {}
+    public record Submission(CompletableFuture<Result> result, BooleanSupplier current, Supplier<String> message) {
+        public Submission(CompletableFuture<Result> result, BooleanSupplier current) { this(result, current, () -> ""); }
+    }
     private final Object owner;
     private final Executor client;
     private final Supplier<Scope> scope;
@@ -47,5 +52,28 @@ public final class QueueSubmissionGate {
             });
         } catch (RuntimeException error) { result.completeExceptionally(error); }
         return new Submission(result, current);
+    }
+
+    /** Preserve admission ordering, but do not report success before the server acknowledges it. */
+    public Submission submitAcknowledged(Supplier<CompletableFuture<indi.mopelotus.musichud.beans.music.actions.MessagedResult<Void>>> send) {
+        var response = new CompletableFuture<indi.mopelotus.musichud.beans.music.actions.MessagedResult<Void>>();
+        var message = new java.util.concurrent.atomic.AtomicReference<>("");
+        Submission admission = submit(() -> send.get().whenComplete((value, error) -> {
+            if (error != null) response.completeExceptionally(error); else response.complete(value);
+        }));
+        var result = admission.result().thenCompose(outcome -> {
+            if (outcome != Result.SUBMITTED) return CompletableFuture.completedFuture(outcome);
+            return response.handle((value, error) -> {
+                if (!admission.current().getAsBoolean()) return Result.EXPIRED;
+                if (error != null) {
+                    message.set(indi.mopelotus.musichud.ProjectIdentity.MOD_ID + ".text.queueResultUnknown");
+                    return Result.SERVER_REJECTED;
+                }
+                message.set(value.message());
+                return value.actionResult() == indi.mopelotus.musichud.beans.music.actions.ActionResult.SUCCESS
+                        ? Result.ACCEPTED : Result.SERVER_REJECTED;
+            });
+        });
+        return new Submission(result, admission.current(), message::get);
     }
 }

@@ -20,6 +20,7 @@ import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 
@@ -274,10 +275,7 @@ public class Modal {
                 @Override
                 public void onAnimationEnd(@NotNull Animator animation) {
                     if (isDismissing || !card.isAttachedToWindow()) return;
-                    LayoutTransition layoutTransition = new LayoutTransition();
-                    LayoutTransitionReflow.attach(layoutTransition);
-                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-                    card.setLayoutTransition(layoutTransition);
+                    card.setLayoutTransition(StagedLayoutTransition.standard());
                 }
             });
             currentAnimation.start();

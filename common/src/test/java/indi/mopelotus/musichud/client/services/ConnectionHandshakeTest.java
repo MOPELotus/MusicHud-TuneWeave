@@ -203,6 +203,57 @@ class ConnectionHandshakeTest {
         assertEquals(List.of(99), sent);
     }
 
+    @Test void automaticTimeoutsFollowUpstreamThreeAttemptScheduleAndManualOnlySendsOnce() {
+        for (boolean automatic : List.of(false, true)) {
+            var fixture = new Fixture(true);
+            var tasks = new ArrayList<Runnable>();
+            var delays = new ArrayList<Long>();
+            int[] sent = {0};
+            fixture.handshake.connect(automatic, () -> true, () -> sent[0]++, (delay, task) -> {
+                delays.add(delay); tasks.add(task);
+            });
+            assertEquals(1, sent[0]);
+            tasks.removeFirst().run();
+            if (automatic) {
+                assertEquals(2, sent[0]);
+                tasks.removeFirst().run(); // Second timeout waits before the last retry.
+                assertEquals(2, sent[0]);
+                tasks.removeFirst().run();
+                assertEquals(3, sent[0]);
+                tasks.removeFirst().run();
+            }
+            assertTrue(tasks.isEmpty());
+            assertEquals(automatic ? List.of(3000L, 3000L, 3000L, 3000L) : List.of(3000L), delays);
+            assertEquals(ConnectionMode.ISOLATED, fixture.mode);
+            assertEquals(1, fixture.localJoins);
+        }
+    }
+
+    @Test void pendingAutomaticRetriesCannotReconnectAfterAcceptanceOrLifecycleInvalidation() {
+        for (String change : List.of("accepted", "refused", "isolate", "invalidate", "player", "connection", "disabled")) {
+            var fixture = new Fixture(false);
+            var tasks = new ArrayList<Runnable>();
+            int[] sent = {0};
+            fixture.handshake.connect(true, () -> true, () -> sent[0]++, (delay, task) -> tasks.add(task));
+            tasks.removeFirst().run(); // first retry is immediate
+            tasks.removeFirst().run(); // delay before third attempt
+            switch (change) {
+                case "accepted", "refused" -> {
+                    fixture.handshake.receive(ConnectResponse.current(change.equals("accepted")), fixture.player);
+                    fixture.drain();
+                }
+                case "isolate" -> fixture.handshake.isolate();
+                case "invalidate" -> fixture.handshake.invalidate();
+                case "player" -> fixture.player = new Object();
+                case "connection" -> fixture.connection = new Object();
+                case "disabled" -> fixture.enabled = false;
+            }
+            tasks.removeFirst().run();
+            assertEquals(2, sent[0], change);
+            assertTrue(tasks.isEmpty(), change);
+        }
+    }
+
     private static final class Fixture implements ConnectionHandshake.Effects {
         final ConnectionHandshake handshake = new ConnectionHandshake(this, this);
         final List<Runnable> queue = new ArrayList<>();

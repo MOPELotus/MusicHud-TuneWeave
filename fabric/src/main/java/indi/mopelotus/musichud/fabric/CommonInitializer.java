@@ -18,6 +18,10 @@ public final class CommonInitializer implements ModInitializer {
         boolean inClient = FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT;
         MusicHud.setCurrentEnvironment(Environment.of(inClient ? Environment.Side.CLIENT : Environment.Side.SERVER, Environment.Platform.FABRIC));
         MusicHud.setConfigDirectory(FabricLoader.getInstance().getConfigDir());
+        if (inClient && !indi.mopelotus.musichud.client.ui.ModernUiSupport.available()) {
+            indi.mopelotus.musichud.client.config.UnavailableUiKeybind.register();
+            return;
+        }
         ServerConfigDefinition.getInstance().load();
         if (inClient) {
             ClientConfigDefinition.getInstance().load();

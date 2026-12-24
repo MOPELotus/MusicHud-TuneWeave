@@ -13,6 +13,8 @@ public class ConfigScreenFactory implements IConfigScreenFactory {
     @Override
     @NotNull
     public Screen createScreen(@NotNull ModContainer container, @NotNull Screen modListScreen) {
+        if (!indi.mopelotus.musichud.client.ui.ModernUiSupport.available())
+            return new indi.mopelotus.musichud.client.ui.screen.ModernUiRequiredScreen(modListScreen);
         var fragment = new MainFragment();
         fragment.setDefaultSelectedIndex(3); // Setting page
         return MusicHudScreen.createScreen(fragment, null, modListScreen, MusicHud.DISPLAY_NAME);

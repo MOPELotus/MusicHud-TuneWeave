@@ -26,7 +26,7 @@ import indi.mopelotus.musichud.client.ui.hud.layout.doc.LayoutIssue;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.NodeDoc;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.PresetDraft;
 import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
-import indi.mopelotus.musichud.client.ui.layouts.FlexWrapLayout;
+import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
 import indi.mopelotus.musichud.client.ui.layouts.DraggableFlexWrapLayout;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;

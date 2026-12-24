@@ -9,6 +9,9 @@ public interface AudioDecoder extends AutoCloseable {
 
     default String backendName() { return getClass().getSimpleName(); }
 
+    /** Metadata from already opened bytes only. Must not read samples or fetch another resource. */
+    indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo();
+
     /** Playback only. Probing and metadata reads must never trigger a whole-media download. */
     default void startReadAhead(java.util.concurrent.Executor executor) {}
 
