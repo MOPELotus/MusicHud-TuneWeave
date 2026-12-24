@@ -46,6 +46,36 @@ public final class ConnectionHandshake {
         }
     }
 
+    /** Upstream Beta 1 policy: three automatic attempts, one manual attempt, 3s timeouts.
+     * Keep one identity across retries: late replies from this sequence are still valid. */
+    public void connect(boolean automatic, java.util.function.BooleanSupplier ready, Runnable send,
+                        java.util.function.BiConsumer<Long, Runnable> schedule) {
+        synchronized (lock) {
+            begin();
+            sendAttempt(pending, 1, automatic ? 3 : 1, ready, send, schedule);
+        }
+    }
+
+    private void sendAttempt(Attempt attempt, int number, int maximum,
+                             java.util.function.BooleanSupplier ready, Runnable send,
+                             java.util.function.BiConsumer<Long, Runnable> schedule) {
+        if (!isCurrent(attempt, effects.player())) return;
+        sendWhenReady(ready, send);
+        schedule.accept(3000L, () -> {
+            synchronized (lock) {
+                if (!isCurrent(attempt, effects.player())) return;
+                if (number == maximum) { timeout(); return; }
+                Runnable retry = () -> {
+                    synchronized (lock) {
+                        sendAttempt(attempt, number + 1, maximum, ready, send, schedule);
+                    }
+                };
+                if (number == 1) retry.run();
+                else schedule.accept(3000L, retry);
+            }
+        });
+    }
+
     public void invalidate() {
         synchronized (lock) { pending = retired = null; pendingSend = null; }
     }

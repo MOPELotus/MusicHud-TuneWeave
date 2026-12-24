@@ -239,7 +239,7 @@ public class LoginService implements IClientLoginService {
                                     && clientConfig.getBlackList().stream().noneMatch(i -> Pattern.matches(i, currentServer.ip)))
                                     || (connectServerFilterType == AutoConnectServerFilterType.WHITE_LIST
                                     && clientConfig.getWhiteList().stream().anyMatch(i -> Pattern.matches(i, currentServer.ip)))) {
-                                IConnectionManager.getInstance().connectToExternalServer();
+                                IConnectionManager.getInstance().autoConnectToExternalServer();
                             } else {
                                 IConnectionManager.getInstance().launchIsolated();
                             }
@@ -248,7 +248,7 @@ public class LoginService implements IClientLoginService {
                         }
                     } else {
                         // Single Player: try external first, fall back to isolated on timeout
-                        IConnectionManager.getInstance().connectToExternalServer();
+                        IConnectionManager.getInstance().autoConnectToExternalServer();
                     }
                 });
             });
