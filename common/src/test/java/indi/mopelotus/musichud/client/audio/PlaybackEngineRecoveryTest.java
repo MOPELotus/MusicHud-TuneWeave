@@ -11,6 +11,49 @@ import java.util.function.BiConsumer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlaybackEngineRecoveryTest {
+    @Test void timedOutRefreshRejectsLatePcmAndRetainsListeningHistoryForTheNextRevision() throws Exception {
+        var owner = engine();
+        var session = session();
+        set(owner, "currentPlaybackSession", session);
+        var handoff = new PlaybackHandoff<PlaybackEngine>(Runnable::run, ignored -> {}, () -> 0, 0);
+        handoff.begin(owner, lane -> CompletableFuture.completedFuture(session.startTime())).join();
+
+        var ledger = (PlaybackListeningLedger) get(owner, "listeningLedger");
+        ledger.begin(0, session.sessionId(), session.resourceInfo().getResolvedTrackReference());
+        ledger.queue(0, 1, 60_000, 1000, true);
+        ledger.observe(0, 12, true);
+        var submissions = (PlaybackSubmissionGate) get(owner, "scrobbleGate");
+        submissions.activate(0, session.sessionId());
+        assertTrue(submissions.claim(0, true));
+        var download = new CompletableFuture<Void>();
+        var playing = new CompletableFuture<Void>();
+        set(owner, "downloadFuture", download);
+        set(owner, "playingFuture", playing);
+        var pcm = (PcmPlaybackBuffer) get(owner, "pcm");
+        var old = pcm.reset(0);
+        var fragment = new PcmPlaybackBuffer.Chunk(new byte[16], 0x1103, 8000, 0);
+        assertTrue(pcm.offer(old, fragment));
+        assertFalse(pcm.readyToStart(old));
+
+        var gate = (PlaybackStartGate) get(owner, "startGate");
+        var started = gate.begin();
+        var refresh = handoff.begin(owner, lane -> started);
+        var failure = assertThrows(ExecutionException.class, () -> refresh.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(TimeoutException.class, failure.getCause());
+        assertTrue(started.isCancelled());
+        assertFalse(started.complete(session.startTime()));
+        assertTrue(download.isCancelled());
+        assertTrue(playing.isCancelled());
+        assertFalse(pcm.offer(old, fragment));
+        assertEquals(0, pcm.queuedChunks());
+        assertSame(owner, handoff.current());
+        assertSame(session, owner.session());
+        assertEquals(StreamAudioPlayer.Status.ERROR, owner.getStatus());
+        assertEquals(12_000, ledger.playedMillis(pcm.token().generation()));
+        assertTrue(submissions.isClaimed(pcm.token().generation()));
+        handoff.stop();
+    }
+
     @Test void delayedStarterCannotRollBackAnAppliedRevisionOrARecoveryCheckpoint() throws Exception {
         var original = engine();
         PlaybackSession first = session();
