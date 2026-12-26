@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.client.services.tuneweave;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
@@ -373,10 +374,7 @@ final class TuneWeaveAuthenticationService {
                     Map.of("platform", session.platform().apiName()), null).data());
             JsonObject user = detail.has("user") && detail.get("user").isJsonObject()
                     ? detail.getAsJsonObject("user") : new JsonObject();
-            String userId = string(user, "id");
-            if (!isBlank(userId) && !TuneWeaveIdentity.userIdFromReference(session.platform(), userId)
-                    .equals(TuneWeaveIdentity.userIdFromReference(session.platform(), session.userId())))
-                throw new TuneWeaveApiClient.TuneWeaveException("Account profile does not match session", false);
+            validateSupplementalUser(session, user);
             return new TuneWeaveSession(session.platform(),
                     session.userId(),
                     prefer(session.nickname(), string(user, "name")),
@@ -388,6 +386,29 @@ final class TuneWeaveAuthenticationService {
             }
             return session;
         }
+    }
+
+    private static void validateSupplementalUser(TuneWeaveSession session, JsonObject user) {
+        if (session.platform() == TuneWeavePlatform.QQ) {
+            // TuneWeave resolves the signed-in Music ID to an encrypted UIN for /account/profile.
+            // Only the display fields use that public profile. The verified session owns the account ID.
+            String platform = session.platform().apiName();
+            String id = profileString(user, "id");
+            if (id.isBlank() || id.length() > 512 || id.chars().anyMatch(Character::isISOControl)
+                    || !platform.equals(profileString(user, "platform"))
+                    || !(platform + ":" + id).equals(profileString(user, "ref")))
+                throw new TuneWeaveApiClient.TuneWeaveException("Invalid QQ account profile reference", false);
+            return;
+        }
+        String id = string(user, "id");
+        if (!isBlank(id) && !TuneWeaveIdentity.userIdFromReference(session.platform(), id)
+                .equals(TuneWeaveIdentity.userIdFromReference(session.platform(), session.userId()))) {
+            throw new TuneWeaveApiClient.TuneWeaveException("Account profile does not match session", false);
+        }
+    }
+
+    private static String profileString(JsonObject user, String key) {
+        return user.get(key) instanceof JsonPrimitive value && value.isString() ? value.getAsString() : "";
     }
 
     private static JsonObject clientModeBody(TuneWeavePlatform platform) {
