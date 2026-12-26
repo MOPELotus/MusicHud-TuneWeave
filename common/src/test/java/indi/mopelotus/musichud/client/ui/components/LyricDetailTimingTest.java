@@ -14,6 +14,16 @@ class LyricDetailTimingTest {
     @TempDir Path fixtures;
     private final LayoutTestContext context = new LayoutTestContext();
 
+    @Test void fullLineHighlightStartsThreeHundredMillisAfterTheScrollNotification() {
+        Duration notified = Duration.ofMillis(9500);
+        assertTrue(LyricHighlightTextView.fullLineHighlightFraction(notified.plusMillis(299), notified) < 0f);
+        assertEquals(0f, LyricHighlightTextView.fullLineHighlightFraction(notified.plusMillis(300), notified));
+        assertEquals(.5f, LyricHighlightTextView.fullLineHighlightFraction(notified.plusMillis(450), notified));
+        assertEquals(1f, LyricHighlightTextView.fullLineHighlightFraction(notified.plusMillis(600), notified));
+        Duration resumed = Duration.ofMillis(11100);
+        assertEquals(0f, LyricHighlightTextView.fullLineHighlightFraction(resumed.plusMillis(300), resumed));
+    }
+
     @Test void unknownTrackDurationAfterStopCannotBreakEmphasisAndKnownLineDurationStillWins() throws Exception {
         try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, context, java.util.Map.of(), java.util.Set.of("indi.mopelotus.musichud.client.ui.components.LyricLineView"))) {
             Class<?> type = e.productionClass("indi.mopelotus.musichud.client.ui.components.LyricLineView");
