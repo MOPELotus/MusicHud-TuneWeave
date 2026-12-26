@@ -25,6 +25,7 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
         void play(int source); void stop(int source);
         int unqueue(int source); void queue(int source, int buffer);
         void upload(int buffer, int format, byte[] pcm, int sampleRate);
+        default SourcePcmClock.Reading pcmClock(int source, int sampleRate) { return null; }
         default <T> T guarded(Supplier<T> operation) { return operation.get(); }
     }
     static final Driver LWJGL = new Driver() {
@@ -52,10 +53,16 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
             direct.put(pcm).flip();
             AL10.alBufferData(buffer, format, direct, sampleRate);
         }
+        public SourcePcmClock.Reading pcmClock(int source, int sampleRate) {
+            return SourcePcmClock.query(source, sampleRate);
+        }
         public <T> T guarded(Supplier<T> operation) { return SoundEngineEpoch.guarded(operation); }
     };
 
     private final Driver driver;
+    private final PlaybackSpectrumSession spectrum;
+    private final PlaybackLedger ledger = new PlaybackLedger();
+    private long spectrumSource;
     private final long context;
     private final long generation;
     private final ArrayList<Integer> buffers = new ArrayList<>();
@@ -67,7 +74,12 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
     private int sampleRate = -1;
 
     OpenAlPlaybackDevice(Driver driver, int capacity) {
+        this(driver, capacity, null);
+    }
+
+    OpenAlPlaybackDevice(Driver driver, int capacity, PlaybackSpectrumSession spectrum) {
         this.driver = driver;
+        this.spectrum = spectrum;
         context = driver.context(); generation = driver.generation();
         try {
             call("alGenSources", () -> source = driver.createSource());
@@ -106,6 +118,13 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
         run("alBufferData", () -> driver.upload(buffer, format, pcm, sampleRate));
         run("alSourceQueueBuffers", () -> driver.queue(source, buffer));
         free.removeFirst();
+        if (spectrum != null) {
+            // Keep references to the actual converted device bytes. The decoder queue can
+            // carry a different channel count and bit depth, especially after a fallback.
+            ledger.fedBytes.addAndGet(pcm.length);
+            ledger.add(new PlaybackLedger.LedgerEntry(ByteBuffer.wrap(pcm), format, sampleRate, pcm.length,
+                    pcm.length / OpenAlFormatSelector.frameSize(format)));
+        }
     }
     List<Integer> processed() {
         int count = call("processed buffers", () -> driver.sourceInt(source, AL10.AL_BUFFERS_PROCESSED));
@@ -117,6 +136,7 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
             if (!buffers.contains(buffer) || free.contains(buffer))
                 throw new OpenAlFailure(OpenAlFailure.Kind.DEVICE_LOST, "buffer identity", 0, context, generation);
             result.add(buffer); free.addLast(buffer);
+            if (spectrum != null) ledger.removeHead();
         }
         return result;
     }
@@ -137,6 +157,45 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
             run("alSourcePlay", () -> driver.play(source));
         return true;
     }
+    /** Read-only visualization tap. Never use the estimated DAC time for the public timeline. */
+    void captureSpectrum(float gain, boolean muted) {
+        if (spectrum == null) return;
+        if (muted) {
+            if (spectrumSource != 0) spectrum.onPcm(spectrumSource, null, true);
+            return;
+        }
+        if (!(gain > 0) || ledger.peekFirst() == null) {
+            suspendSpectrum();
+            return;
+        }
+        SourcePcmClock.Reading reading;
+        try {
+            reading = call("PCM clock", () -> driver.pcmClock(source, sampleRate));
+        } catch (RuntimeException unavailable) {
+            // Optional clock diagnostics must not stop or reopen a working audio source.
+            suspendSpectrum();
+            return;
+        }
+        if (reading == null || reading.sampleOffset() < 0 || !current()) {
+            suspendSpectrum();
+            return;
+        }
+        ByteBuffer window = ledger.pcmWindow(reading.sampleOffset(), PlaybackSpectrumMixer.CAPTURE_FRAMES);
+        if (!window.hasRemaining()) return;
+        long firstFrame = (ledger.fedBytes.get() - ledger.queuedBytes.get())
+                / OpenAlFormatSelector.frameSize(format) + reading.sampleOffset();
+        if (spectrumSource == 0) spectrumSource = spectrum.open();
+        spectrum.onPcm(spectrumSource, new PcmChunk(window, format, sampleRate,
+                firstFrame, gain, reading.capturedNanos()), false);
+    }
+
+    void suspendSpectrum() {
+        if (spectrumSource != 0) {
+            spectrum.close(spectrumSource);
+            spectrumSource = 0;
+        }
+    }
+
     private void run(String operation, Runnable action) { call(operation, () -> { action.run(); return null; }); }
     private <T> T call(String operation, Supplier<T> action) {
         return driver.guarded(() -> {
@@ -169,6 +228,8 @@ final class OpenAlPlaybackDevice implements AutoCloseable {
             });
         } finally {
             closed = true;
+            suspendSpectrum();
+            ledger.resetQueue();
             OwnedAudioSources.INSTANCE.release(lease);
             lease = null;
             free.clear(); buffers.clear();
