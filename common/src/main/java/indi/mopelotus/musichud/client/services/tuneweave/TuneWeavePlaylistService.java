@@ -7,7 +7,6 @@ import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
-import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
@@ -77,13 +76,12 @@ final class TuneWeavePlaylistService {
             var owner = TuneWeaveReference.platform(playlist.getSourceRef());
             if (owner != TuneWeaveReference.platform(musicDetail.getSourceRef()))
                 throw new IllegalArgumentException("Favorite track platform mismatch");
-            var scope = entities.accountScope(owner);
             try {
                 setTrackFavorite(musicDetail, add);
+                catalog.invalidatePlaylist(owner, playlist);
             } catch (TuneWeaveApiClient.TuneWeaveException error) {
                 if (UnconfirmedFavoriteWrite.reportedBy(error)) {
-                    catalog.clear();
-                    MusicEntityCache.invalidatePlaylist(scope, playlist);
+                    catalog.invalidatePlaylist(owner, playlist);
                     throw new UnconfirmedFavoriteWrite(error);
                 }
                 throw error;
@@ -99,6 +97,7 @@ final class TuneWeavePlaylistService {
         gateway.requestForPlatform(platform, add ? "POST" : "DELETE", "/v1/playlists/"
                 + TuneWeaveApiClient.encodePathSegment(playlist.getSourceRef()) + itemPath,
                 Map.of(), body);
+        catalog.invalidatePlaylist(platform, playlist);
     }
 
     Playlist create(String name, boolean privatePlaylist) {
@@ -137,6 +136,7 @@ final class TuneWeavePlaylistService {
         TuneWeavePlatform platform = platform(playlist.getSourceRef());
         gateway.requestForPlatform(platform, "PATCH", "/v1/playlists/"
                 + TuneWeaveApiClient.encodePathSegment(playlist.getSourceRef()), Map.of(), body);
+        catalog.invalidatePlaylist(platform, playlist);
     }
 
     void delete(Playlist playlist) {
@@ -144,6 +144,7 @@ final class TuneWeavePlaylistService {
         TuneWeavePlatform platform = platform(playlist.getSourceRef());
         gateway.requestForPlatform(platform, "DELETE", "/v1/playlists/"
                 + TuneWeaveApiClient.encodePathSegment(playlist.getSourceRef()), Map.of(), null);
+        catalog.invalidatePlaylist(platform, playlist);
         entities.removePlaylist(playlist.getId());
     }
 
@@ -180,6 +181,7 @@ final class TuneWeavePlaylistService {
         gateway.requestForPlatform(platform, "PUT", "/v1/playlists/"
                 + TuneWeaveApiClient.encodePathSegment(playlist.getSourceRef()) + "/tracks/order",
                 Map.of(), body);
+        catalog.invalidatePlaylist(platform, playlist);
     }
 
     private TuneWeavePlatform platform(String reference) {
