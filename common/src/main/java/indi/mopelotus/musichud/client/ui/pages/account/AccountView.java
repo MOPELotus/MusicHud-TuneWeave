@@ -66,7 +66,6 @@ public class AccountView extends LinearLayout {
     private static AccountView instance;
     private final IClientLoginService clientLoginService = LoginService.getInstance();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
-    private TuneWeavePlatform selectedPlatform = tuneWeave.defaultPlatform();
     private boolean showingUniPlaylists;
     private boolean choosingAccount;
     private boolean addingAccount;
@@ -92,14 +91,17 @@ public class AccountView extends LinearLayout {
     private Unregister artistAddRegister;
     private Unregister artistRemoveRegister;
     private final FrameLayout platformHeader;
+    private final boolean guest;
 
-    AccountView(Context context, FrameLayout platformHeader) {
+    AccountView(Context context, FrameLayout platformHeader, boolean guest) {
         super(context);
         this.platformHeader = platformHeader;
-        if (!tuneWeave.hasCredential(selectedPlatform)) {
+        this.guest = guest;
+        setOrientation(LinearLayout.VERTICAL);
+        if (!guest && !tuneWeave.hasCredential(tuneWeave.defaultPlatform())) {
             for (TuneWeavePlatform platform : TuneWeavePlatform.values()) {
                 if (tuneWeave.hasCredential(platform)) {
-                    selectedPlatform = platform;
+                    tuneWeave.setDefaultPlatform(platform);
                     break;
                 }
             }
@@ -171,29 +173,26 @@ public class AccountView extends LinearLayout {
         pendingReveal.clear();
         unregisterCollectionListeners();
         removeAllViews();
-        setOrientation(LinearLayout.VERTICAL);
-        setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        setGravity(guest && !showingUniPlaylists ? Gravity.CENTER : Gravity.TOP);
         Context context = getContext();
 
-        TuneWeavePlatform activePlatform = tuneWeave.defaultPlatform();
-        if (!tuneWeave.hasCredential(selectedPlatform) && tuneWeave.hasCredential(activePlatform)) {
-            selectedPlatform = activePlatform;
-        }
-
+        // A delayed refresh must never restore the platform of an earlier account store.
+        TuneWeavePlatform selectedPlatform = tuneWeave.defaultPlatform();
         PlatformSelector platformSelector = new PlatformSelector(context, TuneWeavePlatform.values());
         platformSelector.setSelectedPlatform(selectedPlatform);
         platformSelector.setOnPlatformSelectedListener(platform -> {
+            if (!callbacks.isCurrent(generation)) return;
             showingUniPlaylists = false;
             finishAccountFlow();
-            selectedPlatform = platform;
-            tuneWeave.setDefaultPlatform(platform);
-            LoginService.getInstance().switchTuneWeavePlatform(platform);
+            if (guest) tuneWeave.setDefaultPlatform(platform);
+            else LoginService.getInstance().switchTuneWeavePlatform(platform);
             refresh(false);
         });
         Image uniIcon = ImageUtils.getImageFromResource(
                 "/assets/musichud_tuneweave/textures/gui/icons/list_music.png");
         platformSelector.addAuxiliarySegment(uniIcon,
                 I18n.get(MusicHud.MOD_ID + ".text.page.uniPlaylists"), showingUniPlaylists, () -> {
+                    if (!callbacks.isCurrent(generation) || showingUniPlaylists) return;
                     showingUniPlaylists = true;
                     refresh(false);
                 });
@@ -201,17 +200,16 @@ public class AccountView extends LinearLayout {
         platformHeader.addView(AccountChrome.platformRail(platformSelector),
                 new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
-        tuneWeave.setDefaultPlatform(selectedPlatform);
         if (showingUniPlaylists) {
             addView(new UniPlaylistView(context), new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             return;
         }
         if (choosingAccount) {
-            buildAccountPicker(context, generation);
+            buildAccountPicker(context, selectedPlatform, generation);
             return;
         }
-        if (addingAccount || !tuneWeave.hasCredential(selectedPlatform)) {
-            if (!tuneWeave.savedAccounts(selectedPlatform).isEmpty() || addingAccount) {
+        if (guest || addingAccount || !tuneWeave.hasCredential(selectedPlatform)) {
+            if (!guest && (!tuneWeave.savedAccounts(selectedPlatform).isEmpty() || addingAccount)) {
                 Button accounts = new Button(context);
                 accounts.setText(I18n.get(MusicHud.MOD_ID + ".button.switchAccount"));
                 AccountChrome.styleButton(accounts, false);
@@ -226,6 +224,7 @@ public class AccountView extends LinearLayout {
             LoginView loginView = new LoginView(context, false);
             LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             loginParams.gravity = Gravity.CENTER_HORIZONTAL;
+            if (guest) loginParams.setMargins(0, dp(16), 0, dp(16));
             addView(loginView, loginParams);
             return;
         }
@@ -241,7 +240,6 @@ public class AccountView extends LinearLayout {
         String displayId = sessionProfile != null && sessionProfile.userId() != null
                 && !sessionProfile.userId().isBlank()
                 ? sessionProfile.userId() : "";
-        setGravity(Gravity.TOP);
         LinearLayout topPanel = new LinearLayout(context);
         topPanel.setOrientation(LinearLayout.HORIZONTAL);
         topPanel.setGravity(Gravity.LEFT);
@@ -520,8 +518,7 @@ public class AccountView extends LinearLayout {
         addingAccount = false;
     }
 
-    private void buildAccountPicker(Context context, long generation) {
-        TuneWeavePlatform platform = selectedPlatform;
+    private void buildAccountPicker(Context context, TuneWeavePlatform platform, long generation) {
         LinearLayout panel = new LinearLayout(context) {
             @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(widthMeasureSpec), dp(640)),
