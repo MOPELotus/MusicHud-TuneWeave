@@ -41,6 +41,18 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
 
     @Override public void gain(float gain) { mixGain = Math.clamp(gain, 0, 1); }
     @Override public void discard() { disposed = true; stop(); }
+
+    /** An expired in-place refresh retires its workers, but retains the session's listening history. */
+    @Override public synchronized void abortRefresh() {
+        if (disposed) return;
+        long generation = playbackGeneration.incrementAndGet();
+        stopInternal();
+        scrobbleGate.activate(generation, currentPlaybackSession.sessionId());
+        listeningLedger.begin(generation, currentPlaybackSession.sessionId(),
+                currentPlaybackSession.resourceInfo().getResolvedTrackReference());
+        setStatus(Status.ERROR);
+    }
+
     synchronized PlaybackSession session() {
         return recovery == null ? currentPlaybackSession : recovery.session();
     }
@@ -220,7 +232,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         downloadFuture = new CompletableFuture<>();
         playingFuture = new CompletableFuture<>();
         CompletableFuture<?> download = downloadFuture;
-        PlaybackDownloadProgress progress = new PlaybackDownloadProgress();
+        PlaybackDownloadProgress progress = new PlaybackDownloadProgress(System::nanoTime, download::isCancelled);
         downloadThreadFuture = MusicHud.EXECUTOR.submit(() -> {
             Thread.currentThread().setName("MHWorker-Downloader");
             try {
@@ -282,10 +294,8 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                             && currentDecoder != null && currentDecoder.hasDownmixedChannels())
                         throw new IllegalStateException("The source layout cannot be rendered as discrete multichannel audio");
                     result = controller.tick(position, outputMode, gain, muted);
-                    if (began) {
-                        var token = pcm.token();
-                        progress.observePlayback(result == PcmPlaybackController.Result.BUFFERING
-                                && !downloadFuture.isDone() && !pcm.finished(token) && pcm.empty(token));
+                    if (result == PcmPlaybackController.Result.BUFFERING && !downloadFuture.isDone()) {
+                        progress.observeBuffering(pcm, pcm.token());
                     }
                     switch (result) {
                         case PLAYING -> {

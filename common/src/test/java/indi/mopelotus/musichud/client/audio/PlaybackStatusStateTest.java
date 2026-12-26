@@ -95,6 +95,7 @@ class PlaybackStatusStateTest {
         final CompletableFuture<ZonedDateTime> ready = new CompletableFuture<>();
         boolean discarded;
         public void gain(float gain) {}
+        public void abortRefresh() { ready.cancel(true); }
         public void discard() { discarded = true; }
     }
 }
