@@ -5,7 +5,7 @@ import icyllis.modernui.resources.ResourceId;
 import icyllis.modernui.resources.Resources;
 
 /** Runs the real measure/layout code without creating a rendering device. */
-final class LayoutTestContext extends Context {
+public final class LayoutTestContext extends Context {
     static {
         // Construction initializes layout policy only; run() would create a graphics device.
         if (icyllis.modernui.ModernUI.getInstance() == null) new icyllis.modernui.ModernUI();
