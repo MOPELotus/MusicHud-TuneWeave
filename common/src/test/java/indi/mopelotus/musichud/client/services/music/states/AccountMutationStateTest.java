@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.services.music.states;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
+import indi.mopelotus.musichud.utils.CollectionUpdateNotifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import java.util.*;
@@ -57,12 +58,57 @@ class AccountMutationStateTest {
         assertEquals(2, loads.get()); assertEquals(2, reusable.playlistId());
     }
 
+    @Test void localTrackWritesPublishTheNewSnapshotAndCountWhileRefreshesStayDistinct() {
+        var playlist = playlist(37);
+        var state = new MusicTrackState(track(), () -> CompletableFuture.completedFuture(playlist),
+                id -> CompletableFuture.completedFuture(playlist), selected -> value -> null, Runnable::run)
+                .currentUsersLikeList();
+        var origins = new ArrayList<Boolean>();
+        var counts = new ArrayList<Integer>();
+        var listener = CollectionUpdateNotifier.registerPlaylist(37, self -> {
+            origins.add(self);
+            counts.add(MusicEntityCache.getPlaylist(37).getMusicTrackCount());
+        });
+        try {
+            state.add().join();
+            state.add().join();
+            assertSame(playlist, MusicEntityCache.getPlaylist(37));
+            CollectionUpdateNotifier.notifyPlaylistUpdated(37);
+            CollectionUpdateNotifier.notifyAlbumUpdated(37);
+            state.remove().join();
+            state.remove().join();
+            assertEquals(List.of(true, true, false, true, true), origins);
+            assertEquals(List.of(1, 1, 1, 0, 0), counts);
+        } finally {
+            listener.unregister();
+        }
+        CollectionUpdateNotifier.notifyPlaylistUpdated(37, true);
+        assertEquals(5, origins.size());
+    }
+
+    @Test void lateUnregisterLeavesNewSubscribersForTheSameCollectionActive() {
+        var events = new ArrayList<Boolean>();
+        var old = CollectionUpdateNotifier.registerAlbum(4, self -> fail("retired listener"));
+        old.unregister();
+        var active = CollectionUpdateNotifier.registerAlbum(4, self -> events.add(self));
+        try {
+            old.unregister();
+            CollectionUpdateNotifier.notifyAlbumUpdated(4);
+            CollectionUpdateNotifier.notifyAlbumUpdated(4, true);
+            assertEquals(List.of(false, true), events);
+        } finally {
+            active.unregister();
+        }
+    }
+
     @Test void accountChangeDuringWriteCannotPublishOldLikeState() {
         var playlist = playlist(1); var work = new ArrayDeque<Runnable>();
         var state = new MusicTrackState(track(), () -> CompletableFuture.completedFuture(playlist),
                 id -> CompletableFuture.completedFuture(playlist), selected -> value -> { MusicEntityCache.clear(); return null; }, work::add).currentUsersLikeList();
         var pending = state.add(); work.removeFirst().run();
         assertThrows(CompletionException.class, pending::join); assertTrue(playlist.getTracks().isEmpty());
+        assertNull(MusicEntityCache.getPlaylist(playlist.getId()));
+        assertEquals(0, playlist.getMusicTrackCount());
     }
 
     private static Playlist playlist(long id) { return Playlist.fromTuneWeave(id, "netease:playlist:" + id, "List", "", 0, 0, Profile.ANONYMOUS); }

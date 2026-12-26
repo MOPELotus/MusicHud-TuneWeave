@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.client.ui.pages.account;
+package indi.mopelotus.musichud.client.ui;
 
 import indi.mopelotus.musichud.client.services.music.QueueSubmissionGate;
 import org.junit.jupiter.api.Test;
@@ -6,21 +6,22 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 
 import static indi.mopelotus.musichud.client.services.music.QueueSubmissionGate.Result.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class DailyQueueBatchTest {
+class TrackQueueBatchTest {
     private final ArrayDeque<Runnable> ui = new ArrayDeque<>();
     private final List<CompletableFuture<QueueSubmissionGate.Result>> requests = new ArrayList<>();
     private final List<Integer> order = new ArrayList<>();
     private boolean current = true, connected = true;
-    private DailyQueueBatch.Summary summary;
+    private TrackQueueBatch.Summary summary;
     private String message = "";
 
     private void start() {
-        new DailyQueueBatch(4, index -> {
+        new TrackQueueBatch(4, index -> {
             order.add(index);
             var result = new CompletableFuture<QueueSubmissionGate.Result>();
             requests.add(result);
@@ -110,5 +111,54 @@ class DailyQueueBatchTest {
         ui.remove().run();
         assertTrue(summary.expired);
         assertEquals(1, requests.size());
+    }
+
+    @Test void scopeChangeDuringTrackMappingStopsBeforeSubmissionAndFeedback() {
+        TrackQueueBatch.play(3, index -> {
+            order.add(index);
+            current = false;
+            return null;
+        }, () -> current, result -> summary = result);
+        assertEquals(List.of(0), order);
+        assertNull(summary);
+    }
+
+    @Test void cancelledMappingSettlesPlayAllWithoutStartingAnotherMapping() {
+        new TrackQueueBatch(3, index -> {
+            order.add(index);
+            throw new CancellationException();
+        }, ui::add, () -> current, result -> summary = result).start();
+        assertTrue(summary.expired());
+        assertEquals(List.of(0), order);
+        assertTrue(ui.isEmpty());
+    }
+
+    @Test void invalidLocalItemIsSkippedAndTheNextTrackStillWaitsForAcknowledgement() {
+        new TrackQueueBatch(3, index -> {
+            order.add(index);
+            if (index == 1) throw new IllegalArgumentException("no duration");
+            return new QueueSubmissionGate.Submission(CompletableFuture.completedFuture(ACCEPTED), () -> connected);
+        }, ui::add, () -> current, result -> summary = result).start();
+        assertEquals(List.of(0), order);
+        while (!ui.isEmpty()) ui.remove().run();
+        assertEquals(List.of(0, 1, 2), order);
+        assertEquals(2, summary.accepted);
+        assertEquals(1, summary.failed);
+        assertTrue(summary.hasErrors());
+    }
+
+    @Test void switchingServersWhileSkippingAnInvalidLocalItemCannotContinueTheOldBatch() {
+        new TrackQueueBatch(3, index -> {
+            order.add(index);
+            if (index == 1) throw new IllegalArgumentException("no duration");
+            return new QueueSubmissionGate.Submission(CompletableFuture.completedFuture(ACCEPTED), () -> connected);
+        }, ui::add, () -> current, result -> summary = result).start();
+        ui.remove().run();
+        assertEquals(List.of(0, 1), order);
+        connected = false;
+        ui.remove().run();
+        assertTrue(summary.expired());
+        assertEquals(List.of(0, 1), order);
+        assertTrue(ui.isEmpty());
     }
 }
