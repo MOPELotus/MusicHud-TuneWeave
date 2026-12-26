@@ -258,6 +258,7 @@
   "musichud_tuneweave.text.platformPlaylist.description": "Manage playlists stored by the selected music platform",
   "musichud_tuneweave.text.platformPlaylist.loading": "Loading platform playlists...",
   "musichud_tuneweave.text.platformPlaylist.empty": "No created playlists yet",
+  "musichud_tuneweave.text.platformPlaylist.singleTrack": "{} track",
   "musichud_tuneweave.text.platformPlaylist.trackCount": "{} tracks",
   "musichud_tuneweave.text.platformPlaylist.nameHint": "Playlist name",
   "musichud_tuneweave.text.platformPlaylist.public": "Public playlist",

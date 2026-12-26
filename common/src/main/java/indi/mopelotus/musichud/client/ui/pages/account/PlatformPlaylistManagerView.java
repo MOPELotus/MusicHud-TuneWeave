@@ -141,8 +141,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         name.setTooltipText(playlist.getName());
         text.addView(name, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView count = new TextView(getContext());
-        count.setText(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.trackCount")
-                .replace("{}", Integer.toString(playlist.getMusicTrackCount())));
+        count.setText(AccountChrome.trackCount(playlist.getMusicTrackCount()));
         count.setTextSize(Theme.TEXT_SIZE_NORMAL);
         count.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         text.addView(count, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
