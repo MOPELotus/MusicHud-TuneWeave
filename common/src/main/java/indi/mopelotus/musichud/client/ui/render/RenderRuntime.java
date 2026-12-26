@@ -4,6 +4,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuContext;
 import indi.mopelotus.musichud.client.ui.render.gpu.legacy.SceneWindowEnvironment;
+import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.utils.image.UiImageCache;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.interfaces.ICommonEventService;
 import net.minecraft.client.Minecraft;
@@ -265,7 +267,8 @@ public final class RenderRuntime {
                 RenderStats.Snapshot.maxMicros(stats.uniformMaxNanos()),
                 RenderStats.phaseSpikes(2_000_000L) + RenderStats.windowAllocations()
                         + RenderStats.phaseSummary()
-                        + SceneWindowEnvironment.describe());
+                        + SceneWindowEnvironment.describe() + ImageUtils.describeCache()
+                        + UiImageCache.describeImageCache());
         RenderStats.resetTimings();
         SceneWindowEnvironment.beginWindow();
     }
