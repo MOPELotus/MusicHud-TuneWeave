@@ -47,6 +47,10 @@ public class MusicListItem extends LinearLayout {
     private static final int COMPACT_EXIT_WIDTH_DP = 416;
     private static final int ACTION_BUTTON_NORMAL_DP = 40;
     private static final int ACTION_BUTTON_COMPACT_DP = 22;
+    private static final int ACTION_NORMAL_INSET_DP = 1;
+    private static final int ACTION_NORMAL_CORNER_DP = 4;
+    private static final int ACTION_COMPACT_INSET_DP = 0;
+    private static final int ACTION_COMPACT_CORNER_DP = 4;
     private static final int ACTION_ICON_DP = 14;
     private static final MusicService musicService = MusicService.getInstance();
     private static final DateTimeFormatter PLAY_RECORD_FORMATTER =
@@ -149,7 +153,7 @@ public class MusicListItem extends LinearLayout {
         feeLabel.setTextSize(Theme.TEXT_SIZE_NORMAL);
         feeLabel.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         feeLabel.setVisibility(GONE);
-        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, dp(16));
         params1.setMargins(0, 0, dp(12), 0);
         infoRow.addView(feeLabel, params1);
 
@@ -170,15 +174,15 @@ public class MusicListItem extends LinearLayout {
 
         int dp2 = dp(2);
         normalActionButtonBackground = InsetBackgroundFactory.builder()
-                .inset(dp(1))
+                .inset(dp(ACTION_NORMAL_INSET_DP))
                 .backgroundColor(Theme.GHOST_BUTTON_STATES)
-                .cornerRadius(dp(4))
+                .cornerRadius(dp(ACTION_NORMAL_CORNER_DP))
                 .build();
         compactActionButtonBackground = InsetBackgroundFactory.builder()
-                .inset(0)
+                .inset(dp(ACTION_COMPACT_INSET_DP))
                 .backgroundColor(Theme.GHOST_BUTTON_STATES)
                 .padding(new InsetBackgroundFactory.Padding(dp2, dp2, dp2, dp2))
-                .cornerRadius(dp(4))
+                .cornerRadius(dp(ACTION_COMPACT_CORNER_DP))
                 .build();
 
         pusherInfo = new PusherWidget(context);
