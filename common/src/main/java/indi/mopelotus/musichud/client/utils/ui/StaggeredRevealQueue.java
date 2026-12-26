@@ -23,6 +23,10 @@ public final class StaggeredRevealQueue {
     private boolean revealScheduled;
     private long generation;
     private OneShotPreDrawListener pendingDraw;
+    // A waterfall can build its columns after the first pre-draw, without a scroll event.
+    private final View.OnLayoutChangeListener layoutListener = (host, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        if (host == observedHost && !revealScheduled && r > l && b > t) flushIfShown(host);
+    };
 
     public void clear() {
         generation++;
@@ -113,9 +117,11 @@ public final class StaggeredRevealQueue {
         // A pre-draw scheduled before a detach may never fire; allow rescheduling.
         revealScheduled = false;
         tree.addOnScrollChangedListener(scrollListener);
+        host.addOnLayoutChangeListener(layoutListener);
     }
 
     private void stopObserving() {
+        if (observedHost != null) observedHost.removeOnLayoutChangeListener(layoutListener);
         if (observedTree != null && observedTree.isAlive()) {
             observedTree.removeOnScrollChangedListener(scrollListener);
         }
