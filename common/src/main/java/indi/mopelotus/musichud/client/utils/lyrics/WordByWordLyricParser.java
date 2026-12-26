@@ -21,7 +21,8 @@ public class WordByWordLyricParser {
     private static final Pattern timestampPattern = Pattern.compile("\\[([0-9]+),([0-9]+)]");
     /** Accept both NetEase YRC (three numeric fields) and QQ QRC (two fields). */
     private static final Pattern phraseTimestampPattern = Pattern.compile(
-            "\\((\\d+),(\\d+)(?:,\\d+)?\\)");
+            "\\((\\d+),(\\d+)(?:,(\\d+))?\\)");
+    private static final Pattern krcTimestampPattern = Pattern.compile("<(\\d+),(\\d+),(-?\\d+)>");
     private static final Duration emptyLineIgnoreDuration = Duration.ofSeconds(10);
     private static final Logger logger = MusicHud.getLogger(FullLineLyricParser.class);
 
@@ -38,7 +39,8 @@ public class WordByWordLyricParser {
         }
         LinkedHashMap<Duration, LyricLine> map = new LinkedHashMap<>();
         List<LyricLine> lyricLinesWithoutValidTimestamp = new ArrayList<>(0);
-        matchLine(lyric, (metaData) -> {
+        String source = musicDetail.getSourceRef();
+        matchLine(lyric, source, (metaData) -> {
             Duration startTime = metaData.startTime();
             LyricLine lyricLine = map.get(startTime);
             String lyricString = metaData.phraseEndingOffsetMap() == null
@@ -65,7 +67,11 @@ public class WordByWordLyricParser {
             }
             map.put(startTime, lyricLine);
         });
-        attachTranslations(map, lyricLinesWithoutValidTimestamp, translatedLyric);
+        if (!lyricInfo.getLyric().getLyric().isBlank()
+                && map.values().stream().noneMatch(line -> LyricLine.isBodyLine(line) && !line.getText().isBlank())) {
+            return FullLineLyricParser.parse(musicDetail);
+        }
+        attachTranslations(map, lyricLinesWithoutValidTimestamp, translatedLyric, source);
         ArrayDeque<LyricLine> lyricLines = new ArrayDeque<>(lyricLinesWithoutValidTimestamp);
         lyricLines.addAll(map.values());
         List<LyricLine> list = lyricLines.stream().sorted(Comparator.comparing(LyricLine::getStartTime)).toList();
@@ -134,10 +140,10 @@ public class WordByWordLyricParser {
 
     private static void attachTranslations(Map<Duration, LyricLine> map,
                                            List<LyricLine> lyricLinesWithoutValidTimestamp,
-                                           String translatedLyric) {
+                                           String translatedLyric, String source) {
         if (translatedLyric == null || translatedLyric.isBlank()) return;
         List<LyricLineMetaData> translations = new ArrayList<>();
-        matchLine(translatedLyric, metaData -> {
+        matchLine(translatedLyric, source, metaData -> {
             if (metaData.type() == LyricLine.Type.NORMAL) translations.add(metaData);
         });
         if (translations.isEmpty()) {
@@ -198,7 +204,9 @@ public class WordByWordLyricParser {
         }
     }
 
-    static void matchLine(String lyric, Consumer<LyricLineMetaData> matchedConsumer) {
+    static void matchLine(String lyric, String source, Consumer<LyricLineMetaData> matchedConsumer) {
+        boolean yrcSource = source.startsWith("netease:") || source.startsWith("163:");
+        boolean krcSource = source.startsWith("kugou:") || source.startsWith("soda:");
         List<MetaInfoLine> metaInfoLines = RegexJsonExtractor.extractJsonObjectsSafely(lyric, MetaInfoLine.class);
         metaInfoLines.forEach(metaInfoLine -> {
             matchedConsumer.accept(new LyricLineMetaData(metaInfoLine.getTimestampDuration(), null, metaInfoLine.getText(), LyricLine.Type.META_DATA, null));
@@ -208,35 +216,37 @@ public class WordByWordLyricParser {
         while (lineMatcher.find()) {
             String timestampGroups = lineMatcher.group(1);
             String lineRawText = lineMatcher.group(2);
+            boolean krc = krcSource && lineRawText.stripLeading().startsWith("<");
             Matcher timestampMatcher = timestampPattern.matcher(timestampGroups);
             long sourceLineStartMillis = -1;
+            lineHeader:
             while (timestampMatcher.find()) {
                 try {
                     long lineStartMillis = Long.parseLong(timestampMatcher.group(1));
+                    long rawDurationMillis = Long.parseLong(timestampMatcher.group(2));
                     if (sourceLineStartMillis < 0) {
                         sourceLineStartMillis = lineStartMillis;
                     }
                     Duration lineStart = Duration.ofMillis(lineStartMillis);
 
-                    Duration interval = lineStart.minus(lastLineEnd);
-                    if (interval.compareTo(emptyLineIgnoreDuration) > 0) {
-                        matchedConsumer.accept(new LyricLineMetaData(lastLineEnd, interval, "", LyricLine.Type.RHYTHM, null));
-                    }
-
-                    Matcher phraseMatcher = phraseTimestampPattern.matcher(lineRawText);
+                    Matcher phraseMatcher = (krc ? krcTimestampPattern : phraseTimestampPattern).matcher(lineRawText);
                     List<PhraseTimestamp> timestamps = new ArrayList<>();
                     while (phraseMatcher.find()) {
                         timestamps.add(new PhraseTimestamp(
                                 phraseMatcher.start(), phraseMatcher.end(),
                                 Long.parseLong(phraseMatcher.group(1)),
-                                Long.parseLong(phraseMatcher.group(2))));
+                                Long.parseLong(phraseMatcher.group(2)), phraseMatcher.group(3) != null));
                     }
+                    if (krc && timestamps.isEmpty()) continue;
                     Map<Duration, Integer> phrases = new LinkedHashMap<>();
                     StringBuilder lineText = new StringBuilder();
                     Duration lastPhraseEnd = lineStart;
                     if (!timestamps.isEmpty()) {
                         boolean timestampsFollowText = !LyricsNormalizer.normalize(
                                 lineRawText.substring(0, timestamps.getFirst().start())).isEmpty();
+                        // YRC advances from the line start by each phrase's duration. QRC uses absolute times.
+                        boolean yrc = yrcSource && !timestampsFollowText && timestamps.stream().allMatch(PhraseTimestamp::threeFields);
+                        if (krc && timestampsFollowText) continue;
                         for (int index = 0; index < timestamps.size(); index++) {
                             PhraseTimestamp timestamp = timestamps.get(index);
                             int textStart;
@@ -251,22 +261,38 @@ public class WordByWordLyricParser {
                             }
                             String phraseText = lineRawText.substring(textStart, textEnd);
                             lineText.append(phraseText);
-                            long relativePhraseEndMillis = Math.subtractExact(
-                                    Math.addExact(timestamp.startMillis(), timestamp.durationMillis()), sourceLineStartMillis);
-                            Duration phraseEnd = lineStart.plusMillis(relativePhraseEndMillis);
+                            Duration phraseEnd;
+                            if (yrc) {
+                                phraseEnd = Duration.ofMillis(Math.addExact(lastPhraseEnd.toMillis(), timestamp.durationMillis()));
+                            } else if (krc) {
+                                // KRC offsets are relative to the current line, including repeated line headers.
+                                long offsetEnd = Math.addExact(timestamp.startMillis(), timestamp.durationMillis());
+                                if (offsetEnd > rawDurationMillis || phraseText.isEmpty() || phraseText.indexOf('<') >= 0
+                                        || index > 0 && timestamp.startMillis() < timestamps.get(index - 1).startMillis())
+                                    continue lineHeader;
+                                phraseEnd = Duration.ofMillis(Math.addExact(lineStartMillis, offsetEnd));
+                            } else {
+                                long relativePhraseEndMillis = Math.subtractExact(
+                                        Math.addExact(timestamp.startMillis(), timestamp.durationMillis()), sourceLineStartMillis);
+                                phraseEnd = Duration.ofMillis(Math.addExact(lineStartMillis, relativePhraseEndMillis));
+                            }
                             phrases.put(phraseEnd, lineText.length());
                             if (phraseEnd.compareTo(lastPhraseEnd) > 0) {
                                 lastPhraseEnd = phraseEnd;
                             }
                         }
                     }
-                    Duration lineDuration = Duration.ofMillis(Long.parseLong(timestampMatcher.group(2)));
+                    Duration lineDuration = Duration.ofMillis(rawDurationMillis);
                     Duration phraseDuration = lastPhraseEnd.minus(lineStart);
                     if (!timestamps.isEmpty() && phraseDuration.compareTo(lineDuration) < 0) {
                         lineDuration = phraseDuration;
                     }
                     LyricsNormalizer.Normalized normalized = LyricsNormalizer.withOffsets(lineText.toString());
                     phrases.replaceAll((time, offset) -> normalized.offset(offset));
+                    Duration interval = lineStart.minus(lastLineEnd);
+                    if (interval.compareTo(emptyLineIgnoreDuration) > 0) {
+                        matchedConsumer.accept(new LyricLineMetaData(lastLineEnd, interval, "", LyricLine.Type.RHYTHM, null));
+                    }
                     matchedConsumer.accept(new LyricLineMetaData(lineStart, lineDuration, normalized.text(), LyricLine.Type.NORMAL, phrases));
                     lastLineEnd = lineStart.plus(lineDuration);
                 } catch (NumberFormatException | ArithmeticException malformedTimestamp) {
@@ -276,7 +302,7 @@ public class WordByWordLyricParser {
         }
     }
 
-    private record PhraseTimestamp(int start, int end, long startMillis, long durationMillis) {
+    private record PhraseTimestamp(int start, int end, long startMillis, long durationMillis, boolean threeFields) {
     }
 
     record LyricLineMetaData(Duration startTime, Duration lineDuration, String lyric, LyricLine.Type type,
