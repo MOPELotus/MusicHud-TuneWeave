@@ -55,6 +55,22 @@ class SceneBlurOwnershipTest {
         } finally { slot.unregister(); }
     }
 
+    @Test void cancellingOneBatchDoesNotReleaseAnotherFramesSnapshot() {
+        var slot = new SceneBlurSlot();
+        slot.register();
+        try {
+            var source = new Snapshot();
+            int batch = MidFrameCommit.currentBatch();
+            slot.request(source, 0, 0, 1, 1, 32, 32, 4);
+            SceneBlurSlot.discardBatch(batch - 1);
+            assertFalse(source.released);
+            assertTrue(SceneBlurSlot.hasPending());
+            SceneBlurSlot.discardBatch(batch);
+            assertTrue(source.released);
+            assertFalse(SceneBlurSlot.hasPending());
+        } finally { slot.unregister(); }
+    }
+
     private static void assertDropped(SceneBlurSlot slot, int width, int height, float sigma) {
         var source = new Snapshot();
         slot.request(source, 0, 0, 1, 1, width, height, sigma);
