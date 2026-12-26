@@ -42,6 +42,27 @@ class UniMixedImportTest {
         assertEquals("netease:1", result.items().getFirst().get("source_ref").getAsString());
     }
 
+    @Test void importPagesMustAgreeOnTheTotalAndNeverReturnSurplusItems() {
+        var sources = List.of(new TuneWeaveUniImportSource("qq", "playlist", "remote"));
+        for (int secondTotal : List.of(0, 1, 2, 3)) {
+            var service = service((base, method, path, query, body, credentials) -> {
+                int offset = Integer.parseInt(query.get("offset"));
+                JsonArray items = new JsonArray();
+                items.add(TuneWeaveUniPlaylistService.materializeLocalTrack(track("qq:" + (offset + 1)), offset));
+                JsonObject data = new JsonObject();
+                data.add("items", items);
+                data.addProperty("item_count", offset == 0 ? 2 : secondTotal);
+                return new TuneWeaveApiClient.TuneWeaveResponse(200, data, new JsonObject());
+            }, ref -> null);
+            if (secondTotal == 2) {
+                assertEquals(List.of("qq:1", "qq:2"), service.materializeImportSources(sources).items().stream()
+                        .map(item -> item.get("source_ref").getAsString()).toList());
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> service.materializeImportSources(sources));
+            }
+        }
+    }
+
     @Test void rejectsMalformedRemoteCountsBeforeReturningAnImport() {
         for (String count : List.of("null", "\"2\"", "1.5", "-1", "100001")) {
             var service = service((b, m, p, q, body, c) -> {
