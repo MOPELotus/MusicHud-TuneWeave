@@ -75,6 +75,7 @@ public final class PodcastRadioView extends LinearLayout {
         FrameLayout surface = new FrameLayout(context);
         addView(surface, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         scroll = new ClampingScrollView(context);
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         scroll.setClipToPadding(false);
         scroll.setPadding(dp(12), dp(68), dp(12), dp(16));
         LinearLayout body = new LinearLayout(context);
@@ -106,8 +107,8 @@ public final class PodcastRadioView extends LinearLayout {
             switchMode(next);
         });
         LinearLayout toolbar = PodcastMediaHeader.controls(context, title, tabs, this::refresh);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP);
-        lp.setMargins(dp(12), dp(12), dp(12), 0);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP);
+        lp.setMargins(0, dp(12), 0, dp(12));
         PodcastMediaHeader.insetUnderToolbar(scroll, toolbar);
         surface.addView(toolbar, lp);
 
@@ -157,12 +158,14 @@ public final class PodcastRadioView extends LinearLayout {
                     publish.accept(new Content(old.mode(), old.categories(), taxonomy, old.podcasts(), old.stations()));
                 }, errors);
                 attemptModule(() -> stations.accept(tuneWeave.loadRadioStations(PLATFORM, radioCategory, radioRegion, refresh, stations)), errors);
-                attemptModule(() -> {
-                    var merged = new LinkedHashMap<String, TuneWeaveRadioStation>();
-                    current.get().stations().forEach(value -> merged.put(value.reference(), value));
-                    tuneWeave.loadStyledRadioStations(PLATFORM).forEach(value -> merged.putIfAbsent(value.reference(), value));
-                    stations.accept(List.copyOf(merged.values()));
-                }, errors);
+                if (includeStyledStations(radioCategory, radioRegion)) {
+                    attemptModule(() -> {
+                        var merged = new LinkedHashMap<String, TuneWeaveRadioStation>();
+                        current.get().stations().forEach(value -> merged.put(value.reference(), value));
+                        tuneWeave.loadStyledRadioStations(PLATFORM).forEach(value -> merged.putIfAbsent(value.reference(), value));
+                        stations.accept(List.copyOf(merged.values()));
+                    }, errors);
+                }
             } else {
                 attemptModule(() -> podcasts.accept(tuneWeave.loadAccountPodcasts(PLATFORM, refresh, podcasts)), errors);
                 attemptModule(() -> stations.accept(tuneWeave.loadAccountRadioStations(PLATFORM, refresh, stations)), errors);
@@ -179,6 +182,11 @@ public final class PodcastRadioView extends LinearLayout {
             if (rows.getChildCount() > 0) showStatus("");
             else if (tasks.canMutate()) showStatus(I18n.get(MusicHud.MOD_ID + ".text.programs.empty"));
         }, error -> showStatus(message(error)));
+    }
+
+    static boolean includeStyledStations(String category, String region) {
+        // The styles catalog does not accept broadcast category or region filters.
+        return category.isBlank() && region.isBlank();
     }
 
     private static void attemptModule(Runnable request, List<RuntimeException> errors) {
