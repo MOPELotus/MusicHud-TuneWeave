@@ -19,4 +19,12 @@ class SmsLoginInputTest {
         for (String region : List.of("", "0", "086", "1234", "+86"))
             assertThrows(IllegalArgumentException.class, () -> new SmsLoginInput("0123456789", region));
     }
+
+    @Test void challengeContinuationRejectsEditedNumberOrRegion() {
+        var original = new SmsLoginInput("0123456789", "44");
+        assertTrue(original.matches(" 0123456789 ", "44 "));
+        assertFalse(original.matches("123456789", "44"));
+        assertFalse(original.matches("0123456789", "86"));
+        assertFalse(original.matches("", null));
+    }
 }

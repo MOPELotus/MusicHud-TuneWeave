@@ -61,8 +61,14 @@ final class TuneWeaveGateway {
     }
 
     <T> VerifiedLogin<T> verifyLogin(TuneWeavePlatform platform, JsonElement credential, Supplier<T> loadProfile) {
+        return verifySession(platform, parseCredential(platform, credential), loadProfile);
+    }
+
+    // A restored session may rotate its credential during either profile request.
+    // Keep both updates private until the selected user and request epoch are verified.
+    <T> VerifiedLogin<T> verifySession(TuneWeavePlatform platform, String credential, Supplier<T> loadProfile) {
         PendingCredential previous = pendingCredential.get();
-        PendingCredential pending = new PendingCredential(platform, parseCredential(platform, credential));
+        PendingCredential pending = new PendingCredential(platform, credential);
         pendingCredential.set(pending);
         try {
             T profile = capture(loadProfile).get();
@@ -220,13 +226,16 @@ final class TuneWeaveGateway {
     synchronized void saveVerifiedRefresh(TuneWeavePlatform platform, VerifiedLogin<TuneWeaveSession> verified) {
         for (var account : config.getSavedAccounts(platform.apiName())) {
             if (account.selected() && !account.userId().isBlank() && !account.userId().equals(verified.profile.userId()))
-                throw new TuneWeaveApiClient.TuneWeaveException("Refreshed session identity does not match selected account", false);
+                throw new TuneWeaveApiClient.TuneWeaveException("Session identity does not match selected account", false);
         }
         CredentialState state = state(platform);
-        config.setTuneWeaveCredential(platform.apiName(), verified.credential);
-        state.value = verified.credential;
+        boolean rotated = !state.value.equals(verified.credential);
+        if (rotated) {
+            config.setTuneWeaveCredential(platform.apiName(), verified.credential);
+            state.value = verified.credential;
+        }
         rememberProfile(verified.profile);
-        config.save();
+        if (rotated) config.save();
     }
 
     private TuneWeaveApiClient.TuneWeaveResponse requestPending(PendingCredential pending, String method,
