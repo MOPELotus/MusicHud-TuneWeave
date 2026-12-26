@@ -6,6 +6,31 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlaylistMembershipLoaderTest {
+    @Test void retryAndDismissRejectLateReadsButAllowSubmittedEditFeedbackForTheSameAccount() {
+        var account = new java.util.concurrent.atomic.AtomicReference<>(new Object());
+        var session = new PlaylistMembershipLoader.Session(account::get);
+        var first = session.begin();
+        var retry = session.begin();
+        assertFalse(first.getAsBoolean());
+        assertTrue(retry.getAsBoolean());
+        session.close();
+        assertFalse(retry.getAsBoolean());
+        assertFalse(session.isCurrent());
+        assertTrue(session.sameAccount());
+        account.set(new Object());
+        assertFalse(session.sameAccount());
+    }
+
+    @Test void accountSwitchInvalidatesTheOpenDialogIncludingLaterRetriesAndConfirmation() {
+        var account = new java.util.concurrent.atomic.AtomicReference<>(new Object());
+        var session = new PlaylistMembershipLoader.Session(account::get);
+        var pending = session.begin();
+        account.set(new Object());
+        assertFalse(pending.getAsBoolean());
+        assertFalse(session.begin().getAsBoolean());
+        assertFalse(session.isCurrent());
+    }
+
     @Test void failedPlaylistDoesNotHideOthersAndNeverBecomesFalseMembership() {
         var result = PlaylistMembershipLoader.load(List.of(1,2,3,4), id -> switch (id) {
             case 1 -> CompletableFuture.completedFuture(true);
