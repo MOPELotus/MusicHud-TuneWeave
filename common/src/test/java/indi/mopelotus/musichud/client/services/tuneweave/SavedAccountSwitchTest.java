@@ -21,6 +21,8 @@ class SavedAccountSwitchTest {
         final Map<String, String> saved = new HashMap<>(Map.of("a", "twc1_a", "b", "twc1_b"));
         String selected = "a";
         Runnable duringResponse = () -> {};
+        boolean shared;
+        boolean failSwitch;
         int requests;
         int profiles;
         final Map<TuneWeavePlatform, TuneWeaveSession> sessions = new HashMap<>();
@@ -32,6 +34,11 @@ class SavedAccountSwitchTest {
                         case "getTuneWeaveBaseUrl" -> "http://127.0.0.1:7832";
                         case "getDefaultMusicPlatform" -> "netease";
                         case "getTuneWeaveCredential" -> "netease".equals(args[0]) ? saved.getOrDefault(selected, "") : "";
+                        case "setUseGlobalCredentials" -> {
+                            if (failSwitch) throw new IllegalStateException("Storage unavailable");
+                            shared = (boolean) args[0];
+                            yield null;
+                        }
                         case "selectSavedAccount" -> {
                             String id = (String) args[1];
                             if (!saved.containsKey(id)) throw new IllegalArgumentException("Unknown account");
@@ -57,6 +64,49 @@ class SavedAccountSwitchTest {
             });
             auth = new TuneWeaveAuthenticationService(gateway, sessions);
         }
+    }
+
+    @Test void switchingStoresRetiresEvenIdenticalCredentialsAcrossAllPlatforms() {
+        var f = new Fixture();
+        var other = TuneWeavePlatform.QQ;
+        var logout = f.auth.prepareLogout(PLATFORM);
+        var login = f.auth.beginLogin(other);
+        var queued = f.gateway.capture(() -> fail("Stale request executed"));
+        f.sessions.put(PLATFORM, new TuneWeaveSession(PLATFORM, "a", "A", "", true));
+        f.sessions.put(other, new TuneWeaveSession(other, "q", "Q", "", true));
+        f.auth.switchAccountStorage(true);
+        assertTrue(f.shared);
+        assertTrue(f.sessions.isEmpty());
+        f.auth.switchAccountStorage(false);
+        assertFalse(f.shared);
+        assertThrows(CancellationException.class, queued::get);
+        assertThrows(CancellationException.class, () -> f.auth.publishLogin(login, () -> fail("Stale login published")));
+        logout.run();
+        assertEquals(0, f.requests);
+        assertEquals(2, f.saved.size());
+    }
+
+    @Test void inFlightRotationAndProfileCannotWriteAfterStorageRoundTrip() {
+        var f = new Fixture();
+        f.duringResponse = () -> { f.auth.switchAccountStorage(true); f.auth.switchAccountStorage(false); };
+        assertThrows(CancellationException.class, () -> f.auth.loadSession(PLATFORM));
+        assertTrue(f.sessions.isEmpty());
+        assertEquals(0, f.profiles);
+        assertEquals("twc1_a", f.saved.get("a"));
+        assertTrue(f.auth.loadSession(PLATFORM).authenticated());
+        assertEquals(1, f.profiles);
+    }
+
+    @Test void failedStorageSwitchLeavesLoginSessionAndQueuedRequestsValid() {
+        var f = new Fixture();
+        var login = f.auth.beginLogin(PLATFORM);
+        var session = new TuneWeaveSession(PLATFORM, "a", "A", "", true);
+        f.sessions.put(PLATFORM, session);
+        var queued = f.gateway.capture(() -> f.auth.cachedSession(PLATFORM));
+        f.failSwitch = true;
+        assertThrows(IllegalStateException.class, () -> f.auth.switchAccountStorage(true));
+        assertTrue(f.auth.isCurrent(login));
+        assertSame(session, queued.get());
     }
 
     @Test void rapidRoundTripRejectsQueuedRequestsAndOldLoginEvenWithSameCredential() {

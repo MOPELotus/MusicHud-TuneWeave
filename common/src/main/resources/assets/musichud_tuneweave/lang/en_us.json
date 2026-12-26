@@ -919,9 +919,10 @@
   "musichud_tuneweave.config.category.credentials": "User Data",
   "musichud_tuneweave.config.category.debug": "Debug",
   "musichud_tuneweave.config.credentials.path": "User data path: {path}",
-  "musichud_tuneweave.config.credentials.useGlobal": "Share user data across all game instances",
+  "musichud_tuneweave.config.credentials.useGlobal": "Share music accounts across game instances",
   "musichud_tuneweave.config.debug.forceGL32Path": "Force GL3.2 background path",
   "musichud_tuneweave.config.debug.forceRgba8Fallback": "Force RGBA8 background targets",
   "musichud_tuneweave.config.debug.logRenderStats": "Log scene render statistics",
-  "musichud_tuneweave.config.credentials.restart": "Changes take effect after restart. Sharing uses the existing shared accounts or copies this instance’s accounts if no shared file exists. Turning it off restores this instance’s accounts. Both files are kept."
+  "musichud_tuneweave.config.credentials.sharing": "Uses shared accounts immediately. The first instance copies its accounts to the shared file. Turn off to restore this instance’s accounts. Both files are kept.",
+  "musichud_tuneweave.config.credentials.failed": "Could not switch account storage. Your current accounts are still in use."
 }
