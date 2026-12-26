@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.audio;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.FormatType;
 import indi.mopelotus.musichud.beans.music.PlaybackSession;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
 import java.time.ZonedDateTime;
 import java.util.Optional;
 import java.util.Set;
@@ -15,6 +16,7 @@ public final class StreamAudioPlayer {
     private static final StreamAudioPlayer INSTANCE = new StreamAudioPlayer();
     private final Set<Consumer<Status>> listeners = ConcurrentHashMap.newKeySet();
     private final PlaybackStatusState status = new PlaybackStatusState(next -> indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(listeners, listener -> listener.accept(next)));
+    private final PlaybackSpectrumSession spectrum = new PlaybackSpectrumSession(MusicHud.EXECUTOR, System::nanoTime);
     private final PlaybackHandoff<PlaybackEngine> handoff = new PlaybackHandoff<>(MusicHud.EXECUTOR,
             task -> CompletableFuture.delayedExecutor(20, TimeUnit.MILLISECONDS, MusicHud.EXECUTOR).execute(task), System::nanoTime);
 
@@ -23,18 +25,17 @@ public final class StreamAudioPlayer {
     public Status getStatus() { return status.get(); }
     public Set<Consumer<Status>> getStatusChangeListener() { return listeners; }
 
-    /** Normalized, gain-aware PCM bands. Safe to read before an audio device is available. */
-    public float reactiveBass() { return energy(PlaybackEnergy.Band.BASS); }
-    public float reactiveMid() { return energy(PlaybackEnergy.Band.MID); }
+    /** Nonblocking snapshot of both audible device queues during a handoff. */
+    public SpectrumSnapshot getSpectrum() { return spectrum.snapshot(); }
+    public float reactiveBass() { return getSpectrum().low(); }
+    public float reactiveMid() { return getSpectrum().mid(); }
     public float reactiveLevel() { return energy(PlaybackEnergy.Band.LEVEL); }
 
-    /** Same weighted background scale as upstream, from this client's audible PCM lane. */
     public float reactiveScale(double amount, double lowWeight, double midWeight) {
-        PlaybackEngine engine = handoff.current();
-        if (engine == null || amount <= 1e-4) return 1f;
-        float energy = Math.clamp((float) (engine.energy(PlaybackEnergy.Band.BASS) * lowWeight
-                + engine.energy(PlaybackEnergy.Band.MID) * midWeight), 0f, 1f);
-        return engine == handoff.current() ? 1f + energy * (float) amount : 1f;
+        if (amount <= 1e-4) return 1f;
+        SpectrumSnapshot snapshot = getSpectrum();
+        float energy = (float) (snapshot.low() * lowWeight + snapshot.mid() * midWeight);
+        return 1f + Math.clamp(energy, 0f, 1f) * (float) amount;
     }
 
     private float energy(PlaybackEnergy.Band band) {
@@ -52,7 +53,7 @@ public final class StreamAudioPlayer {
     }
 
     private PlaybackEngine createEngine() {
-        return observeEngine(new PlaybackEngine());
+        return observeEngine(new PlaybackEngine(ClientConfig.getInstance(), spectrum));
     }
 
     private PlaybackEngine observeEngine(PlaybackEngine engine) {

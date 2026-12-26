@@ -1,23 +1,19 @@
 package indi.mopelotus.musichud.client.ui.render;
 
-import indi.mopelotus.musichud.client.audio.StreamAudioPlayer;
+import indi.mopelotus.musichud.client.audio.SpectrumSnapshot;
 
-/** Shared by the game HUD and window. Only artwork moves, keeping the text and controls steady. */
 public final class AudioReactiveScale {
-    private AudioReactiveScale() {}
-
-    public static float current() {
-        var player = StreamAudioPlayer.getInstance();
-        return compute(player.reactiveBass(), player.reactiveMid());
+    private AudioReactiveScale() {
     }
 
-    static float compute(float bass, float mid) {
-        double energy = normalized(bass) * FluidBackgroundSettings.AUDIO_LOW_WEIGHT
-                + normalized(mid) * FluidBackgroundSettings.AUDIO_MID_WEIGHT;
-        return (float) (1 + energy * FluidBackgroundSettings.AUDIO_SCALE_AMOUNT);
-    }
-
-    private static float normalized(float value) {
-        return Float.isFinite(value) ? Math.clamp(value, 0f, 1f) : 0f;
+    public static float compute(SpectrumSnapshot spectrum, double amount,
+                                double lowWeight, double midWeight) {
+        if (spectrum == null || amount <= 1e-4) {
+            return 1f;
+        }
+        float energy = (float) (spectrum.low() * lowWeight + spectrum.mid() * midWeight);
+        if (!Float.isFinite(energy)) return 1f;
+        energy = Math.clamp(energy, 0f, 1f);
+        return 1f + energy * (float) amount;
     }
 }
