@@ -76,12 +76,17 @@ final class UserCollectionCache<T> {
     }
 
     synchronized void invalidate() {
+        discard();
+        MusicEntityCache.clear();
+    }
+
+    /** Forget a single edited module without signing other views out of their current scope. */
+    synchronized void discard() {
         request = null;
         value = null;
         pending = null;
         scope = null;
         partial = null;
         listeners.clear();
-        MusicEntityCache.clear();
     }
 }

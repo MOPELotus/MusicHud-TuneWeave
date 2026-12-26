@@ -46,6 +46,7 @@ import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.pages.CloudView;
 import indi.mopelotus.musichud.client.ui.pages.PodcastRadioView;
+import indi.mopelotus.musichud.client.ui.pages.PlaylistDirectoryUpdates;
 import indi.mopelotus.musichud.client.ui.pages.UniPlaylistView;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
@@ -87,6 +88,8 @@ public class AccountView extends LinearLayout {
     private LinearLayout mySubscribedPlaylistsContent;
     private LinearLayout mySubscribedAlbumsContent;
     private LinearLayout mySubscribedArtistsContent;
+    private Unregister playlistChanges;
+    private PlaylistDirectoryUpdates directory;
     private Unregister playlistAddRegister;
     private Unregister playlistRemoveRegister;
     private Unregister albumAddRegister;
@@ -132,6 +135,12 @@ public class AccountView extends LinearLayout {
     }
 
     private void unregisterCollectionListeners() {
+        if (directory != null) {
+            directory.detach();
+            playlistChanges.unregister();
+            directory = null;
+            playlistChanges = null;
+        }
         playlistCallbacks.next();
         albumCallbacks.next();
         artistCallbacks.next();
@@ -523,10 +532,19 @@ public class AccountView extends LinearLayout {
                     });
             }
             MusicService musicService = MusicService.getInstance();
-            if (AccountCapabilities.hasPlaylists(platform, capabilities))
+            if (AccountCapabilities.hasPlaylists(platform, capabilities)) {
+                var updates = new PlaylistDirectoryUpdates(
+                        () -> callbacks.isCurrent(generation) && accountGeneration == MusicEntityCache.captureGeneration()
+                                && tuneWeave.defaultPlatform() == platform,
+                        this::isShown, () -> refresh(false));
+                directory = updates;
+                playlistChanges = tuneWeave.onPlatformPlaylistsChanged(changed -> {
+                    if (changed == platform) MuiModApi.postToUiThread(updates::changed);
+                });
                 this.<UserCategoryPlaylists>loadModule((refresh, partial) ->
                                 musicService.loadAccountPlaylists(platform, refresh, partial), myPlaylistsContent,
                         category -> renderPlaylists(category, generation), generation, ignoreCache);
+            }
             if (capabilities.contains("account_albums"))
                 this.<ObservableSequencedSet<Album>>loadModule((refresh, partial) ->
                                 musicService.loadAccountAlbums(platform, refresh, partial), mySubscribedAlbumsContent,
@@ -851,6 +869,7 @@ public class AccountView extends LinearLayout {
     @Override protected void onVisibilityChanged(@icyllis.modernui.annotation.NonNull View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
         if (visibility != VISIBLE || !isShown() || pendingReveal == null) return;
+        if (directory != null) directory.flush();
         for (FlexWrapLayout grid : List.copyOf(pendingReveal)) revealCards(grid);
     }
 }
