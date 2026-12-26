@@ -14,6 +14,7 @@ final class PcmPlaybackController implements AutoCloseable {
         return energy.read(band, nanoTime.getAsLong());
     }
     private final OpenAlPlaybackDevice.Driver driver;
+    private final PlaybackSpectrumSession spectrum;
     private final PlaybackListeningLedger listening;
     private final long generation;
     static final long RECOVERY_BUDGET_NANOS = 30_000_000_000L;
@@ -37,11 +38,20 @@ final class PcmPlaybackController implements AutoCloseable {
     }
     PcmPlaybackController(PcmPlaybackBuffer pcm, OpenAlPlaybackDevice.Driver driver,
                           PlaybackListeningLedger listening, long generation, LongSupplier nanoTime) {
+        this(pcm, driver, listening, generation, nanoTime, null);
+    }
+    PcmPlaybackController(PcmPlaybackBuffer pcm, OpenAlPlaybackDevice.Driver driver,
+                          PlaybackListeningLedger listening, long generation, LongSupplier nanoTime,
+                          PlaybackSpectrumSession spectrum) {
+        this.spectrum = spectrum;
         this.pcm = pcm; this.driver = driver; this.listening = listening; this.generation = generation;
         this.nanoTime = nanoTime;
         token = pcm.token();
     }
-    synchronized Result tick(long positionMillis, AudioOutputMode mode, float gain) {
+    Result tick(long positionMillis, AudioOutputMode mode, float gain) {
+        return tick(positionMillis, mode, gain, false);
+    }
+    synchronized Result tick(long positionMillis, AudioOutputMode mode, float gain, boolean muted) {
         if (closed || pcm.token().generation() != generation) return Result.COMPLETED;
         if (!token.equals(pcm.token())) {
             releaseDevice(false); token = pcm.token(); align = true;
@@ -69,7 +79,10 @@ final class PcmPlaybackController implements AutoCloseable {
             float offset = device.offsetSeconds();
             listening.observe(generation, offset, gain > 0);
             boolean dry = device.queued() == 0;
-            if (dry) listening.discardQueued(generation);
+            if (dry) {
+                device.suspendSpectrum();
+                listening.discardQueued(generation);
+            }
             else if (hasPlayed && pcm.needsRealignment(token, positionMillis, offset)) {
                 // Recover the unplayed device tail before trimming. Rebuilding
                 // once avoids a series of audible skips after a long hitch.
@@ -117,7 +130,8 @@ final class PcmPlaybackController implements AutoCloseable {
                     if (elapsed >= RESYNC_FADE_NANOS) fadeStarted = Long.MIN_VALUE;
                     else gain *= Math.clamp((float) elapsed / RESYNC_FADE_NANOS, 0f, 1f);
                 }
-                if (!device.play(Math.clamp(gain, 0f, 1f))) {
+                gain = Math.clamp(gain, 0f, 1f);
+                if (!device.play(gain)) {
                     // No second processed() query: STOPPED includes newly queued
                     // buffers whose playback is unconfirmed. Retain their PCM;
                     // the next source aligns to the current authoritative clock.
@@ -125,6 +139,7 @@ final class PcmPlaybackController implements AutoCloseable {
                     recovering = false;
                     return Result.BUFFERING;
                 }
+                device.captureSpectrum(gain, muted);
                 energy.sample(pcm.deviceHead(token), offset, gain, nanoTime.getAsLong());
                 hasPlayed = true;
                 underrunStarted = Long.MIN_VALUE;
@@ -159,7 +174,7 @@ final class PcmPlaybackController implements AutoCloseable {
     private boolean createDevice() {
         var head = pcm.peek(token);
         if (head == null) return false;
-        device = new OpenAlPlaybackDevice(driver, head.deviceSlots());
+        device = new OpenAlPlaybackDevice(driver, head.deviceSlots(), spectrum);
         policy.device(device.context(), device.generation());
         return true;
     }
