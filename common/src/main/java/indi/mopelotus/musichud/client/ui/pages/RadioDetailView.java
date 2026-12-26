@@ -19,6 +19,9 @@ import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -27,7 +30,6 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 public final class RadioDetailView extends LinearLayout implements RouterContainer.RouteAware {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
-    private final TuneWeaveRadioStation source;
     private final PodcastMediaHeader header;
 
     @Override public void onRoutePushed() { header.setRouteActive(true); }
@@ -40,7 +42,6 @@ public final class RadioDetailView extends LinearLayout implements RouterContain
 
     public RadioDetailView(Context context, TuneWeaveRadioStation source) {
         super(context);
-        this.source = source;
         this.station = source;
         setOrientation(VERTICAL);
         subscriptionButton = PodcastMediaHeader.action(context,
@@ -62,17 +63,28 @@ public final class RadioDetailView extends LinearLayout implements RouterContain
 
     private record Content(TuneWeaveRadioStation station, List<MusicDetail> queue) {}
     private void refresh() {
+        var current = station;
         showStatus(I18n.get(MusicHud.MOD_ID + ".text.programs.loading"));
         tasks.<Content>load(progress -> {
-            var loaded = source.reference().contains(":difm:") ? source : tuneWeave.loadRadioStationDetail(source.reference());
+            var loaded = stationForRefresh(current, tuneWeave::loadRadioStationDetail);
             return new Content(loaded, tuneWeave.loadRadioPlaybackQueue(loaded));
         }, content -> render(content.station(), content.queue()), error -> showStatus(message(error)));
     }
 
-    private void render(TuneWeaveRadioStation loaded, List<MusicDetail> queue) {
+    static TuneWeaveRadioStation stationForRefresh(TuneWeaveRadioStation current,
+                                                   Function<String, TuneWeaveRadioStation> loadDetails) {
+        // Styled stations have a track list but no separate station detail response.
+        return current.reference().contains(":difm:") ? current : loadDetails.apply(current.reference());
+    }
+
+    private void bindStation(TuneWeaveRadioStation loaded) {
         station = loaded;
         subscriptionButton.setText(I18n.get(MusicHud.MOD_ID
                 + (loaded.subscribed() ? ".button.unsubscribe" : ".button.subscribe")));
+    }
+
+    private void render(TuneWeaveRadioStation loaded, List<MusicDetail> queue) {
+        bindStation(loaded);
         header.bind(loaded.name(), loaded.coverUrl(), metaText(loaded), loaded.description());
         showStatus("");
         tracks.removeAllViews();
@@ -92,11 +104,20 @@ public final class RadioDetailView extends LinearLayout implements RouterContain
     }
 
     private void toggleSubscription() {
-        var target = station;
-        if (target == null) return;
-        if (tasks.mutate(tasks.capture(), () -> tuneWeave.setRadioStationSubscribed(target, !target.subscribed()),
-                this::refresh, error -> showStatus(message(error))))
+        if (toggleSubscription(tasks, station, tuneWeave::setRadioStationSubscribed, saved -> {
+            bindStation(saved);
+            refresh();
+        }, error -> showStatus(message(error))))
             showStatus(I18n.get(MusicHud.MOD_ID + ".text.programs.saving"));
+    }
+
+    static boolean toggleSubscription(ScopedViewTasks tasks, TuneWeaveRadioStation target,
+                                      BiConsumer<TuneWeaveRadioStation, Boolean> save,
+                                      Consumer<TuneWeaveRadioStation> saved, Consumer<RuntimeException> error) {
+        boolean subscribed = !target.subscribed();
+        return tasks.mutate(tasks.capture(), () -> save.accept(target, subscribed),
+                () -> saved.accept(new TuneWeaveRadioStation(target.reference(), target.name(), target.description(),
+                        target.coverUrl(), target.category(), target.region(), target.currentProgram(), subscribed)), error);
     }
 
     private static String metaText(TuneWeaveRadioStation value) {
