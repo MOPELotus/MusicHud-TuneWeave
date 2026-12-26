@@ -5,7 +5,6 @@ import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.mc.MuiModApi;
-import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
@@ -19,6 +18,7 @@ import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ProgressBar;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
+import icyllis.modernui.widget.Toast;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
@@ -30,6 +30,7 @@ import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveCloudTrack;
 import indi.mopelotus.musichud.client.ui.ClientViewTasks;
 import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.ui.components.CloudTrackItem;
 import indi.mopelotus.musichud.client.ui.components.LinearProgressBar;
 import indi.mopelotus.musichud.client.ui.components.Modal;
@@ -65,7 +66,7 @@ public final class CloudView extends FrameLayout {
     private final CloudPageLoader pages = new CloudPageLoader(tasks, ClientViewTasks.create(),
             tuneWeave::loadCloudPage, this::render, this::showPageError);
     private final VirtualizedListLayout<CloudTrackEntry, CloudTrackItem> rows;
-    private final ClampingScrollView scrollView;
+    private final ScrollView scrollView;
     private final ProgressBar loadingRing;
     private final LinearProgressBar usageBar;
     private final LinearLayout usageInfo;
@@ -88,6 +89,7 @@ public final class CloudView extends FrameLayout {
     private final LinearLayout topBar;
     private Set<Long> lastEntryIds = Set.of();
     private boolean initialRevealPending;
+    private boolean refreshRequested;
 
     public CloudView(Context context) {
         super(context);
@@ -95,7 +97,7 @@ public final class CloudView extends FrameLayout {
 
         FrameLayout content = new FrameLayout(context);
         addView(content, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        scrollView = new ClampingScrollView(context);
+        scrollView = new ScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setClipToPadding(false);
         content.addView(scrollView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
@@ -164,7 +166,7 @@ public final class CloudView extends FrameLayout {
         topBar.addView(title, titleParams);
         topBar.addView(toolbarButton(context, buttonBackground, "rotate_cw.png", ".button.refresh", true, this::refresh),
                 new LinearLayout.LayoutParams(dp(40), dp(40)));
-        topBar.addView(toolbarButton(context, buttonBackground, "upload.png", ".text.cloud.upload", true, this::selectUpload),
+        topBar.addView(toolbarButton(context, buttonBackground, "upload.png", ".button.upload", true, this::selectUpload),
                 new LinearLayout.LayoutParams(dp(40), dp(40)));
         topBar.addView(toolbarButton(context, buttonBackground, "link.png", ".text.cloud.import", false, () -> {
             if (tasks.canMutate()) showImport();
@@ -261,6 +263,11 @@ public final class CloudView extends FrameLayout {
     }
 
     private void refresh() {
+        if (pages.isDeleting()) {
+            refreshRequested = true;
+            return;
+        }
+        refreshRequested = false;
         Object account = indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration();
         if (libraryAccount != account) {
             libraryAccount = account;
@@ -291,7 +298,13 @@ public final class CloudView extends FrameLayout {
 
     private void showPageError(RuntimeException error) {
         loadingRing.setVisibility(GONE);
-        showStatus(message(error));
+        showError(".text.cloudLoadError", error);
+    }
+
+    private void showError(String titleKey, RuntimeException error) {
+        String detail = error.getMessage();
+        showStatus(I18n.get(MusicHud.MOD_ID + titleKey)
+                + (detail == null || detail.isBlank() ? "" : "\n" + detail));
         status.setTextColor(Theme.ERROR_TEXT_COLOR);
     }
 
@@ -367,7 +380,7 @@ public final class CloudView extends FrameLayout {
             lastEntryIds = ids;
         }
         if (entries.isEmpty() && loadingRing.getVisibility() == GONE && status.getVisibility() == GONE) {
-            showStatus(I18n.get(MusicHud.MOD_ID + ".text.cloud.empty"));
+            showStatus(I18n.get(MusicHud.MOD_ID + ".text.cloudEmpty"));
             showingEmpty = true;
         } else if (showingEmpty && !entries.isEmpty()) {
             showStatus("");
@@ -510,13 +523,35 @@ public final class CloudView extends FrameLayout {
     private void confirmDelete(TuneWeaveCloudTrack cloudTrack) {
         var binding = tasks.capture();
         if (!tasks.canMutate()) return;
-        TextView warning = new TextView(getContext());
-        warning.setText(I18n.get(MusicHud.MOD_ID + ".text.cloud.deleteWarning"));
-        new Modal(getContext(), title(cloudTrack.track().getName()), warning,
-                new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.delete"), (button, modal) -> {
+        TextView warning = Modal.text(getContext(), I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.warning"),
+                Theme.NORMAL_TEXT_COLOR);
+        Modal.titled(getContext(), I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.title"), Modal.scrollable(warning),
+                new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.button1"), (button, modal) -> {
                     modal.dismiss();
-                    mutate(binding, ".text.cloud.saving", () -> tuneWeave.deleteCloudTrack(cloudTrack));
-                }), cancel()).show();
+                    deleteTrack(binding, cloudTrack);
+                }),
+                new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.button2"), (button, modal) -> modal.dismiss())
+        ).show();
+    }
+
+    private void deleteTrack(ScopedViewTasks.Token binding, TuneWeaveCloudTrack cloudTrack) {
+        pages.delete(binding, cloudTrack.reference(), () -> tuneWeave.deleteCloudTrack(cloudTrack), () -> {
+            ToastUtil.showOnUiThread(Toast.makeText(getContext(),
+                    I18n.get(MusicHud.MOD_ID + ".text.cloudDeleteSuccess"), Toast.LENGTH_SHORT));
+            afterDelete(binding);
+        }, error -> {
+            showError(".text.cloudDeleteFailed", error);
+            afterDelete(binding);
+        });
+    }
+
+    private void afterDelete(ScopedViewTasks.Token binding) {
+        // The mutation guard is released after the success/failure callback returns.
+        post(() -> {
+            if (!tasks.isCurrent(binding)) return;
+            if (refreshRequested) refresh();
+            else refreshCompletedUploads();
+        });
     }
 
     private void mutate(ScopedViewTasks.Token binding, String pendingKey, Runnable operation) {
