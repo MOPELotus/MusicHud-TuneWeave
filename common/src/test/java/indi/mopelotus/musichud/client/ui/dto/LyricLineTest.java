@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.ui.dto;
 
+import indi.mopelotus.musichud.client.ui.lyric.LyricHighlightCalculator;
 import org.junit.jupiter.api.Test;
 import icyllis.modernui.graphics.Paint;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
@@ -12,9 +13,67 @@ import java.util.List;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LyricLineTest {
+    @Test void hudAndPanelCannotObserveHalfParsedPhrases() throws Exception {
+        var parsing = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var timings = new LinkedHashMap<Duration, Integer>() {
+            @Override public Set<Map.Entry<Duration, Integer>> entrySet() {
+                parsing.countDown();
+                try {
+                    if (!resume.await(5, TimeUnit.SECONDS)) throw new AssertionError("Parser did not resume");
+                } catch (InterruptedException interrupted) {
+                    throw new AssertionError(interrupted);
+                }
+                return super.entrySet();
+            }
+        };
+        timings.put(Duration.ofSeconds(1), 1);
+        timings.put(Duration.ofSeconds(2), 2);
+        var line = line("AB", timings);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var hud = workers.submit(() -> new LyricHighlightCalculator(line));
+            assertTrue(parsing.await(2, TimeUnit.SECONDS));
+            var started = new CountDownLatch(1);
+            var panel = workers.submit(() -> {
+                started.countDown();
+                return new LyricHighlightCalculator(line);
+            });
+            try {
+                assertTrue(started.await(2, TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> panel.get(100, TimeUnit.MILLISECONDS));
+            } finally {
+                resume.countDown();
+            }
+            var midpoint = Duration.ofSeconds(1);
+            var sweep = hud.get(2, TimeUnit.SECONDS).compute(midpoint);
+            assertEquals(1f, sweep.offset());
+            assertEquals(sweep, panel.get(2, TimeUnit.SECONDS).compute(midpoint));
+        }
+    }
+
+    @Test void failedPhraseInitializationCanBeRetriedByTheNextSurface() {
+        var timings = new LinkedHashMap<Duration, Integer>() {
+            boolean failed;
+            @Override public Set<Map.Entry<Duration, Integer>> entrySet() {
+                if (failed) return super.entrySet();
+                failed = true;
+                throw new IllegalStateException("temporary failure");
+            }
+        };
+        timings.put(Duration.ofSeconds(1), 1);
+        var line = line("A", timings);
+        assertThrows(IllegalStateException.class, line::parsePhrases);
+        assertNotNull(new LyricHighlightCalculator(line).compute(Duration.ofMillis(500)));
+    }
+
     @Test void rhythmGapsAdvanceTheHudTimelineWithoutCountingAsBodyLines() {
         var first = LyricLine.builder().text("A").build();
         var gap = LyricLine.builder().type(LyricLine.Type.RHYTHM).text("").build();
