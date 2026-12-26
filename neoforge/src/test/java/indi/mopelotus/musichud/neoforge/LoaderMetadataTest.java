@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.neoforge;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
+import indi.mopelotus.musichud.client.compat.ModernUiHost;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.fml.i18n.FMLTranslations;
 import net.neoforged.fml.i18n.I18nManager;
@@ -77,30 +78,39 @@ class LoaderMetadataTest {
         assertFalse(range.containsVersion(new DefaultArtifactVersion("21.11.47")));
         assertFalse(range.containsVersion(new DefaultArtifactVersion("21.12.1")));
     }
+
     @Test
-    void modernUiRequirementIsClientOnlyAndRejectsLegacyVersionsWithBilingualHelp() throws Exception {
+    void optionalClientHostReachesTheRuntimeProbeWithBilingualHelp() throws Exception {
         Config modernUi = dependency("modernui");
-        assertEquals("CLIENT", modernUi.get("side"), "Dedicated servers must not require a client UI host");
-        VersionRange range = dependencyRange("modernui");
+        assertEquals("CLIENT", modernUi.get("side"));
+        assertEquals("optional", modernUi.get("type"), "Missing hosts use the vanilla warning screen");
+        assertEquals("AFTER", modernUi.get("ordering"));
+        String spec = modernUi.get("versionRange");
+        assertEquals("*", spec);
+        VersionRange range = MavenVersionAdapter.createFromVersionSpec(spec);
+        String lumen = "https://github.com/MOPELotus/ModernUI-MC-Lumen";
         for (String old : List.of("3.12.0", "3.12.0.5-build.4+mc1.21.10", "3.13.0.9", "3.13.0.11")) {
-            assertFalse(range.containsVersion(new DefaultArtifactVersion(old)), old);
+            assertTrue(range.containsVersion(new DefaultArtifactVersion(old)), old);
+            assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts("ModernUI Lumen", old, lumen));
         }
-        assertTrue(range.containsVersion(new DefaultArtifactVersion("3.13.0.12")));
-        assertTrue(range.containsVersion(new DefaultArtifactVersion("3.13.1")));
+        for (String supported : List.of("3.13.0.12", "3.13.1")) {
+            assertTrue(range.containsVersion(new DefaultArtifactVersion(supported)), supported);
+            assertTrue(ModernUiHost.accepts("ModernUI Lumen", supported, lumen));
+        }
+
         String reason = modernUi.get("reason");
         assertNotNull(reason);
-        assertTrue(reason.contains("Modern UI version is too old"));
-        assertTrue(reason.contains("Modern UI 版本过低"));
-        assertTrue(reason.contains("ModernUI Lumen 3.13.0.12"));
+        assertTrue(reason.contains("ModernUI is unavailable or incompatible"));
+        assertTrue(reason.contains("ModernUI 缺失或不兼容"));
         assertTrue(reason.contains("cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : "https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12"));
+                : lumen + "/releases/tag/v3.13.0.17"));
     }
 
     @Test
-    void realLoaderFormatterShowsLiteralBilingualReasonForMissingAndLegacyHosts() throws Exception {
+    void loaderFormatterPreservesOptionalHostHelpInBothLocales() throws Exception {
         String reason = dependency("modernui").get("reason");
-        VersionRange range = dependencyRange("modernui");
+        VersionRange range = MavenVersionAdapter.createFromVersionSpec(dependency("modernui").get("versionRange"));
         for (String locale : List.of("en_us", "zh_cn")) {
             String pattern = I18nManager.loadTranslations(locale).get("fml.modloadingissue.missingdependency");
             assertNotNull(pattern, "The actual loader must have its native dependency-error pattern");
