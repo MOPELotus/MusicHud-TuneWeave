@@ -2,13 +2,13 @@ package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
+import icyllis.modernui.widget.Toast;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.state.IIdlePlaySourceCollectionState;
+import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.interfaces.Unregister;
 import net.minecraft.client.resources.language.I18n;
-
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class ToggleIdlePlaySourceButton extends ToggleIconButton {
     private static final long TOGGLE_DEBOUNCE_DELAY_MILLIS = 800;
@@ -30,7 +30,11 @@ public class ToggleIdlePlaySourceButton extends ToggleIconButton {
         boolean b = super.performClick();
         if (collectionState != null) {
             final boolean targetState = isChecked();
-            Runnable apply = toggle.request(targetState);
+            Runnable apply = toggle.request(targetState, MuiModApi::postToUiThread, checked -> {
+                setChecked(checked);
+                ToastUtil.showOnUiThread(Toast.makeText(getContext(), I18n.get(MusicHud.MOD_ID + ".text.operationFailed"),
+                        Toast.LENGTH_SHORT));
+            });
             MusicHud.EXECUTOR.execute(() -> {
                 try {
                     Thread.sleep(TOGGLE_DEBOUNCE_DELAY_MILLIS);
