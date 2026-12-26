@@ -79,27 +79,14 @@ public class CloudTrackItem extends LinearLayout {
                 .cornerRadius(dp(4))
                 .build();
 
-        deleteButton = new ImageButton(context);
-        applyIcon(deleteButton, ICON_DELETE, I18n.get(MusicHud.MOD_ID + ".button.delete"));
-        iconBackground.applyBackgroundTo(deleteButton);
-        deleteButton.setOnClickListener(v -> {
-            if (entry != null && onDelete != null) {
-                onDelete.accept(entry);
-            }
+        deleteButton = musicItem.addActionButton(ICON_DELETE, I18n.get(MusicHud.MOD_ID + ".button.delete"), v -> {
+            if (entry != null && onDelete != null) onDelete.accept(entry);
         });
-        musicItem.getButtonsLayout().addView(deleteButton, new LinearLayout.LayoutParams(dp(40), dp(40), 0));
 
-        Button moreButton = new Button(context);
-        moreButton.setText("⋮");
-        moreButton.setTextSize(Theme.TEXT_SIZE_LARGER);
-        moreButton.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        moreButton.setContentDescription(I18n.get(MusicHud.MOD_ID + ".button.more"));
-        moreButton.setTooltipText(I18n.get(MusicHud.MOD_ID + ".button.more"));
-        iconBackground.applyBackgroundTo(moreButton);
-        moreButton.setOnClickListener(v -> {
-            if (entry != null && onMore != null) onMore.accept(entry);
-        });
-        musicItem.getButtonsLayout().addView(moreButton, new LayoutParams(dp(32), dp(40)));
+        musicItem.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/ellipsis.png",
+                I18n.get(MusicHud.MOD_ID + ".button.more"), v -> {
+                    if (entry != null && onMore != null) onMore.accept(entry);
+                });
 
         statusStrip = new LinearLayout(context);
         statusStrip.setOrientation(HORIZONTAL);

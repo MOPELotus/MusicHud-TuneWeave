@@ -7,6 +7,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Thin bounded bridge around synchronous codec chunks. Owns core and its input. */
 final class ChunkDecoder implements PcmDecoder {
   public interface Core extends AutoCloseable {
+    default SourceInfo sourceInfo() {
+      return SourceInfo.UNKNOWN;
+    }
+
     /** Complete PCM frames, or null at EOF; empty chunks are forbidden. */
     byte[] next() throws IOException;
 
@@ -30,6 +34,11 @@ final class ChunkDecoder implements PcmDecoder {
     position = initialPosition;
     this.format = Objects.requireNonNull(format);
     this.core = Objects.requireNonNull(core);
+  }
+
+  @Override
+  public SourceInfo sourceInfo() {
+    return core.sourceInfo();
   }
 
   public PcmFormat format() {

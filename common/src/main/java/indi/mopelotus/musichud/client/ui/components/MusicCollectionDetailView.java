@@ -644,43 +644,19 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
                     musicDetail.withPlaybackSource(PlaybackSource.from(this.musicCollection, "MANUAL")));
         });
         if (editablePlaylist && musicCollection instanceof Playlist) {
-            musicLayout.getButtonsLayout().addView(trackOrderButton(context, 90, ".button.moveUp",
-                    v -> moveTrack(musicLayout, -1)), new LinearLayout.LayoutParams(dp(32), dp(40)));
-            musicLayout.getButtonsLayout().addView(trackOrderButton(context, -90, ".button.moveDown",
-                    v -> moveTrack(musicLayout, 1)), new LinearLayout.LayoutParams(dp(32), dp(40)));
-            ImageButton remove = new ImageButton(context);
-            remove.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            Image trash = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/trash_2.png");
-            if (trash != null) {
-                remove.setImageDrawable(new ScaledImageDrawable(context.getResources(), trash, dp(16), dp(16)));
-            }
-            Tooltip.attach(remove, I18n.get(MusicHud.MOD_ID + ".button.remove"));
-            InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(2))
-                    .build().applyBackgroundTo(remove);
-            remove.setOnClickListener(v -> removeTrack(musicLayout));
-            musicLayout.getButtonsLayout().addView(remove, new LinearLayout.LayoutParams(dp(36), dp(40)));
+            ImageButton up = musicLayout.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png",
+                    I18n.get(MusicHud.MOD_ID + ".button.moveUp"), v -> moveTrack(musicLayout, -1));
+            up.setRotation(90);
+            ImageButton down = musicLayout.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png",
+                    I18n.get(MusicHud.MOD_ID + ".button.moveDown"), v -> moveTrack(musicLayout, 1));
+            down.setRotation(-90);
+            musicLayout.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/trash_2.png",
+                    I18n.get(MusicHud.MOD_ID + ".button.remove"), v -> removeTrack(musicLayout));
             setItemEditingEnabled(musicLayout);
         }
         return musicLayout;
     }
 
-    private ImageButton trackOrderButton(Context context, float rotation, String tooltipKey,
-                                         OnClickListener listener) {
-        ImageButton button = new ImageButton(context);
-        String label = I18n.get(MusicHud.MOD_ID + tooltipKey);
-        Tooltip.attach(button, label);
-        button.setContentDescription(label);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        Image arrow = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png");
-        if (arrow != null) {
-            button.setImageDrawable(new ScaledImageDrawable(context.getResources(), arrow, dp(16), dp(16)));
-        }
-        button.setRotation(rotation);
-        InsetBackgroundFactory.builder().cornerRadius(dp(4)).inset(dp(2))
-                .build().applyBackgroundTo(button);
-        button.setOnClickListener(listener);
-        return button;
-    }
 
     private void moveTrack(MusicListItem item, int delta) {
         if (!(musicCollection instanceof Playlist playlist) || !canEditTracks()) return;

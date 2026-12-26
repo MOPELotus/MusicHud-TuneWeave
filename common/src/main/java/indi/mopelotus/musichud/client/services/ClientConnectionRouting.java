@@ -8,6 +8,12 @@ public final class ClientConnectionRouting {
     public enum Route { REMOTE, LOCAL, DROP }
     private ClientConnectionRouting() {}
 
+    /** Single-player worlds use the integrated handshake even after a previous remote fallback. */
+    static ConnectionMode resumeMode(boolean integrated, ConnectionMode previous, boolean isolatedAllowed) {
+        if (integrated || previous == ConnectionMode.EXTERNAL) return ConnectionMode.EXTERNAL;
+        return isolatedAllowed ? ConnectionMode.ISOLATED : ConnectionMode.DISCONNECTED;
+    }
+
     /** Local protocol membership follows the accepted route, not the isolated-mode label alone. */
     public static boolean usesLocalMembership(boolean integrated, ConnectionMode mode, ConnectStatus status) {
         return mode == ConnectionMode.ISOLATED

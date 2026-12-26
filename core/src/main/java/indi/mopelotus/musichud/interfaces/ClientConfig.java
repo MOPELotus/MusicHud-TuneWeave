@@ -190,6 +190,13 @@ public interface ClientConfig {
     boolean isConfigured();
 
     void setConfigured(boolean configured);
+
+    /** Requested storage is bound once at startup. In-flight logins keep their original destination. */
+    boolean getUseGlobalCredentials();
+    default boolean getDefaultUseGlobalCredentials() { return false; }
+    void setUseGlobalCredentials(boolean enabled);
+    java.nio.file.Path activeAccountDirectory();
+
     boolean getForceGL32Path();
     default boolean getDefaultForceGL32Path() { return false; }
     void setForceGL32Path(boolean force);

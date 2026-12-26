@@ -8,5 +8,12 @@ import indi.mopelotus.musichud.beans.music.FormatType;
  */
 public record AudioStreamInfo(FormatType container, AudioChannelLayout channelLayout,
                               int sampleRate, int channels, int bitsPerSample, int bitrateBps,
-                              long totalSamples, long durationMs, boolean variableBitrate) {
+                              long totalSamples, long durationMs, boolean variableBitrate,
+                              boolean bitrateModeKnown) {
+    public AudioStreamInfo(FormatType container, AudioChannelLayout channelLayout, int sampleRate,
+                           int channels, int bitsPerSample, int bitrateBps, long totalSamples,
+                           long durationMs, boolean variableBitrate) {
+        this(container, channelLayout, sampleRate, channels, bitsPerSample, bitrateBps, totalSamples,
+                durationMs, variableBitrate, variableBitrate || bitrateBps > 0);
+    }
 }

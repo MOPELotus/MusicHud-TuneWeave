@@ -223,8 +223,8 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         heightByItemId.clear();
         items = clean;
         indexById = nextIndex;
-        rebuildWindow();
         scheduleViewportUpdate();
+        rebuildWindow();
     }
 
     public void syncItems(List<T> newItems) {
@@ -282,7 +282,8 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         cachedLayoutIds = null;
         items = cleanItems;
         indexById = nextIndex;
-        heightByItemId.clear();
+        // Keep measured heights above the viewport so progress updates don't shift the
+        // scroll position. Bound rows are measured again after rebinding.
         for (Map.Entry<Long, V> entry : activeViews.entrySet()) {
             Integer index = indexById.get(entry.getKey());
             if (index != null) {
