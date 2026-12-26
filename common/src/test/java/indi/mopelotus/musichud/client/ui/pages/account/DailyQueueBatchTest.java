@@ -16,15 +16,16 @@ class DailyQueueBatchTest {
     private final List<CompletableFuture<QueueSubmissionGate.Result>> requests = new ArrayList<>();
     private final List<Integer> order = new ArrayList<>();
     private boolean current = true, connected = true;
-    private int sent = -1;
+    private DailyQueueBatch.Summary summary;
+    private String message = "";
 
     private void start() {
         new DailyQueueBatch(4, index -> {
             order.add(index);
             var result = new CompletableFuture<QueueSubmissionGate.Result>();
             requests.add(result);
-            return new QueueSubmissionGate.Submission(result, () -> connected);
-        }, ui::add, () -> current, count -> sent = count).start();
+            return new QueueSubmissionGate.Submission(result, () -> connected, () -> message);
+        }, ui::add, () -> current, result -> summary = result).start();
     }
 
     @Test void oneAtATimePreservesOrderAndSkipsFailedItems() {
@@ -40,7 +41,10 @@ class DailyQueueBatchTest {
         requests.get(3).complete(SUBMITTED);
         ui.remove().run();
         assertEquals(List.of(0, 1, 2, 3), order);
-        assertEquals(2, sent);
+        assertEquals(2, summary.submitted);
+        assertEquals(0, summary.accepted);
+        assertEquals(1, summary.failed);
+        assertEquals(1, summary.unavailable);
     }
 
     @Test void acknowledgedBatchCountsOnlyAcceptedTracksAndKeepsOrderAcrossServerRejection() {
@@ -50,7 +54,9 @@ class DailyQueueBatchTest {
         requests.get(2).complete(ACCEPTED); ui.remove().run();
         requests.get(3).complete(SERVER_REJECTED); ui.remove().run();
         assertEquals(List.of(0, 1, 2, 3), order);
-        assertEquals(2, sent);
+        assertEquals(2, summary.accepted);
+        assertEquals(0, summary.submitted);
+        assertEquals(2, summary.rejected);
     }
 
     @Test void changingDateAccountOrViewSuppressesLateFeedbackAndContinuation() {
@@ -59,7 +65,7 @@ class DailyQueueBatchTest {
         current = false;
         ui.remove().run();
         assertEquals(1, requests.size());
-        assertEquals(-1, sent);
+        assertNull(summary);
     }
 
     @Test void disconnectStopsBeforeNextRequest() {
@@ -68,6 +74,41 @@ class DailyQueueBatchTest {
         connected = false;
         ui.remove().run();
         assertEquals(1, requests.size());
-        assertEquals(0, sent);
+        assertEquals(1, summary.unavailable);
+        assertFalse(summary.expired);
+    }
+
+    @Test void rejectionAndTimeoutAreDistinctEvenWhenNoSongWasAccepted() {
+        start();
+        message = "musichud_tuneweave.text.queueInvalidResource";
+        requests.getFirst().complete(SERVER_REJECTED); ui.remove().run();
+        message = "musichud_tuneweave.text.queueResultUnknown";
+        for (int i = 1; i < 4; i++) {
+            requests.get(i).complete(SERVER_REJECTED); ui.remove().run();
+        }
+        assertEquals(List.of(0, 1, 2, 3), order);
+        assertEquals(0, summary.accepted + summary.submitted + summary.unavailable);
+        assertEquals(1, summary.rejected);
+        assertEquals(3, summary.unknown);
+        assertEquals("musichud_tuneweave.text.queueInvalidResource", summary.rejection);
+        assertTrue(summary.hasErrors());
+    }
+
+    @Test void oldAcknowledgmentSettlesButtonWithoutFeedbackOrContinuingOnNewTransport() {
+        start();
+        requests.getFirst().complete(ACCEPTED);
+        connected = false;
+        ui.remove().run();
+        assertEquals(1, requests.size());
+        assertTrue(summary.expired);
+        assertEquals(0, summary.accepted);
+    }
+
+    @Test void expiredSubmissionStopsEvenWhenTransportLooksCurrentAgain() {
+        start();
+        requests.getFirst().complete(EXPIRED);
+        ui.remove().run();
+        assertTrue(summary.expired);
+        assertEquals(1, requests.size());
     }
 }
