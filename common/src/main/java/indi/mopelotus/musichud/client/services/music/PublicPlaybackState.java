@@ -87,6 +87,13 @@ final class PublicPlaybackState {
         }
     }
 
+    /** A switch notification belongs to the track across resource refreshes, but not across switches. */
+    boolean isCurrentTrack(PlaybackSession expected) {
+        synchronized (lock) {
+            return session.sequence() == expected.sequence() && session.sessionId().equals(expected.sessionId());
+        }
+    }
+
     IdlePreview preview() {
         synchronized (lock) {
             return preview == null ? new IdlePreview(session.sessionId(), session.sequence(), previewRevision, MusicDetail.NONE) : preview;
