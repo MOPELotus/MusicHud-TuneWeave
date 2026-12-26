@@ -399,12 +399,18 @@ public class RouterContainer extends FrameLayout {
     }
 
     public void navigateToRoot(@NonNull String key, @Nullable AnimationStyle animationStyle) {
-        if (key.equals(currentPageKey) && !isTransitioning) {
-            return;
-        }
-
         if (!pageFactories.containsKey(key)) {
             throw new IllegalArgumentException("Page not registered: " + key);
+        }
+
+        // A tab click supersedes queued detail actions, even when reselecting the incoming tab.
+        navigationGeneration++;
+        applyRootNavigation(key, animationStyle);
+    }
+
+    private void applyRootNavigation(@NonNull String key, @Nullable AnimationStyle animationStyle) {
+        if (key.equals(currentPageKey) && !isTransitioning) {
+            return;
         }
 
         // Ignore a duplicate navigation while the same target is transitioning or already pending,
@@ -734,7 +740,8 @@ public class RouterContainer extends FrameLayout {
         if (pendingNavigationKey != null) {
             String pendingKey = pendingNavigationKey;
             pendingNavigationKey = null;
-            navigateToRoot(pendingKey);
+            // Keep detail actions requested after the pending tab was selected.
+            applyRootNavigation(pendingKey, null);
         }
     }
 
