@@ -101,7 +101,6 @@ public class AccountView extends LinearLayout {
         super(context);
         this.platformHeader = platformHeader;
         setOrientation(LinearLayout.VERTICAL);
-        instance = this;
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {

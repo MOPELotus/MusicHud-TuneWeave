@@ -66,7 +66,8 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     private int detailGeneration;
     private Artist artist;
     private String currentAvatarUrl = null;
-    private boolean routeActive;
+    private final DetailRouteLifecycle route = new DetailRouteLifecycle(this::startDetail, this::stopDetail);
+    private final ToggleSubscribeButton toggleSubscribeButton;
     private final Object accountEpoch = MusicEntityCache.captureGeneration();
     private final TuneWeaveClientService catalog = TuneWeaveClientService.getInstance();
     private final boolean sortable;
@@ -241,11 +242,9 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
             actions.addView(refreshButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
         {
-            ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
+            toggleSubscribeButton = new ToggleSubscribeButton(context);
             buttonBackgroundFactory.applyBackgroundTo(toggleSubscribeButton);
             actions.addView(toggleSubscribeButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            var subscribeState = musicService.getArtistSubscribedState(artist);
-            toggleSubscribeButton.bindState(subscribeState);
         }
 
         topBar.addView(actions, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
@@ -308,8 +307,6 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
         topBarParams.setMargins(0, dp(BAR_MARGIN), 0, dp(BAR_MARGIN));
         // Added last: its backdrop blur samples the content recorded underneath.
         addView(topBar, topBarParams);
-
-        loadData(false);
     }
 
     @Override
@@ -325,7 +322,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
 
     private void updateActivePage() {
         if (albums == null || tracks == null) return;
-        boolean active = routeActive && isShown() && accountEpoch == MusicEntityCache.captureGeneration();
+        boolean active = route.active() && isShown() && accountEpoch == MusicEntityCache.captureGeneration();
         for (ArtistWorkView<MusicDetail> page : tracks.values()) {
             page.setActive(active && selected == page);
         }
@@ -335,41 +332,50 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        route.setAttached(true);
+    }
+
+    private void startDetail() {
+        if (accountEpoch != MusicEntityCache.captureGeneration()) return;
+        toggleSubscribeButton.bindState(musicService.getArtistSubscribedState(artist));
+        if (!artistDetailLoaded) loadData(false);
         updateActivePage();
-        if (routeActive) syncBackground();
+        syncBackground();
     }
 
     @Override
     protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         updateActivePage();
-        if (visibility == VISIBLE && routeActive) syncBackground();
+        if (visibility == VISIBLE && route.active()) syncBackground();
     }
 
     @Override
     public void onRoutePushed() {
-        routeActive = true;
-        updateActivePage();
-        syncBackground();
+        route.setPushed(true);
     }
 
     @Override
     public void onRoutePopped() {
-        routeActive = false;
-        detailGeneration++;
+        route.setPushed(false);
         tracks.values().forEach(ArtistWorkView::dispose);
         albums.dispose();
-        popBackground();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        route.setAttached(false);
         super.onDetachedFromWindow();
+    }
+
+    private void stopDetail() {
+        detailGeneration++;
+        updateActivePage();
         popBackground();
     }
 
     private void loadData(boolean ignoreCache) {
-        if (accountEpoch != MusicEntityCache.captureGeneration()) return;
+        if (!route.active() || accountEpoch != MusicEntityCache.captureGeneration()) return;
         String reference = artist.getSourceRef();
         if (ignoreCache) {
             catalog.invalidateArtistPages(artist.getSourceRef(), selected == albums, order);
@@ -457,7 +463,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     }
 
     private void syncBackground() {
-        if (routeActive && accountEpoch == MusicEntityCache.captureGeneration())
+        if (route.active() && accountEpoch == MusicEntityCache.captureGeneration())
             MinecraftBackgroundView.setArtworkOverride(this, artist.getAvatarThumbnailUrl(AVATAR_SIZE));
         else popBackground();
     }
