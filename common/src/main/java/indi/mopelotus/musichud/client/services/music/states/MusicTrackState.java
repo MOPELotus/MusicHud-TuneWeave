@@ -79,11 +79,15 @@ public class MusicTrackState implements IMusicTrackState {
                 write.apply(playlist);
                 MusicEntityCache.publish(expected, () -> {
                     var tracks = playlist.getMusicDetails();
+                    int previousSize = tracks.size();
                     tracks.removeIf(track -> track.getSourceRef().equals(musicDetail.getSourceRef()));
                     if (selected) tracks.addFirst(musicDetail);
+                    long count = (long) playlist.getMusicTrackCount() + tracks.size() - previousSize;
+                    playlist.setMusicTrackCount(Math.clamp(count, tracks.size(), Integer.MAX_VALUE));
+                    MusicEntityCache.putPlaylist(playlist.getId(), playlist);
                     var listeners = LISTENERS.get(new Key(expected, playlist.getId(), musicDetail.getSourceRef()));
                     if (listeners != null) indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(listeners, listener -> listener.accept(selected));
-                    CollectionUpdateNotifier.notifyPlaylistUpdated(playlist.getId());
+                    CollectionUpdateNotifier.notifyPlaylistUpdated(playlist.getId(), true);
                 });
             }, executor);
         }
