@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.audio.decoder;
 
+import indi.mopelotus.musichud.audio.codec.PcmDecoder.BitrateMode;
 import indi.mopelotus.musichud.audio.codec.PcmFormat;
 import indi.mopelotus.musichud.client.audio.decoder.javaaudio.PresentedDecoder;
 import indi.mopelotus.musichud.client.audio.decoder.javaaudio.SpeakerOrder;
@@ -125,10 +126,12 @@ public final class JavaStreamDecoder implements AudioDecoder {
   }
 
   @Override public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() {
-    // The Java codecs expose decoded rate/layout, not original compressed bit depth/bitrate.
+    var source = input.sourceInfo();
     return new indi.mopelotus.musichud.client.audio.info.AudioStreamInfo(detectedFormat(),
         indi.mopelotus.musichud.client.audio.info.AudioChannelLayout.fromChannels(format.channels()),
-        format.sampleRate(), format.channels(), 0, 0, 0, 0, false);
+        format.sampleRate(), format.channels(), source.bitsPerSample(), source.bitrateBps(),
+        source.totalFrames(), source.durationMs(), source.mode() == BitrateMode.VARIABLE,
+        source.mode() != BitrateMode.UNKNOWN);
   }
 
   public void close() {
