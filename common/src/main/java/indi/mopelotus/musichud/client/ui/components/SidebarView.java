@@ -87,9 +87,7 @@ public class SidebarView extends LinearLayout {
 
     private final int sideWidth;
 
-    @Getter
-    private boolean visible;
-    private AnimatorSet panelAnimator;
+    private final PanelTransition panel = new PanelTransition(this, this::applyPendingPlayerGone);
     @Getter
     private Mode mode = Mode.LIBRARY;
     private final CollapsibleHeader headerContainer;
@@ -260,7 +258,7 @@ public class SidebarView extends LinearLayout {
         playerVisible = visible;
         if (!visible) {
             updateProgressUpdaterForMode();
-            if (withPanelTransition && (this.visible || panelAnimator != null)) {
+            if (withPanelTransition && (isVisible() || panel.running != null)) {
                 pendingPlayerGone = true;
                 cancelHeaderAnimator();
                 // Freeze a partially revealed header so it does not reflow while the panel moves.
@@ -281,8 +279,8 @@ public class SidebarView extends LinearLayout {
             updateProgressUpdaterForMode();
             return;
         }
-        boolean animateInPlace = withPanelTransition && this.visible
-                && panelAnimator == null && getHeight() > 0;
+        boolean animateInPlace = withPanelTransition && isVisible()
+                && panel.running == null && getHeight() > 0;
         if (!animateInPlace) {
             cancelHeaderAnimator();
             showPlayerHeader();
@@ -385,40 +383,25 @@ public class SidebarView extends LinearLayout {
         return getPaddingLeft() + getPaddingRight() + sideWidth;
     }
 
+    public boolean isVisible() {
+        return panel.visible;
+    }
+
     public void show(boolean animate) {
-        if (visible) {
+        if (!panel.show(animate, panelSlideDistance())) {
             return;
         }
         pendingPlayerGone = false;
-        visible = true;
-        cancelPanelAnimator();
-        setVisibility(VISIBLE);
-        if (!animate) {
-            setTranslationX(0f);
-            setAlpha(1f);
-        } else {
-            float distance = panelSlideDistance();
-            setTranslationX(-distance);
-            setAlpha(0f);
-            ObjectAnimator slideIn = ObjectAnimator.ofFloat(this, View.TRANSLATION_X, -distance, 0f);
+        if (animate) {
+            ObjectAnimator slideIn = ObjectAnimator.ofFloat(this, View.TRANSLATION_X, getTranslationX(), 0f);
             slideIn.setDuration(PANEL_ANIMATION_DURATION);
             slideIn.setInterpolator(PANEL_SWITCH_INTERPOLATOR);
-            ObjectAnimator fadeIn = ObjectAnimator.ofFloat(this, View.ALPHA, 0f, 1f);
+            ObjectAnimator fadeIn = ObjectAnimator.ofFloat(this, View.ALPHA, getAlpha(), 1f);
             fadeIn.setDuration(PANEL_ANIMATION_DURATION);
             fadeIn.setInterpolator(PANEL_SWITCH_INTERPOLATOR);
             AnimatorSet shown = new AnimatorSet();
             shown.playTogether(slideIn, fadeIn);
-            shown.addListener(new AnimatorListener() {
-                @Override
-                public void onAnimationEnd(@NonNull Animator animation) {
-                    // A finished slide-in must not keep looking like a still-running panel.
-                    if (panelAnimator == shown) {
-                        panelAnimator = null;
-                    }
-                }
-            });
-            panelAnimator = shown;
-            shown.start();
+            panel.start(shown);
         }
         if (lyricsScrollView != null && lyricsScrollView.getVisibility() == VISIBLE) {
             lyricsScrollView.reinitialize();
@@ -426,20 +409,15 @@ public class SidebarView extends LinearLayout {
     }
 
     public void hide(boolean animate) {
-        if (!visible) {
-            if (panelAnimator == null) {
-                applyPendingPlayerGone();
-            }
+        boolean slide = animate && getWidth() > 0;
+        if (!panel.request(false, slide)) {
             return;
         }
-        if (!animate || getWidth() <= 0) {
-            snapHidden();
-            return;
-        }
-        visible = false;
-        cancelPanelAnimator();
         if (lyricsScrollView != null) {
             lyricsScrollView.suspendLyricFollowingAndHide();
+        }
+        if (!slide) {
+            return;
         }
         float distance = getWidth();
         ObjectAnimator slideOut = ObjectAnimator.ofFloat(this, View.TRANSLATION_X,
@@ -451,41 +429,86 @@ public class SidebarView extends LinearLayout {
         fadeOut.setInterpolator(Easing.EASE_IN_OUT_CUBIC);
         AnimatorSet set = new AnimatorSet();
         set.playTogether(slideOut, fadeOut);
-        panelAnimator = set;
-        set.addListener(new AnimatorListener() {
-            @Override
-            public void onAnimationEnd(@NonNull Animator animation) {
-                // Stale callbacks must not hide a panel that a newer show() already revived.
-                if (panelAnimator != set) {
-                    return;
-                }
-                panelAnimator = null;
-                setVisibility(GONE);
-                setTranslationX(0f);
-                setAlpha(1f);
-                applyPendingPlayerGone();
-            }
-        });
-        set.start();
+        panel.start(set);
     }
 
-    private void snapHidden() {
-        visible = false;
-        if (lyricsScrollView != null) {
-            lyricsScrollView.suspendLyricFollowingAndHide();
+    static final class PanelTransition implements AnimatorListener {
+        private final View view;
+        private final Runnable onHidden;
+        private boolean visible;
+        private Animator running;
+
+        PanelTransition(View view, Runnable onHidden) {
+            this.view = view;
+            this.onHidden = onHidden;
         }
-        cancelPanelAnimator();
-        setTranslationX(0f);
-        setAlpha(1f);
-        setVisibility(GONE);
-        applyPendingPlayerGone();
-    }
 
-    private void cancelPanelAnimator() {
-        if (panelAnimator != null) {
-            AnimatorSet running = panelAnimator;
-            panelAnimator = null;
-            running.cancel();
+        boolean show(boolean animate, float distance) {
+            // Reverse a slide-out from its current position, even if the new tab is already docked.
+            boolean reversing = running != null && !visible;
+            if (!request(true, animate)) return false;
+            if (animate && !reversing) {
+                view.setTranslationX(-distance);
+                view.setAlpha(0f);
+            }
+            return true;
+        }
+
+        /** Returns whether the target changed, so lyrics are suspended or resumed only once. */
+        boolean request(boolean show, boolean animate) {
+            boolean changed = visible != show;
+            // The router can request the same target twice, first animated and then at swap time.
+            if (!changed && animate) {
+                if (!show && running == null) {
+                    onHidden.run();
+                }
+                return false;
+            }
+            cancel();
+            visible = show;
+            if (!animate) {
+                settle();
+            } else if (show) {
+                view.setVisibility(VISIBLE);
+            }
+            return changed;
+        }
+
+        void start(Animator animator) {
+            running = animator;
+            animator.addListener(this);
+            animator.start();
+        }
+
+        void finish() {
+            if (running == null) return;
+            cancel();
+            settle();
+        }
+
+        private void cancel() {
+            Animator old = running;
+            running = null;
+            if (old != null) {
+                old.cancel();
+            }
+        }
+
+        @Override
+        public void onAnimationEnd(@NonNull Animator animation) {
+            if (running == animation) {
+                running = null;
+                settle();
+            }
+        }
+
+        private void settle() {
+            view.setVisibility(visible ? VISIBLE : GONE);
+            view.setTranslationX(0f);
+            view.setAlpha(1f);
+            if (!visible) {
+                onHidden.run();
+            }
         }
     }
 
@@ -510,7 +533,7 @@ public class SidebarView extends LinearLayout {
         }
         // Morphing is only meaningful in a settled, on-screen panel; anything else settles so the
         // panel opens straight into its final layout.
-        if (!animate || !visible || panelAnimator != null || getHeight() <= 0) {
+        if (!animate || !isVisible() || panel.running != null || getHeight() <= 0) {
             settleMode();
             return;
         }
@@ -1528,7 +1551,7 @@ public class SidebarView extends LinearLayout {
     protected void onDetachedFromWindow() {
         generation = callbacks.next();
         unregisterLibraryListeners();
-        cancelPanelAnimator();
+        panel.finish();
         stopMorphLoop();
         cancelHeaderAnimator();
         snapMorphTo(targetProgress());
