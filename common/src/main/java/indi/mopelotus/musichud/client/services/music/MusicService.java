@@ -34,6 +34,7 @@ import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.music.states.*;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
+import indi.mopelotus.musichud.client.ui.hud.presentation.CoverImageStore;
 import indi.mopelotus.musichud.client.ui.hud.presentation.HudPresenter;
 import indi.mopelotus.musichud.utils.IClientDistUtil;
 import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
@@ -91,7 +92,9 @@ public class MusicService implements IClientMusicService {
             if (clientConfig.getEnable()) publishPublicPlayback(session, next);
         }
         public void preview(MusicDetail next) {
-            if (clientConfig.getEnable()) NowPlayingInfo.getInstance().updateNextToPlayIdle(next);
+            if (!clientConfig.getEnable()) return;
+            preloadNextCover(next);
+            NowPlayingInfo.getInstance().updateNextToPlayIdle(next);
         }
         public CompletableFuture<?> play(PlaybackSession session) {
             return clientConfig.getEnable() ? StreamAudioPlayer.getInstance().playSessionAsync(session)
@@ -585,6 +588,7 @@ public class MusicService implements IClientMusicService {
         if (publicPlayback.accept(playbackSession, nextIdleMusicDetail, previewRevision) && clientConfig.getEnable()
                 && message != null && !message.isEmpty()) {
             MuiModApi.postToUiThread(() -> {
+                if (!clientConfig.getEnable() || !publicPlayback.isCurrentTrack(playbackSession)) return;
                 var decor = UIManager.getInstance().getDecorView();
                 if (decor != null) ToastUtil.show(Toast.makeText(decor.getContext(), message, Toast.LENGTH_SHORT));
             });
@@ -611,16 +615,19 @@ public class MusicService implements IClientMusicService {
     }
 
     private void publishPublicPlayback(PlaybackSession session, MusicDetail next) {
+        if (session.isActive()) {
+            QueueItem queued = musicQueue.peek();
+            preloadNextCover(queued == null ? next : queued.musicDetail());
+            ImageUtils.prefetchBytes(session.musicDetail().getAlbum().getPicUrl());
+        }
         // The server's song, lyrics and timeline remain visible during buffering or local failure.
         NowPlayingInfo.getInstance().switchMusicInfoAt(session.musicDetail(), next,
                 session.isActive() ? session.startTime() : null);
-        QueueItem queued = musicQueue.peek();
-        MusicDetail preload = queued == null ? next : queued.musicDetail();
-        if (preload != null && preload != MusicDetail.NONE) {
-            ImageUtils.downloadScaledAsync(preload.getAlbum().getPicUrl(), 240, 240);
-            indi.mopelotus.musichud.client.ui.hud.presentation.CoverImageStore.getInstance().preload(preload.getAlbum());
-        }
-        if (session.isActive()) ImageUtils.downloadScaledAsync(session.musicDetail().getAlbum().getPicUrl(), 240, 240);
+    }
+
+    private static void preloadNextCover(MusicDetail next) {
+        // Beta 1 preloads bytes only. TrackArtwork owns the textures once this becomes current.
+        if (next != null && !next.equals(MusicDetail.NONE)) CoverImageStore.getInstance().preload(next.getAlbum());
     }
 
     @Override
