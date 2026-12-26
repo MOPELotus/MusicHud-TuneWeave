@@ -373,7 +373,9 @@ public class MusicService implements IClientMusicService {
     public CompletableFuture<Playlist> loadPlaylistDetail(long id, boolean ignoreCache, java.util.function.Consumer<Playlist> progress) {
         Object cacheGeneration = MusicEntityCache.captureGeneration();
         AccountScope accountScope = tuneWeave.collectionAccountScope(id, false);
-        if (!ignoreCache) {
+        if (ignoreCache) {
+            MusicEntityCache.refreshPlaylist(cacheGeneration, accountScope, id);
+        } else {
             Playlist scoped = MusicEntityCache.getCompletePlaylist(accountScope, id);
             if (scoped != null) return CompletableFuture.completedFuture(scoped);
         }
@@ -386,6 +388,7 @@ public class MusicService implements IClientMusicService {
                             partial -> MusicEntityCache.publish(cacheGeneration, () -> progress.accept(partial)))), MusicHud.EXECUTOR)
                     .thenApply(playlist -> {
                         MusicEntityCache.publish(cacheGeneration, () -> {
+                            MusicCollections.requireUsable(id, Playlist.class, playlist);
                             MusicEntityCache.putPlaylist(id, playlist);
                             MusicEntityCache.putPlaylist(accountScope, id, playlist);
                             MusicEntityCache.putPlaylist(accountScope, playlist.getSourceRef(), playlist);
@@ -404,7 +407,9 @@ public class MusicService implements IClientMusicService {
     public CompletableFuture<Album> loadAlbumDetail(long id, boolean ignoreCache, java.util.function.Consumer<Album> progress) {
         Object cacheGeneration = MusicEntityCache.captureGeneration();
         AccountScope accountScope = tuneWeave.collectionAccountScope(id, true);
-        if (!ignoreCache) {
+        if (ignoreCache) {
+            MusicEntityCache.refreshAlbum(cacheGeneration, accountScope, id);
+        } else {
             Album scoped = MusicEntityCache.getCompleteAlbum(accountScope, id);
             if (scoped != null) return CompletableFuture.completedFuture(scoped);
         }
@@ -417,6 +422,7 @@ public class MusicService implements IClientMusicService {
                             partial -> MusicEntityCache.publish(cacheGeneration, () -> progress.accept(partial)))), MusicHud.EXECUTOR)
                     .thenApply(album -> {
                         MusicEntityCache.publish(cacheGeneration, () -> {
+                            MusicCollections.requireUsable(id, Album.class, album);
                             MusicEntityCache.putAlbum(id, album);
                             MusicEntityCache.putAlbum(accountScope, id, album);
                         });
