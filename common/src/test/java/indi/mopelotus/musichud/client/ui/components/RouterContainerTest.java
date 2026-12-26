@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.view.View;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import org.junit.jupiter.api.Test;
 import java.util.ArrayDeque;
 import static org.junit.jupiter.api.Assertions.*;
@@ -189,6 +190,73 @@ class RouterContainerTest {
         assertEquals("library", router.getCurrentPageKey());
         assertEquals(java.util.List.of("+album", "+artist", "-artist", "-album"), events);
         assertEquals(1, router.getChildCount());
+    }
+
+    @Test void reconnectReleasesNestedDetailsButALateNotificationKeepsNewAccountDetails() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library"); router.drain();
+        var root = router.getCurrentPage();
+        var events = new java.util.ArrayList<String>();
+        var album = new Detail("album", events);
+        var artist = new Detail("artist", events);
+        router.pushNavigate(album, RouterContainer.AnimationStyle.NONE); router.drain();
+        router.pushNavigate(artist, RouterContainer.AnimationStyle.NONE); router.drain();
+        router.discardStaleDetails();
+        assertSame(artist, router.getCurrentPage());
+        MusicEntityCache.clear();
+        router.discardStaleDetails(); router.drain();
+        assertSame(root, router.getCurrentPage());
+        assertEquals(java.util.List.of("+album", "+artist", "-artist", "-album"), events);
+        assertNull(album.getParent());
+        assertNull(artist.getParent());
+        var fresh = new Detail("fresh", events);
+        router.pushNavigate(fresh, RouterContainer.AnimationStyle.NONE);
+        router.discardStaleDetails(); router.drain();
+        assertSame(fresh, router.getCurrentPage());
+    }
+
+    @Test void reconnectDiscardsDetailRequestsQueuedBeforeRootAndDetailTransitionsFinish() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library");
+        var events = new java.util.ArrayList<String>();
+        router.pushNavigate(new Detail("queued", events), RouterContainer.AnimationStyle.NONE);
+        MusicEntityCache.clear();
+        router.discardStaleDetails(); router.drain();
+        assertTrue(events.isEmpty());
+        var album = new Detail("album", events);
+        router.pushNavigate(album, RouterContainer.AnimationStyle.NONE);
+        router.pushNavigate(new Detail("artist", events), RouterContainer.AnimationStyle.NONE);
+        MusicEntityCache.clear();
+        router.discardStaleDetails();
+        router.frames.removeFirst().run();
+        assertNull(album.getParent(), "A stale enter must not attach the outgoing account's detail");
+        router.drain();
+        assertEquals("library", router.getCurrentPageKey());
+        assertNull(album.getParent());
+        assertEquals(java.util.List.of("+album", "-album"), events);
+    }
+
+    @Test void selfRefreshingPagesStayOpenUnlessAccountBoundDetailsAreOnTheStack() {
+        class RefreshingPage extends View implements RouterContainer.RefreshesOnLogin {
+            RefreshingPage() { super(RouterContainerTest.this.context); }
+        }
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library"); router.drain();
+        var page = new RefreshingPage();
+        router.pushNavigate(page, RouterContainer.AnimationStyle.NONE); router.drain();
+        MusicEntityCache.clear();
+        router.discardStaleDetails(); router.drain();
+        assertSame(page, router.getCurrentPage());
+        var artist = new View(context);
+        router.pushNavigate(artist, RouterContainer.AnimationStyle.NONE); router.drain();
+        router.discardStaleDetails(); router.drain();
+        assertSame(artist, router.getCurrentPage());
+        MusicEntityCache.clear();
+        router.discardStaleDetails(); router.drain();
+        assertEquals("library", router.getCurrentPageKey());
     }
 
     private final class Detail extends View implements RouterContainer.RouteAware {
