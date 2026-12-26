@@ -184,11 +184,18 @@ public final class SceneBlurSlot {
 
     /** True when at least one registered slot has a queued blur. */
     public static boolean hasPending() {
+        return hasPending(null);
+    }
+
+    /** Earlier batches may still be waiting for the render thread when the UI starts a new one. */
+    static boolean hasPending(@Nullable Integer batch) {
         synchronized (ACTIVE_LOCK) {
             for (SceneBlurSlot slot : ACTIVE) {
                 synchronized (slot.requestLock) {
-                    if (!slot.requests.isEmpty()) {
-                        return true;
+                    for (Request request : slot.requests) {
+                        if (batch == null || request.batch == batch) {
+                            return true;
+                        }
                     }
                 }
             }
