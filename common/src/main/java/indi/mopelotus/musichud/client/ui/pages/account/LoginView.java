@@ -136,7 +136,7 @@ public class LoginView extends FrameLayout implements ILoginView {
                 loginViews = new ILoginView[methods.size()];
                 if (methods.isEmpty()) { status.setText(I18n.get(MusicHud.MOD_ID + ".text.login.noSupportedMethod")); return; }
                 status.setVisibility(GONE);
-                Adapter adapter = new Adapter();
+                Adapter adapter = new Adapter(selected);
                 tabs = new SegmentedBar(getContext());
                 for (int i = 0; i < methods.size(); i++) {
                     String icon = switch (methods.get(i)) {
@@ -174,13 +174,18 @@ public class LoginView extends FrameLayout implements ILoginView {
         if (position < loginViews.length && loginViews[position] != null) loginViews[position].errorText(message);
     }
     private class Adapter extends PagerAdapter {
+        // Pages may be instantiated lazily, after another view changes the default provider.
+        private final TuneWeavePlatform loginPlatform;
+
+        Adapter(TuneWeavePlatform loginPlatform) { this.loginPlatform = loginPlatform; }
+
         @Override public int getCount() { return methods.size(); }
         @NonNull @Override public Object instantiateItem(@NonNull ViewGroup container, int position) {
             ClampingScrollView scroll = new ClampingScrollView(getContext());
             ILoginView form = switch (methods.get(position)) {
-                case QR_CODE -> new QRLoginView(getContext());
-                case PASSWORD -> new PhonePasswordLoginView(getContext());
-                case DEVICE_CODE -> new PhoneCodeLoginView(getContext());
+                case QR_CODE -> new QRLoginView(getContext(), loginPlatform);
+                case PASSWORD -> new PhonePasswordLoginView(getContext(), loginPlatform);
+                case DEVICE_CODE -> new PhoneCodeLoginView(getContext(), loginPlatform);
                 case CREDENTIAL_IMPORT -> throw new IllegalStateException("Credential import has no login tab");
             };
             loginViews[position] = form;
