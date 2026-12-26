@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.services.music;
 
+import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,40 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class MusicEntityCacheTest {
+    @Test
+    void refreshRetiresOnlyTheTargetAccountDetailAndPreservesTheDisplayedCopy() {
+        var scope = new AccountScope("qq", "first");
+        var other = new AccountScope("qq", "second");
+        Object stale = MusicEntityCache.captureGeneration();
+        MusicEntityCache.clear();
+        Object active = MusicEntityCache.captureGeneration();
+        Playlist playlist = Playlist.empty(42);
+        playlist.setSourceRef("qq:playlist:42");
+        var album = new Album();
+        MusicEntityCache.putPlaylist(42, playlist);
+        MusicEntityCache.putAlbum(42, album);
+        for (var account : java.util.List.of(scope, other)) {
+            MusicEntityCache.putPlaylist(account, 42, playlist);
+            MusicEntityCache.putPlaylist(account, playlist.getSourceRef(), playlist);
+            MusicEntityCache.putAlbum(account, 42, album);
+        }
+        MusicEntityCache.refreshPlaylist(stale, scope, 42);
+        MusicEntityCache.refreshAlbum(stale, scope, 42);
+        assertNotNull(MusicEntityCache.getCompletePlaylist(scope, 42));
+        assertNotNull(MusicEntityCache.getCompleteAlbum(scope, 42));
+        MusicEntityCache.refreshPlaylist(active, scope, 42);
+        assertNull(MusicEntityCache.getCompletePlaylist(scope, 42));
+        assertNull(MusicEntityCache.getPlaylist(scope, playlist.getSourceRef()));
+        assertNotNull(MusicEntityCache.getCompleteAlbum(scope, 42));
+        MusicEntityCache.refreshAlbum(active, scope, 42);
+        assertNull(MusicEntityCache.getCompleteAlbum(scope, 42));
+        assertNotNull(MusicEntityCache.getCompletePlaylist(other, 42));
+        assertNotNull(MusicEntityCache.getPlaylist(other, playlist.getSourceRef()));
+        assertNotNull(MusicEntityCache.getCompleteAlbum(other, 42));
+        assertNotNull(MusicEntityCache.getPlaylist(42));
+        assertNotNull(MusicEntityCache.getAlbum(42));
+    }
+
     @Test
     void oldCollectionWarmupCannotInsertAfterScopeChanges() {
         Object old = MusicEntityCache.captureGeneration();
