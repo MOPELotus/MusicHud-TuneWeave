@@ -255,6 +255,7 @@ public class ConfigView extends LinearLayout {
                 outputOptions::indexOf,
                 () -> outputLabels[clientConfig.getAudioOutputMode().ordinal()],
                 label -> clientConfig.setAudioOutputMode(AudioOutputMode.values()[outputOptions.indexOf(label)]))
+                .setDefaultValue(outputLabels[AudioOutputMode.MULTICHANNEL.ordinal()])
                 .create(commonCategory);
         String[] scrobbleLabels = Arrays.stream(ScrobbleMode.values())
                 .map(mode -> I18n.get(MusicHud.MOD_ID + ".config.common.scrobbleMode." + mode.name()))
@@ -265,6 +266,7 @@ public class ConfigView extends LinearLayout {
                 scrobbleOptions::indexOf,
                 () -> scrobbleLabels[clientConfig.getScrobbleMode().ordinal()],
                 label -> clientConfig.setScrobbleMode(ScrobbleMode.values()[scrobbleOptions.indexOf(label)]))
+                .setDefaultValue(scrobbleLabels[clientConfig.getDefaultScrobbleMode().ordinal()])
                 .create(commonCategory);
         appearance(commonCategory);
         enableReflow(commonCategory);
@@ -326,7 +328,7 @@ public class ConfigView extends LinearLayout {
             var minecraft = Minecraft.getInstance();
             minecraft.gui.setScreen(indi.mopelotus.musichud.client.ui.screen.HudConfigScreen.createScreen(
                     new indi.mopelotus.musichud.client.ui.screen.HudConfigFragment(),
-                    minecraft.gui.screen(), editHud.getText()));
+                    minecraft.gui.screen(), I18n.get(MusicHud.MOD_ID + ".config.hudScreenTitle")));
         }));
         commonCategory.addView(editHud, new LinearLayout.LayoutParams(MATCH_PARENT, dp(40)));
     }
@@ -339,7 +341,7 @@ public class ConfigView extends LinearLayout {
                 I18n.get(MusicHud.MOD_ID + ".config.externalServer.autoConnect"),
                 clientConfig::getEnableAutoConnect,
                 clientConfig::setEnableAutoConnect)
-                .setDefaultValue(true);
+                .setDefaultValue(clientConfig.getDefaultEnableAutoConnect());
         autoConnectToServerOption.create(multiplayerCategory);
 
         PreferencesFragment.BooleanOption enableIsolatedMode = new PreferencesFragment.BooleanOption(
@@ -347,7 +349,7 @@ public class ConfigView extends LinearLayout {
                 I18n.get(MusicHud.MOD_ID + ".config.externalServer.enableIsolatedMode"),
                 clientConfig::getEnableIsolatedMode,
                 clientConfig::setEnableIsolatedMode)
-                .setDefaultValue(true);
+                .setDefaultValue(clientConfig.getDefaultEnableIsolatedMode());
         enableIsolatedMode.setOnChanged(() -> {
             if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED) {
                 if (clientConfig.getEnableIsolatedMode()) {
@@ -369,7 +371,7 @@ public class ConfigView extends LinearLayout {
                 filterTypeList::indexOf,
                 clientConfig::getConnectServerFilterType,
                 clientConfig::setConnectServerFilterType)
-                .setDefaultValue(AutoConnectServerFilterType.BLACK_LIST)
+                .setDefaultValue(clientConfig.getDefaultConnectServerFilterType())
                 .create(multiplayerCategory);
 
         LinearLayout blackList = PreferencesFragment.createStringListOption(
@@ -444,7 +446,7 @@ public class ConfigView extends LinearLayout {
                 I18n.get(MusicHud.MOD_ID + ".config.integratedServer.enable"),
                 clientConfig::getEnabledInIntegratedServer,
                 clientConfig::setEnabledInIntegratedServer)
-                .setDefaultValue(true);
+                .setDefaultValue(clientConfig.getDefaultEnabledInIntegratedServer());
         enableInIntegratedServerOption.create(integratedServerCategory);
         enableInIntegratedServerOption.setOnChanged(() -> {
             Minecraft minecraft = Minecraft.getInstance();
@@ -463,7 +465,7 @@ public class ConfigView extends LinearLayout {
                 I18n.get(MusicHud.MOD_ID + ".config.integratedServer.pusherVoteAdditionalRate"),
                 serverConfig::getPusherVoteAdditionalRate,
                 serverConfig::setPusherVoteAdditionalRate)
-                .setRange(0, 1, 100)
+                .setRange(0, 1)
                 .setDefaultValue(0.5);
         pusherVoteAdditionalRateOption.create(integratedServerCategory);
     }
