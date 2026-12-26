@@ -163,6 +163,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setTooltipText(playlist.getName());
+        name.setOnClickListener(v -> row.performClick());
         MusicPlatformIcon.wrapTitle(text, name, new LayoutParams(MATCH_PARENT, WRAP_CONTENT), 16)
                 .bindCollection(playlist);
         TextView count = new TextView(getContext());

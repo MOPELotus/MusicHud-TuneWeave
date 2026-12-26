@@ -64,6 +64,10 @@ final class AccountCollectionModules<P, A, R> {
         });
     }
 
+    void invalidatePlaylists() {
+        playlists.discard();
+    }
+
     void invalidate() {
         playlists.invalidate();
         albums.invalidate();
