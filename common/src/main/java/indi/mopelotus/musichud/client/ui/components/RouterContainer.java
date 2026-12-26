@@ -6,6 +6,7 @@ import icyllis.modernui.annotation.Nullable;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.FrameLayout;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import lombok.Getter;
 import lombok.Setter;
@@ -44,6 +45,7 @@ public class RouterContainer extends FrameLayout {
     private String pendingNavigationKey = null;
     private long transitionGeneration;
     private long navigationGeneration;
+    private Object detailGeneration;
     private final List<Animator> activeAnimations = new ArrayList<>();
     private String transitionTargetKey = null;
     private final Easing defaultEasing = Easing.EASE_IN_OUT_QUINT;
@@ -361,6 +363,27 @@ public class RouterContainer extends FrameLayout {
         default void onRoutePopped() {}
     }
 
+    /** Dynamic pages that rebind their own data when the login session changes. */
+    public interface RefreshesOnLogin {}
+
+    private boolean hasAccountBoundDetails() {
+        for (String key : routeStack) {
+            View page = dynamicViews.get(key);
+            if (page != null && !(page instanceof RefreshesOnLogin)) return true;
+        }
+        return false;
+    }
+
+    /** Leave the selected tab in place and let its root refresh for the current account. */
+    public void discardStaleDetails() {
+        if (detailGeneration == MusicEntityCache.captureGeneration() || !hasAccountBoundDetails()) return;
+        String root = routeStack.firstElement();
+        if (!pageFactories.containsKey(root)) return;
+        // Do not animate an old account's data or attach a pending stale page for its exit.
+        clearRoutes();
+        navigateToRoot(root, AnimationStyle.NONE);
+    }
+
     private static void notifyRoutePushed(@Nullable View view) {
         if (view instanceof RouteAware aware) {
             aware.onRoutePushed();
@@ -385,7 +408,7 @@ public class RouterContainer extends FrameLayout {
             @Override
             public void onViewDetachedFromWindow(View v) {
                 if (instance == thisInstance) instance = null;
-                cancelTransition();
+                cancelTransition(true);
             }
         });
     }
@@ -467,14 +490,18 @@ public class RouterContainer extends FrameLayout {
     }
 
     public void pushNavigate(@NonNull View view, @Nullable AnimationStyle animationStyle) {
+        Object account = MusicEntityCache.captureGeneration();
         if (isTransitioning) {
             long generation = navigationGeneration;
             deferEnter(() -> {
-                if (generation == navigationGeneration) pushNavigate(view, animationStyle);
+                if (generation == navigationGeneration && account == MusicEntityCache.captureGeneration()) {
+                    pushNavigate(view, animationStyle);
+                }
             });
             return;
         }
 
+        if (!hasAccountBoundDetails()) detailGeneration = account;
         String dynamicKey = "dynamic_" + (dynamicViewCounter++);
 
         view.setVisibility(GONE);
@@ -805,7 +832,7 @@ public class RouterContainer extends FrameLayout {
         pageChangeListener = listener;
     }
 
-    private void cancelTransition() {
+    private void cancelTransition(boolean keepCurrent) {
         transitionGeneration++;
         navigationGeneration++;
         List<Animator> cancelled = new ArrayList<>(activeAnimations);
@@ -815,7 +842,7 @@ public class RouterContainer extends FrameLayout {
         transitionTargetKey = null;
         isTransitioning = false;
         for (Animator animation : cancelled) animation.cancel();
-        View current = getCurrentViewFromStack();
+        View current = keepCurrent ? getCurrentViewFromStack() : null;
         for (int i = 0; i < getChildCount(); i++) hideView(getChildAt(i));
         if (current != null) {
             currentPageKey = routeStack.peek();
@@ -825,21 +852,26 @@ public class RouterContainer extends FrameLayout {
         }
     }
 
-    public void clearAllPageCache() {
-        cancelTransition();
+    private void clearRoutes() {
+        cancelTransition(false);
         for (int i = routeStack.size() - 1; i >= 0; i--) {
             notifyRoutePopped(dynamicViews.get(routeStack.get(i)));
-        }
-        for (View page : pageCache.values()) {
-            removeView(page);
         }
         for (View page : dynamicViews.values()) {
             removeView(page);
         }
-        pageCache.clear();
         dynamicViews.clear();
         routeStack.clear();
         currentPageKey = null;
+        detailGeneration = null;
+    }
+
+    public void clearAllPageCache() {
+        clearRoutes();
+        for (View page : pageCache.values()) {
+            removeView(page);
+        }
+        pageCache.clear();
     }
 
     public boolean isPageRegistered(@NonNull String key) {

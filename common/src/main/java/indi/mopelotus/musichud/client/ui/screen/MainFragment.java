@@ -17,6 +17,7 @@ import icyllis.modernui.widget.LinearLayout;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
 import indi.mopelotus.musichud.client.services.ConnectionManager;
+import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.*;
 import indi.mopelotus.musichud.client.ui.components.volume.VolumeUiController;
@@ -66,6 +67,7 @@ public class MainFragment extends Fragment {
     private final NowPlayingInfo playingInfo = NowPlayingInfo.getInstance();
     private volatile boolean visible = false;
     private Unregister playbackStateRegister;
+    private Unregister loginStateRegister;
     private final Consumer<NowPlayingInfo.PlaybackSnapshot> playbackStateListener = snapshot ->
             MuiModApi.postToUiThread(() -> {
                 if (instance == this && visible && playingInfo.snapshot() == snapshot) applySnapshot(snapshot, true);
@@ -203,6 +205,11 @@ public class MainFragment extends Fragment {
             boolean inGame = Minecraft.getInstance().player != null;
 
             routerContainer = new RouterContainer(context);
+            RouterContainer owner = routerContainer;
+            loginStateRegister = LoginService.getInstance().addLoginStateListener(ignored ->
+                    MuiModApi.postToUiThread(() -> {
+                        if (instance == this && visible && routerContainer == owner) owner.discardStaleDetails();
+                    }));
             routerContainer.setClipChildren(false);
             routerContainer.setAnimationStyle(RouterContainer.AnimationStyle.SCALE_FADE_ROOT);
             routerContainer.setAnimationDuration(300);
@@ -621,6 +628,7 @@ public class MainFragment extends Fragment {
         visible = false;
         if (updateUi != null) { updateUi.close(); updateUi = null; }
         if (playbackStateRegister != null) { playbackStateRegister.unregister(); playbackStateRegister = null; }
+        if (loginStateRegister != null) { loginStateRegister.unregister(); loginStateRegister = null; }
         if (instance == this) {
             instance = null;
             VolumeUiController.getInstance().detachLayer();
