@@ -6,6 +6,7 @@ import indi.mopelotus.musichud.beans.state.IIdlePlaySourceLayerState;
 import indi.mopelotus.musichud.interfaces.Unregister;
 
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 public class IdlePlaySourceCollectionState implements IIdlePlaySourceCollectionState {
     private final IIdlePlaySourceLayerState layer;
@@ -35,6 +36,12 @@ public class IdlePlaySourceCollectionState implements IIdlePlaySourceCollectionS
     @Override
     public void remove() {
         layer.remove(collection);
+    }
+
+    @Override
+    public BooleanSupplier prepareChange(Runnable change) {
+        return layer instanceof LocalIdlePlaySourceState local ? local.prepareChange(change)
+                : IIdlePlaySourceCollectionState.super.prepareChange(change);
     }
 
     @Override
