@@ -919,9 +919,10 @@
   "musichud_tuneweave.config.category.credentials": "使用者資料",
   "musichud_tuneweave.config.category.debug": "偵錯",
   "musichud_tuneweave.config.credentials.path": "使用者資料路徑：{path}",
-  "musichud_tuneweave.config.credentials.useGlobal": "在所有遊戲執行個體間共用使用者資料",
+  "musichud_tuneweave.config.credentials.useGlobal": "跨遊戲執行個體共用音樂帳號",
   "musichud_tuneweave.config.debug.forceGL32Path": "強制使用 GL3.2 背景路徑",
   "musichud_tuneweave.config.debug.forceRgba8Fallback": "強制使用 RGBA8 背景目標",
   "musichud_tuneweave.config.debug.logRenderStats": "輸出場景渲染統計日誌",
-  "musichud_tuneweave.config.credentials.restart": "重新啟動遊戲後生效。開啟時使用現有共用帳號，首次建立時複製目前實例的帳號。關閉後恢復本實例的帳號，兩份檔案都會保留。"
+  "musichud_tuneweave.config.credentials.sharing": "開啟後立即使用共用帳號，首次建立時複製本執行個體的帳號。關閉後立即恢復本執行個體的帳號，兩份檔案都會保留。",
+  "musichud_tuneweave.config.credentials.failed": "切換失敗，仍在使用原來的帳號。"
 }

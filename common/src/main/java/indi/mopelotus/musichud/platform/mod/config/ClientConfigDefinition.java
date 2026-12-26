@@ -71,8 +71,8 @@ public class ClientConfigDefinition implements ClientConfig {
     private final Supplier<Path> privateAccountsPath;
     private final Supplier<Path> globalAccountsPath;
     private boolean useGlobalCredentials;
-    private boolean seedGlobalCredentials;
-    private boolean globalAccountsActive;
+    private Path instanceAccountsFile;
+    private ProfileConfigData accountProfile;
     private Path boundAccountsFile;
     private boolean privateMigrationPending;
     private volatile String tuneWeaveBaseUrl = "http://127.0.0.1:7832";
@@ -111,10 +111,34 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override public synchronized boolean getUseGlobalCredentials() { return useGlobalCredentials; }
 
     @Override public synchronized void setUseGlobalCredentials(boolean enabled) {
-        if (privateMigrationPending || useGlobalCredentials == enabled) return;
-        useGlobalCredentials = enabled;
-        seedGlobalCredentials = enabled && !globalAccountsActive;
-        save();
+        if (useGlobalCredentials == enabled) return;
+        accountStore(); // Reject a failed migration or a changed API directory before switching.
+        if (!instanceAccountsFile.equals(accountsFile())) throw accountDirectoryChanged();
+        Path target = enabled ? globalAccountsPath.get().toAbsolutePath().normalize() : instanceAccountsFile;
+        Path config = SimpleTomlConfig.path(FILE_NAME);
+        Path pending = null;
+        try {
+            // Stage the setting before seeding a missing shared file. Keep the active store
+            // and profile intact until the destination and configuration are both usable.
+            if (Files.exists(config, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(config, LinkOption.NOFOLLOW_LINKS))
+                throw new java.io.IOException();
+            Files.createDirectories(config.getParent());
+            pending = Files.createTempFile(config.getParent(), ".client-", ".tmp");
+            SimpleTomlConfig.writeChecked(pending, entries(enabled));
+            var next = enabled ? ClientAccountStore.openShared(target, instanceAccountsFile)
+                    : new ClientAccountStore(target);
+            var profile = readProfile(next);
+            Files.move(pending, config, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            privateAccounts = next;
+            accountProfile = profile;
+            boundAccountsFile = target;
+            useGlobalCredentials = enabled;
+        } catch (java.io.IOException error) {
+            throw new IllegalStateException("Cannot switch client account storage");
+        } finally {
+            if (pending != null) try { Files.deleteIfExists(pending); } catch (java.io.IOException ignored) {}
+        }
     }
 
     @Override public synchronized Path activeAccountDirectory() {
@@ -123,6 +147,7 @@ public class ClientConfigDefinition implements ClientConfig {
     }
 
     public synchronized void load() {
+        accountProfile = null;
         Path path = SimpleTomlConfig.path(FILE_NAME);
         Map<String, String> values;
         try { values = SimpleTomlConfig.readChecked(path); }
@@ -202,12 +227,11 @@ public class ClientConfigDefinition implements ClientConfig {
         privateMigrationPending = true;
         try {
             privateAccounts = null;
-            // The multi-account service has outstanding credential rotations. Bind a new
-            // storage scope only at startup, never underneath these asynchronous operations.
             useGlobalCredentials = SimpleTomlConfig.getBoolean(values, "useGlobalCredentials", false);
-            seedGlobalCredentials = SimpleTomlConfig.getBoolean(values, "seedGlobalCredentials", false);
-            globalAccountsActive = false;
-            boundAccountsFile = accountsFile();
+            // Honor a pending first opt-in saved by clients that required a restart.
+            boolean seedGlobalCredentials = SimpleTomlConfig.getBoolean(values, "seedGlobalCredentials", false);
+            instanceAccountsFile = accountsFile();
+            boundAccountsFile = instanceAccountsFile;
             // Legacy TOML data belongs to this instance, never to an existing shared store.
             if (!useGlobalCredentials || values.containsKey("tuneWeaveCredentials") || values.containsKey("clientAccountConfig")) {
                 privateAccounts = new ClientAccountStore(boundAccountsFile);
@@ -219,13 +243,11 @@ public class ClientConfigDefinition implements ClientConfig {
                     privateAccounts = ClientAccountStore.openShared(shared,
                             seedGlobalCredentials ? boundAccountsFile : null);
                     boundAccountsFile = shared;
-                    globalAccountsActive = true;
                 } catch (RuntimeException unavailable) {
                     useGlobalCredentials = false;
                     MusicHud.LOGGER.warn("Cannot open shared account storage. Keeping instance accounts.");
                 }
             }
-            seedGlobalCredentials = false;
             if (privateAccounts == null) privateAccounts = new ClientAccountStore(boundAccountsFile);
             privateMigrationPending = false;
             save();
@@ -446,7 +468,10 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override
     public synchronized void setClientAccountConfig(ProfileConfigData clientAccountConfig) {
-        accountStore().profileData(JsonUtil.gson.toJsonTree(clientAccountConfig));
+        var store = accountStore();
+        if (clientAccountConfig != accountProfile)
+            throw new java.util.concurrent.CancellationException("Account storage changed before profile save");
+        store.profileData(JsonUtil.gson.toJsonTree(clientAccountConfig));
     }
 
     @Override
@@ -609,7 +634,17 @@ public class ClientConfigDefinition implements ClientConfig {
 
     @Override
     public synchronized ProfileConfigData getClientAccountConfig() {
-        return privateAccounts == null ? null : JsonUtil.gson.fromJson(privateAccounts.profileData(), ProfileConfigData.class);
+        if (accountProfile == null) accountProfile = readProfile(privateAccounts);
+        return accountProfile;
+    }
+
+    private static ProfileConfigData readProfile(ClientAccountStore store) {
+        var profile = store == null ? null : JsonUtil.gson.fromJson(store.profileData(), ProfileConfigData.class);
+        if (profile == null) return new ProfileConfigData();
+        var sources = profile.getIdlePlaySources();
+        profile.setIdlePlaySources(java.util.concurrent.ConcurrentHashMap.newKeySet());
+        if (sources != null) profile.getIdlePlaySources().addAll(sources);
+        return profile;
     }
 
     @Override
@@ -625,7 +660,7 @@ public class ClientConfigDefinition implements ClientConfig {
     private synchronized ClientAccountStore accountStore() {
         if (privateMigrationPending) throw new IllegalStateException("Private account storage is unavailable");
         if (privateAccounts == null) throw new IllegalStateException("Private account storage is unavailable");
-        if (globalAccountsActive) return privateAccounts;
+        if (useGlobalCredentials) return privateAccounts;
         Path current = accountsFile();
         if (!current.equals(boundAccountsFile)) {
             // A fresh installation may choose its API folder after config loading, before the first login.
@@ -637,6 +672,7 @@ public class ClientConfigDefinition implements ClientConfig {
             if (!candidate.isPristine() || !Files.notExists(current, LinkOption.NOFOLLOW_LINKS))
                 throw accountDirectoryChanged();
             privateAccounts = candidate;
+            instanceAccountsFile = current;
             boundAccountsFile = current;
         }
         return privateAccounts;
@@ -702,10 +738,13 @@ public class ClientConfigDefinition implements ClientConfig {
     public synchronized void save() {
         // Never erase the only copy of an old credential after a failed migration.
         if (privateMigrationPending) return;
-        SimpleTomlConfig.write(SimpleTomlConfig.path(FILE_NAME), List.of(
+        SimpleTomlConfig.write(SimpleTomlConfig.path(FILE_NAME), entries(useGlobalCredentials));
+    }
+
+    private List<SimpleTomlConfig.Entry> entries(boolean shareAccounts) {
+        return List.of(
                 new SimpleTomlConfig.Entry("enable", "Enable MusicHud TuneWeave functions", enable),
-                new SimpleTomlConfig.Entry("useGlobalCredentials", "Share saved accounts across opted-in instances after restart", useGlobalCredentials),
-                new SimpleTomlConfig.Entry("seedGlobalCredentials", "Initialize missing shared account data on first opt-in", seedGlobalCredentials),
+                new SimpleTomlConfig.Entry("useGlobalCredentials", "Share saved accounts across opted-in instances", shareAccounts),
                 new SimpleTomlConfig.Entry("enableLyricBlur", "Blur non-highlighted lyric lines", enableLyricBlur),
                 new SimpleTomlConfig.Entry("forceGL32Path", "Force the GL3.2 background path", forceGL32Path),
                 new SimpleTomlConfig.Entry("forceRgba8Fallback", "Force RGBA8 background targets", forceRgba8Fallback),
@@ -756,7 +795,7 @@ public class ClientConfigDefinition implements ClientConfig {
                 new SimpleTomlConfig.Entry("autoConnectServerFilterType", "Auto connecting servers filter type (WHITE_LIST|BLACK_LIST)", connectServerFilterType.name()),
                 new SimpleTomlConfig.Entry("autoConnectBlackList", "Auto connecting servers black list JSON", autoConnectBlackList),
                 new SimpleTomlConfig.Entry("autoConnectWhiteList", "Auto connecting servers white list JSON", autoConnectWhiteList)
-        ));
+        );
     }
 
     @SuppressWarnings("unchecked")
