@@ -195,6 +195,10 @@ final class TuneWeaveAccountService {
         return isFavoritePlaylistReference(playlist.getSourceRef());
     }
 
+    String favoritePlaylistReference(TuneWeavePlatform platform) {
+        return favoritePlaylistReferences.get(favoriteKey(platform));
+    }
+
     boolean isFavoritePlaylistReference(String reference) {
         if (reference == null || reference.isBlank()) {
             return false;
@@ -206,7 +210,7 @@ final class TuneWeaveAccountService {
         } catch (IllegalArgumentException | TuneWeaveApiClient.TuneWeaveException invalidReference) {
             return false;
         }
-        return reference.equals(favoritePlaylistReferences.get(favoriteKey(platform)));
+        return reference.equals(favoritePlaylistReference(platform));
     }
 
     boolean supportsFavoriteIntelligence(Playlist playlist) {

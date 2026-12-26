@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import indi.mopelotus.musichud.client.services.music.AccountScope;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.bool;
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.elements;
@@ -52,6 +53,26 @@ final class TuneWeaveCatalogService {
     }
 
     void clear() { pages.clear(); videoPages.clear(); artistPages.clear(); }
+
+    // A library edit must not cancel a different playlist, album, artist or video's in-flight pages.
+    void invalidatePlaylist(TuneWeavePlatform platform, Playlist playlist) {
+        var scope = entities.accountScope(platform);
+        String reference = playlist.getSourceRef();
+        pages.invalidate(new PageKey(scope, "/v1/playlists/" + TuneWeaveApiClient.encodePathSegment(reference) + "/items"));
+        if (platform != TuneWeavePlatform.BILIBILI && (reference.startsWith("account:favorite_tracks:")
+                || account.isFavoritePlaylistReference(reference))) {
+            pages.invalidate(new PageKey(scope, "/v1/account/favorites/tracks"));
+        }
+        MusicEntityCache.invalidatePlaylist(scope, playlist);
+    }
+
+    void invalidateFavorites(TuneWeavePlatform platform) {
+        var scope = entities.accountScope(platform);
+        String reference = account.favoritePlaylistReference(platform);
+        Playlist playlist = reference == null ? null : entities.playlist(scope, reference);
+        if (playlist != null) invalidatePlaylist(platform, playlist);
+        else pages.invalidate(new PageKey(scope, "/v1/account/favorites/tracks"));
+    }
 
     Album loadKnownAlbumForImport(String reference) {
         TuneWeavePlatform platform = platform(reference);
