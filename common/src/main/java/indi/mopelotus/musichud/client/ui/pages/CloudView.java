@@ -40,6 +40,7 @@ import indi.mopelotus.musichud.client.ui.dto.CloudTrackEntry;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.ByteUnitFormatter;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.utils.ui.FileDialogs;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
@@ -61,6 +62,8 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 public final class CloudView extends FrameLayout {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
+    private final CloudPageLoader pages = new CloudPageLoader(tasks, ClientViewTasks.create(),
+            tuneWeave::loadCloudPage, this::render, this::showPageError);
     private final VirtualizedListLayout<CloudTrackEntry, CloudTrackItem> rows;
     private final ClampingScrollView scrollView;
     private final ProgressBar loadingRing;
@@ -114,11 +117,15 @@ public final class CloudView extends FrameLayout {
         });
         rows.setDefaultItemHeight(dp(72));
         scrollView.addView(rows, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        scrollView.setOnScrollChangeListener((v, x, y, oldX, oldY) -> updateVirtualWindow());
+        scrollView.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            updateVirtualWindow();
+            pages.maybeLoadMore(y, v.getHeight(), scrollView.getPaddingTop(), rows.getHeight(), dp(64));
+        });
         scrollView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateVirtualWindow());
         scrollView.post(this::updateVirtualWindow);
         loadingRing = new ProgressBar(context);
         loadingRing.setIndeterminate(true);
+        loadingRing.setVisibility(GONE);
         FrameLayout.LayoutParams loadingParams = new FrameLayout.LayoutParams(dp(48), dp(48));
         loadingParams.gravity = Gravity.CENTER;
         content.addView(loadingRing, loadingParams);
@@ -165,6 +172,7 @@ public final class CloudView extends FrameLayout {
 
         usageInfo = new LinearLayout(context);
         usageInfo.setVisibility(GONE);
+        usageInfo.setOrientation(LinearLayout.HORIZONTAL);
         usageInfo.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams usageParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         usageParams.setMargins(0, 0, dp(12), 0);
@@ -201,6 +209,7 @@ public final class CloudView extends FrameLayout {
                 tryRevealTracks();
             }
             @Override public void onViewDetachedFromWindow(View v) {
+                pages.detach();
                 tasks.detach();
                 if (uploadSubscription != null) { uploadSubscription.unregister(); uploadSubscription = null; }
                 viewLifetime = null;
@@ -252,7 +261,6 @@ public final class CloudView extends FrameLayout {
     }
 
     private void refresh() {
-        boolean refresh = !tasks.failed();
         Object account = indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration();
         if (libraryAccount != account) {
             libraryAccount = account;
@@ -277,9 +285,14 @@ public final class CloudView extends FrameLayout {
         showStatus("");
         status.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         loadingRing.setVisibility(VISIBLE);
-        tasks.load(progress -> tuneWeave.loadCloudLibrary(refresh, progress), this::render,
-                error -> { loadingRing.setVisibility(GONE); showStatus(message(error)); });
+        pages.refresh();
         if (!uploads.snapshot().isEmpty()) rebuildRows();
+    }
+
+    private void showPageError(RuntimeException error) {
+        loadingRing.setVisibility(GONE);
+        showStatus(message(error));
+        status.setTextColor(Theme.ERROR_TEXT_COLOR);
     }
 
     private void render(TuneWeaveCloudLibrary library) {
@@ -384,18 +397,24 @@ public final class CloudView extends FrameLayout {
     private void selectUpload() {
         var token = tasks.capture();
         if (!tasks.canMutate()) return;
-        String paths = TinyFileDialogs.tinyfd_openFileDialog(I18n.get(MusicHud.MOD_ID + ".text.cloud.upload"),
-                "", null, "Audio files", true);
-        if (paths == null || paths.isBlank() || !tasks.isCurrent(token)) return;
-        RuntimeException failure = null;
-        for (String path : paths.split("\\|")) {
-            if (!tasks.isCurrent(token)) return;
-            try { uploads.enqueue(Path.of(path)); }
-            catch (java.util.concurrent.CancellationException cancelled) { return; }
-            catch (RuntimeException error) { if (failure == null) failure = error; }
-        }
-        rebuildRows();
-        if (failure != null) showStatus(message(failure));
+        List<String> extensions = List.of("mp3", "wav", "flac", "m4a", "mp4", "ogg", "opus");
+        FileDialogs.openFiles(
+                I18n.get(MusicHud.MOD_ID + ".text.cloudUploadTitle"),
+                I18n.get(MusicHud.MOD_ID + ".text.cloudUploadFilter").replace("{}", String.join(", ", extensions)),
+                extensions, null, true, paths -> {
+                    if (paths.isEmpty() || !tasks.isCurrent(token)) return;
+                    RuntimeException failure = null;
+                    for (String path : paths) {
+                        if (!tasks.isCurrent(token)) return;
+                        if (path.isBlank()) continue;
+                        try { uploads.enqueue(Path.of(path)); }
+                        catch (java.util.concurrent.CancellationException cancelled) { return; }
+                        catch (RuntimeException error) { if (failure == null) failure = error; }
+                    }
+                    if (!tasks.isCurrent(token)) return;
+                    rebuildRows();
+                    if (failure != null) showStatus(message(failure));
+                });
     }
 
     private void showTrackActions(TuneWeaveCloudTrack track) {

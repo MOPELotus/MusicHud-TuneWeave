@@ -50,6 +50,23 @@ final class TuneWeaveCloudService {
         pages = new PagedCollectionLoader(gateway, entities);
     }
 
+    TuneWeaveCloudLibrary.Page loadPage(int offset) {
+        if (offset < 0) throw new IllegalArgumentException("Negative cloud offset");
+        TuneWeavePlatform platform = cloudPlatform();
+        var response = gateway.requestForPlatform(platform, "GET", "/v1/account/cloud/tracks",
+                Map.of("platform", platform.apiName(), "limit", "100", "offset", Integer.toString(offset)), null);
+        var page = OffsetPagination.readPage(response, offset);
+        var tracks = indi.mopelotus.musichud.utils.collections.ItemMapping.map("cloud tracks", page.items(),
+                raw -> entities.toCloudTrack(platform, unwrap(raw)));
+        JsonObject pagination = unwrap(response.meta().get("pagination"));
+        JsonObject extensions = unwrap(pagination.get("extensions"));
+        long total = optionalSize(pagination, "total");
+        if (total >= 0 && total < tracks.size()) throw new IllegalArgumentException("Cloud total is smaller than loaded items");
+        var library = new TuneWeaveCloudLibrary(tracks, total,
+                optionalSize(extensions, "storage_size"), optionalSize(extensions, "storage_max_size"));
+        return new TuneWeaveCloudLibrary.Page(library, page.nextOffset(), page.complete());
+    }
+
     TuneWeaveCloudLibrary loadLibrary() { return loadLibrary(false, ignored -> {}); }
 
     TuneWeaveCloudLibrary loadLibrary(boolean refresh, java.util.function.Consumer<TuneWeaveCloudLibrary> progress) {

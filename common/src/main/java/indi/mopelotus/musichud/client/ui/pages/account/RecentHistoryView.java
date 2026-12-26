@@ -284,7 +284,7 @@ public class RecentHistoryView extends FrameLayout {
 
             progressBar = new ProgressBar(context);
             progressBar.setIndeterminate(true);
-            LayoutParams progressParams = new LayoutParams(dp(48), dp(48));
+            LayoutParams progressParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             progressParams.gravity = Gravity.CENTER;
             addView(progressBar, progressParams);
 
@@ -296,7 +296,8 @@ public class RecentHistoryView extends FrameLayout {
             messageParams.gravity = Gravity.CENTER;
             addView(message, messageParams);
             status = label("");
-            message.addView(status, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            status.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+            message.addView(status, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             retry = new Button(context);
             retry.setText(text(".button.retry"));
             AccountChrome.styleButton(retry, true);
@@ -400,9 +401,6 @@ public class RecentHistoryView extends FrameLayout {
             content.removeAllViews();
             WaterfallLayout waterfall = new WaterfallLayout(getContext());
             waterfall.setRowMinWidth(dp(200 + 14));
-            if (kind != TuneWeaveRecentHistory.Kind.TRACKS) {
-                content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            }
             var rowsToReveal = new ArrayList<View>(history.entries().size());
             // Preserve repeated plays of the same resource as separate history entries.
             for (var entry : history.entries()) {
@@ -415,12 +413,17 @@ public class RecentHistoryView extends FrameLayout {
                     details.setMaxWidth(dp(200));
                     details.setMaxLines(2);
                     details.setPadding(dp(6), dp(4), dp(6), dp(12));
-                    details.setTooltipText(metadata(entry));
+                    Tooltip.attach(details, metadata(entry));
                     item.addView(details, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                     waterfall.addView(item);
                     rowsToReveal.add(item);
                 }
             }
+            if (rowsToReveal.isEmpty()) {
+                message.setVisibility(VISIBLE);
+                return;
+            }
+            content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             reveals.queue(rowsToReveal);
             if (selected) reveals.flushIfShown(this);
         }

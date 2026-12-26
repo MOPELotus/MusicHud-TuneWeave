@@ -316,6 +316,10 @@ public final class TuneWeaveClientService {
         return dailyRecommendations.history(date);
     }
 
+    public TuneWeaveCloudLibrary.Page loadCloudPage(int offset) {
+        return scoped(() -> cloud.loadPage(offset));
+    }
+
     public TuneWeaveCloudLibrary loadCloudLibrary() {
         return scoped(() -> cloud.loadLibrary());
     }
