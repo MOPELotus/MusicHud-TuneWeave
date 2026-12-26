@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.neoforge;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
+import indi.mopelotus.musichud.client.compat.ModernUiHost;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.language.MavenVersionAdapter;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
@@ -75,19 +76,50 @@ class LoaderMetadataTest {
         assertFalse(range.containsVersion(new DefaultArtifactVersion("21.5.99")));
         assertFalse(range.containsVersion(new DefaultArtifactVersion("21.9.0")));
     }
+
     @Test
-    void endpointAndModernUiRangesRejectOlderAndOutOfGroupVersions() throws Exception {
+    void minecraftRangeRejectsOutOfGroupVersions() throws Exception {
         VersionRange minecraft = dependencyRange("minecraft");
         for (String version : List.of("1.21.6", "1.21.7", "1.21.8")) {
             assertTrue(minecraft.containsVersion(new DefaultArtifactVersion(version)));
-            assertTrue(dependencyRange("modernui").containsVersion(
-                    new DefaultArtifactVersion("3.13.0.3")));
         }
         for (String version : List.of("1.21.5", "1.21.9")) {
             assertFalse(minecraft.containsVersion(new DefaultArtifactVersion(version)));
         }
-        assertFalse(dependencyRange("modernui").containsVersion(
-                new DefaultArtifactVersion("3.13.0.2")));
     }
 
+    @Test
+    void optionalClientHostReachesTheRuntimeProbeWithBilingualHelp() throws Exception {
+        Config modernUi = dependency("modernui");
+        assertEquals("CLIENT", modernUi.get("side"));
+        assertEquals("optional", modernUi.get("type"), "Missing hosts use the vanilla warning screen");
+        assertEquals("AFTER", modernUi.get("ordering"));
+        String spec = modernUi.get("versionRange");
+        assertEquals("*", spec);
+        VersionRange range = MavenVersionAdapter.createFromVersionSpec(spec);
+        String lumen = "https://github.com/MOPELotus/ModernUI-MC-Lumen";
+        for (String old : List.of("3.12.0", "3.12.0.5-build.4+mc1.21.10", "3.13.0.9", "3.13.0.11")) {
+            assertTrue(range.containsVersion(new DefaultArtifactVersion(old)), old);
+            assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts("ModernUI Lumen", old, lumen));
+        }
+        for (String supported : List.of("3.13.0.12", "3.13.1")) {
+            assertTrue(range.containsVersion(new DefaultArtifactVersion(supported)), supported);
+            assertTrue(ModernUiHost.accepts("ModernUI Lumen", supported, lumen));
+        }
+        String upstream = "https://github.com/BloCamLimb/ModernUI-MC";
+        // The official ABI selects the non-Lumen path. Other revisions must trigger the fallback.
+        assertTrue(range.containsVersion(new DefaultArtifactVersion("3.13.0.3")));
+        assertFalse(ModernUiHost.accepts("Modern UI", "3.13.0.3", upstream));
+        for (String old : List.of("3.13.0.2", "3.13.0.3-beta")) {
+            assertThrows(IllegalStateException.class, () -> ModernUiHost.accepts("Modern UI", old, upstream));
+        }
+
+        String reason = modernUi.get("reason");
+        assertNotNull(reason);
+        assertTrue(reason.contains("ModernUI is unavailable or incompatible"));
+        assertTrue(reason.contains("ModernUI 缺失或不兼容"));
+        assertTrue(reason.contains("cf".equals(System.getProperty("musichud.test.distribution"))
+                ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
+                : lumen + "/releases/tag/v3.13.0.17"));
+    }
 }
