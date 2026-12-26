@@ -496,7 +496,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
                 hasText(model.getTitle()),
                 hasText(model.getArtists()),
                 hasText(model.getAlbum()),
-                presenter.snapshot().lyrics().stream().anyMatch(line -> line.getType() == LyricLine.Type.NORMAL),
+                LyricLine.hasTimedBodyLines(presenter.snapshot().lyrics()),
                 PLAYER_HEAD_RENDERER.isVisible(),
                 PLAYING_STATUS_RENDERER.isVisible(),
                 !model.isIdle(), PLATFORM_ICON_RENDERER.isVisible());
