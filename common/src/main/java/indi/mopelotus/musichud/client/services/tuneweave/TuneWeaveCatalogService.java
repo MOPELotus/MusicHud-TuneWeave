@@ -9,6 +9,7 @@ import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.Lyric;
 import indi.mopelotus.musichud.beans.music.LyricInfo;
+import indi.mopelotus.musichud.beans.music.MusicCollections;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.music.PusherInfo;
@@ -123,10 +124,12 @@ final class TuneWeaveCatalogService {
             return loadFavoritePlaylist(platform, reference, refresh, progress);
         }
 
+        String path = "/v1/playlists/" + TuneWeaveApiClient.encodePathSegment(reference);
+        if (refresh) pages.invalidate(new PageKey(entities.accountScope(platform), path + "/items"));
         Playlist playlist = entities.toPlaylist(platform, unwrap(gateway.requestForPlatform(
-                platform, "GET", "/v1/playlists/"
-                        + TuneWeaveApiClient.encodePathSegment(reference), Map.of(), null).data()));
-        var snapshot = loadTracks(platform, "/v1/playlists/" + TuneWeaveApiClient.encodePathSegment(reference) + "/items",
+                platform, "GET", path, Map.of(), null).data()));
+        MusicCollections.requireUsable(TuneWeaveIdentity.stableId(platform, "playlist:" + reference), Playlist.class, playlist);
+        var snapshot = loadTracks(platform, path + "/items",
                 Map.of(), refresh, page -> progress.accept(playlistSnapshot(playlist, page)));
         setPlaylistTracks(playlist, snapshot.items());
         entities.cachePlaylist(playlist);
@@ -151,10 +154,12 @@ final class TuneWeaveCatalogService {
             return Album.NONE;
         }
         TuneWeavePlatform platform = platform(reference);
+        String path = "/v1/albums/" + TuneWeaveApiClient.encodePathSegment(reference);
+        if (refresh) pages.invalidate(new PageKey(entities.accountScope(platform), path + "/tracks"));
         Album album = entities.toAlbum(platform, unwrap(gateway.requestForPlatform(
-                platform, "GET", "/v1/albums/"
-                        + TuneWeaveApiClient.encodePathSegment(reference), Map.of(), null).data()));
-        var snapshot = loadTracks(platform, "/v1/albums/" + TuneWeaveApiClient.encodePathSegment(reference) + "/tracks",
+                platform, "GET", path, Map.of(), null).data()));
+        MusicCollections.requireUsable(TuneWeaveIdentity.stableId(platform, "album:" + reference), Album.class, album);
+        var snapshot = loadTracks(platform, path + "/tracks",
                 Map.of(), refresh, page -> {
                     Album partial = album.copyWithPusherInfo(album.getPusherInfo());
                     ObservableSequencedSet<MusicDetail> values = new ObservableSequencedSet<>();

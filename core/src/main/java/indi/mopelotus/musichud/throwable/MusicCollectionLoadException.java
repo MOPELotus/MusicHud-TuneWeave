@@ -1,0 +1,29 @@
+package indi.mopelotus.musichud.throwable;
+// Ported from Ephern/MusicHud 7cd9e2fb (LGPL-3.0).
+
+import indi.mopelotus.musichud.beans.music.MusicCollection;
+import lombok.Getter;
+
+@Getter
+public class MusicCollectionLoadException extends RuntimeException {
+    private final long id;
+    private final Class<? extends MusicCollection> type;
+
+    public MusicCollectionLoadException(long id, Class<? extends MusicCollection> type) {
+        super("Failed to load music collection " + type.getSimpleName() + " (ID: " + id + ")");
+        this.id = id;
+        this.type = type;
+    }
+
+    public MusicCollectionLoadException(long id, Class<? extends MusicCollection> type, String message) {
+        super(message);
+        this.id = id;
+        this.type = type;
+    }
+
+    public MusicCollectionLoadException(long id, Class<? extends MusicCollection> type, Throwable cause) {
+        super("Failed to load music collection " + type.getSimpleName() + " (ID: " + id + ")", cause);
+        this.id = id;
+        this.type = type;
+    }
+}
