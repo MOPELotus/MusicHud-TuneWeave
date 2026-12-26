@@ -13,6 +13,7 @@ import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.UserCategoryPlaylists;
 import indi.mopelotus.musichud.client.services.music.AccountScope;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
+import indi.mopelotus.musichud.interfaces.Unregister;
 
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
 /** Stable client facade over TuneWeave's authentication, catalog, library, and playback domains. */
@@ -634,6 +636,10 @@ public final class TuneWeaveClientService {
     public void reorderPlaylistTracks(Playlist playlist, List<MusicDetail> tracks) {
         scopedRun(() -> platformPlaylists.reorderTracks(playlist, tracks));
         catalog.clear();
+    }
+
+    public Unregister onUniPlaylistDirectoryChanged(Executor ui, Runnable changed) {
+        return localPlaylists.onDirectoryChanged(ui, changed);
     }
 
     public List<TuneWeaveUniPlaylist> listUniPlaylists() {
