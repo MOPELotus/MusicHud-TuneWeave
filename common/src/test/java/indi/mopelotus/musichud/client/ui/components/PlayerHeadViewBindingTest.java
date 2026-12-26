@@ -54,4 +54,97 @@ class PlayerHeadViewBindingTest {
             assertEquals(2, resolutions.get());
         }
     }
+
+    @Test void delayedLookupCoalescesFramesAndIgnoresReplacedOrDetachedRequests() throws Exception {
+        String root = "indi.mopelotus.musichud.";
+        String view = root + "client.ui.components.PlayerHeadView";
+        String testView = root + "client.ui.components.TestHead";
+        var stubs = Map.of(
+                "net.minecraft.resources.Identifier", "public record Identifier(String value) {}",
+                "net.minecraft.client.multiplayer.ClientLevel", "public class ClientLevel {}",
+                "net.minecraft.client.Minecraft", """
+                    public class Minecraft implements java.util.concurrent.Executor {
+                        static final Minecraft INSTANCE = new Minecraft();
+                        public net.minecraft.client.multiplayer.ClientLevel level = new net.minecraft.client.multiplayer.ClientLevel();
+                        public static Minecraft getInstance() { return INSTANCE; }
+                        public void execute(Runnable r) { indi.mopelotus.musichud.MusicHud.requests++; }
+                    }
+                    """,
+                root + "MusicHud", """
+                    import java.util.concurrent.*;
+                    public class MusicHud {
+                        public static int requests;
+                        public static final ExecutorService EXECUTOR = new ThreadPoolExecutor(
+                                0, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+                            public void execute(Runnable r) { requests++; }
+                        };
+                        public static org.apache.logging.log4j.Logger getLogger(Class<?> t) {
+                            return org.apache.logging.log4j.LogManager.getLogger(t);
+                        }
+                    }
+                    """,
+                root + "client.utils.image.ClientGraphicsResources", """
+                    import indi.mopelotus.musichud.client.utils.OwnedResources;
+                    public class ClientGraphicsResources {
+                        public static final OwnedResources RENDER = new OwnedResources(e -> {});
+                        public static void releaseImage(icyllis.modernui.graphics.Image i) {}
+                    }
+                    """,
+                testView, """
+                    public class TestHead extends PlayerHeadView {
+                        public TestHead(icyllis.modernui.core.Context c) { super(c); }
+                        public boolean isAttachedToWindow() { return true; }
+                        public void detach() { onDetachedFromWindow(); }
+                    }
+                    """);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, java.util.Set.of(view))) {
+            var type = e.loadClass(view);
+            var head = e.loadClass(testView).getConstructor(Context.class).newInstance(new LayoutTestContext());
+            var id = e.loadClass("net.minecraft.resources.Identifier").getConstructor(String.class);
+            var first = id.newInstance("first");
+            var current = new AtomicReference<Object>();
+            Supplier<Object> supplier = current::get;
+            var bind = type.getMethod("setPlayerSkinSupplier", Supplier.class);
+            var update = type.getDeclaredMethod("updateHeadImage");
+            var pending = type.getDeclaredField("pendingSkin");
+            var failure = type.getDeclaredField("lastFailureNanos");
+            var requests = e.loadClass(root + "MusicHud").getField("requests");
+            update.setAccessible(true);
+            pending.setAccessible(true);
+            failure.setAccessible(true);
+            bind.invoke(head, supplier);
+            assertEquals(0, requests.getInt(null));
+            current.set(first);
+            update.invoke(head);
+            var initial = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
+            for (int i = 0; i < 120; i++) update.invoke(head);
+            bind.invoke(head, supplier);
+            assertSame(initial, pending.get(head));
+            assertEquals(1, requests.getInt(null));
+
+            initial.complete(null);
+            e.drainHighlights();
+            assertNull(pending.get(head));
+            for (int i = 0; i < 120; i++) update.invoke(head);
+            assertEquals(1, requests.getInt(null), "A cache miss must not retry every frame");
+            failure.setLong(head, System.nanoTime() - 2_000_000_000L);
+            update.invoke(head);
+            var retry = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
+            assertEquals(2, requests.getInt(null));
+            retry.complete(null);
+            current.set(id.newInstance("second"));
+            update.invoke(head);
+            current.set(first);
+            update.invoke(head);
+            var latest = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
+            e.drainHighlights();
+            assertSame(latest, pending.get(head), "Late A must not consume the new A after A-B-A");
+            assertEquals(4, requests.getInt(null));
+            latest.completeExceptionally(new IllegalStateException("late"));
+            head.getClass().getMethod("detach").invoke(head);
+            e.drainHighlights();
+            assertNull(pending.get(head));
+            assertEquals(0L, failure.getLong(head));
+        }
+    }
 }
