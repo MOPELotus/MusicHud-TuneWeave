@@ -37,6 +37,8 @@ import java.net.URL;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 import java.util.function.Function;
@@ -162,7 +164,7 @@ public class ImageUtils {
         if (requested.length == 0) return CompletableFuture.completedFuture(new ImageTextureData[0]);
         return loadBitmap(url, CANONICAL_MAX, CANONICAL_MAX, false).thenApplyAsync(base -> {
             ImageTextureData[] result = new ImageTextureData[requested.length];
-            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            boolean pixelArt = isPixelArt(url);
             try {
                 for (int i = 0; i < requested.length; i++) {
                     Bitmap pixels = ImageDownscale.derive(base, requested[i], requested[i], false);
@@ -201,7 +203,7 @@ public class ImageUtils {
         int targetW = width > 0 ? width : CANONICAL_MAX;
         int targetH = height > 0 ? height : CANONICAL_MAX;
         return textureDownloads.get(cacheKey, () -> loadBitmap(url, targetW, targetH, squareCrop).thenApplyAsync(bitmap -> {
-            boolean pixelArt = sourceBitmaps.isPixelArt(url);
+            boolean pixelArt = isPixelArt(url);
             ImageTextureData imageTextureData = squareCrop
                     ? getSquareImageTextureData(url, bitmap, pixelArt) : getImageTextureData(url, bitmap, pixelArt);
             synchronized (ImageUtils.class) {
@@ -213,19 +215,25 @@ public class ImageUtils {
 
     /** Borrowed decoded pixels: callers must not close a shared result. */
     public static CompletableFuture<Bitmap> loadBitmap(String url, int minW, int minH, boolean squareCrop) {
-        return sourceBitmaps.loadBitmap(url, minW, minH, squareCrop, (source, box) ->
-                downloadAsyncInternal(source, stream -> {
-                    try {
-                        var options = new BitmapFactory.Options();
-                        options.inPreferredFormat = Bitmap.Format.RGBA_8888;
-                        return decodeBounded(ImageInputLimits.read(stream), options);
-                    } catch (IOException error) {
-                        throw new CompletionException(error);
-                    }
-                }));
+        List<String> sources = ArtworkSources.candidates(url);
+        return sourceBitmaps.loadBitmap(sources.getFirst(), minW, minH, squareCrop, (key, box) -> {
+            // The download owner can transfer the validated pixels directly into the bitmap cache.
+            var decoded = new AtomicReference<Bitmap>();
+            return artworkBytes(sources, decoded).thenApplyAsync(bytes -> {
+                Bitmap first = decoded.getAndSet(null);
+                if (first != null) return first;
+                try {
+                    return decodeArtwork(bytes);
+                } catch (IOException error) {
+                    throw new CompletionException(error);
+                }
+            }, downloadExecutor);
+        });
     }
 
-    public static boolean isPixelArt(String url) { return sourceBitmaps.isPixelArt(url); }
+    public static boolean isPixelArt(String url) {
+        return sourceBitmaps.isPixelArt(ArtworkSources.candidates(url).getFirst());
+    }
 
     /**
      * 异步下载图片
@@ -245,72 +253,86 @@ public class ImageUtils {
     }
 
     private static <R> @NotNull CompletableFuture<R> downloadAsyncInternal(String url, Function<InputStream, R> streamProcessor) {
+        return artworkBytes(ArtworkSources.candidates(url), null).thenApplyAsync(bytes ->
+                streamProcessor.apply(new java.io.ByteArrayInputStream(bytes)), downloadExecutor);
+    }
+
+    private static CompletableFuture<byte[]> artworkBytes(List<String> sources, AtomicReference<Bitmap> decoded) {
         if (ClientGraphicsResources.RENDER.isStopped()) {
             return CompletableFuture.failedFuture(new CancellationException("Artwork is shutting down"));
         }
-        return sourceBytes.get(url, () -> CompletableFuture.supplyAsync(() -> {
+        return sourceBytes.get(sources.getFirst(), () -> CompletableFuture.supplyAsync(() -> {
             try {
                 downloadSemaphore.acquire();
                 try {
-                    LOGGER.debug("Starting artwork download (active: {}, queued: {})", getActiveDownloads(), getQueuedDownloads());
-
-                    byte[] r = downloadImage(url, stream -> {
-                        try { return ImageInputLimits.read(stream); }
-                        catch (IOException error) { throw new CompletionException(error); }
-                    });
-                    LOGGER.debug("Artwork download completed");
-                    return r;
+                    return downloadArtwork(sources, ImageUtils::readImage, decoded);
                 } finally {
                     downloadSemaphore.release();
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new CompletionException("Download interrupted", e);
-            } catch (Exception e) {
+            } catch (IOException e) {
                 LOGGER.warn("Artwork download failed ({})", e.getClass().getSimpleName());
                 throw new CompletionException(e);
             }
-        }, downloadExecutor)).thenApplyAsync(bytes ->
-                streamProcessor.apply(new java.io.ByteArrayInputStream(bytes)), downloadExecutor);
+        }, downloadExecutor));
     }
 
-    /**
-     * 同步下载图片(阻塞当前线程)
-     */
-    private static <R> R downloadImage(String url, Function<InputStream, R> streamProcessor) throws IOException {
-        if (url.startsWith("data:")) {
-            byte[] bytes = ImageInputLimits.base64(url);
-            return streamProcessor.apply(new java.io.ByteArrayInputStream(bytes));
+    @FunctionalInterface
+    interface ArtworkReader {
+        byte[] read(String url) throws IOException;
+    }
+
+    // A CDN can return a successful HTTP status for an error page or an oversized image.
+    // Validate each rendition before it can enter either cache or reach system media controls.
+    static byte[] downloadArtwork(List<String> sources, ArtworkReader reader, AtomicReference<Bitmap> decoded)
+            throws IOException {
+        IOException failure = null;
+        for (String url : sources) {
+            if (Thread.currentThread().isInterrupted() || ClientGraphicsResources.RENDER.isStopped())
+                throw new CancellationException("Artwork download stopped");
+            try {
+                byte[] bytes = reader.read(url);
+                Bitmap bitmap = decodeArtwork(bytes);
+                if (decoded == null) bitmap.close();
+                else decoded.set(bitmap);
+                return bytes;
+            } catch (IOException error) {
+                failure = error;
+            }
         }
+        throw failure == null ? new IOException("Missing artwork URL") : failure;
+    }
+
+    private static Bitmap decodeArtwork(byte[] bytes) throws IOException {
+        var options = new BitmapFactory.Options();
+        options.inPreferredFormat = Bitmap.Format.RGBA_8888;
+        try {
+            Bitmap bitmap = decodeBounded(bytes, options);
+            if (bitmap == null) throw new IOException("Artwork decoder returned no pixels");
+            return bitmap;
+        } catch (IllegalArgumentException | IndexOutOfBoundsException error) {
+            throw new IOException("Invalid artwork data", error);
+        }
+    }
+
+    static byte[] readImage(String url) throws IOException {
+        if (url.startsWith("data:")) return ImageInputLimits.base64(url);
         URI uri = URI.create(url);
         boolean qqCdn = isQqImageHost(uri.getHost());
         var headers = new java.util.LinkedHashMap<String, String>();
         headers.put("User-Agent", "MusicHud TuneWeave/1 (+" + MusicHud.PROJECT_URL + ")");
         headers.put("Accept", qqCdn ? "image/jpeg,image/png;q=0.9" : "image/png,image/jpeg,image/*;q=0.8");
         if (qqCdn) headers.put("Referer", "https://y.qq.com/");
-        try (InputStream stream = indi.mopelotus.musichud.client.audio.decoder.PcmAudioInput.openPublicMedia(artworkRequestUrl(uri), headers)) {
-            byte[] bytes = ImageInputLimits.read(stream);
-            return streamProcessor.apply(new java.io.ByteArrayInputStream(bytes));
+        try (InputStream stream = indi.mopelotus.musichud.client.audio.decoder.PcmAudioInput.openPublicMedia(url, headers)) {
+            return ImageInputLimits.read(stream);
         }
     }
 
     private static Bitmap decodeBounded(byte[] bytes, BitmapFactory.Options options) throws IOException {
         bytes = WebpImages.normalize(bytes);
         return ModernUiBitmapAdapter.decodeBounded(bytes, options);
-    }
-
-    // Unsized NetEase covers can exceed the pixel budget even on normal albums.
-    // Leave explicit thumbnails, signed queries, and all other origins untouched.
-    static String artworkRequestUrl(URI uri) {
-        String host = uri.getHost();
-        if (host != null && host.toLowerCase(java.util.Locale.ROOT).matches("p[0-9]+[.]music[.]126[.]net")
-                && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-                && uri.getRawUserInfo() == null && uri.getPort() == -1
-                && uri.getRawQuery() == null && uri.getRawFragment() == null
-                && !uri.getRawPath().isEmpty()) {
-            return uri + "?param=1600y1600";
-        }
-        return uri.toString();
     }
 
     static boolean isQqImageHost(String host) {
