@@ -153,9 +153,10 @@ public class IdlePlaySourceWidget extends LinearLayout {
         cycleButton.setEnabled(false);
         long expected = lifecycleGeneration;
         Object scope = indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration();
+        var change = modeState.prepareChange(() -> layer.setPlayMode(collection, mode));
         java.util.concurrent.CompletableFuture.runAsync(() ->
                 indi.mopelotus.musichud.client.services.music.MusicEntityCache.publish(scope,
-                        () -> layer.setPlayMode(collection, mode)), MusicHud.EXECUTOR)
+                        change::getAsBoolean), MusicHud.EXECUTOR)
                 .whenComplete((ignored, error) -> MuiModApi.postToUiThread(() -> {
                     if (expected != lifecycleGeneration || !isAttachedToWindow()) return;
                     changingMode = false;
