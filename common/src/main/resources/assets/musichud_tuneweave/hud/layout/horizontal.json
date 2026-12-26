@@ -162,6 +162,26 @@
               },
               {
                 "type": "leaf",
+                "id": "8f4ca02e6aad",
+                "name": "platform",
+                "kind": "platform",
+                "visibleWhen": "platform",
+                "height": {
+                  "mode": "match"
+                },
+                "margin": [
+                  2,
+                  0,
+                  0,
+                  0
+                ],
+                "aspectRatio": 1,
+                "width": {
+                  "mode": "wrap"
+                }
+              },
+              {
+                "type": "leaf",
                 "id": "2b867046e834",
                 "name": "head",
                 "kind": "head",

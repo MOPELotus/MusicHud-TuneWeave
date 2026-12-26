@@ -14,6 +14,7 @@ import indi.mopelotus.musichud.client.services.tuneweave.*;
 import indi.mopelotus.musichud.client.ui.*;
 import indi.mopelotus.musichud.client.ui.components.*;
 import indi.mopelotus.musichud.client.ui.layouts.*;
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 import java.util.List;
@@ -90,7 +91,7 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
             Tooltip.attach(title, collection.name());
             LayoutParams titleParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
             titleParams.leftMargin = dp(16);
-            identity.addView(title, titleParams);
+            MusicPlatformIcon.wrapTitle(identity, title, titleParams, 18).bindReference(collection.reference());
             body.addView(identity, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }
         status = new TextView(context);
@@ -148,15 +149,20 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
     }
     private void ready(boolean empty) { status.setVisibility(empty ? VISIBLE : GONE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.programs.empty")); }
     public static MusicCollectionCard digitalAlbumCard(Context context, TuneWeavePersonalLibrary.Entry entry, int size) {
+        return digitalAlbumCard(context, entry, size, PlatformIconUtils.fromReference(entry.reference()));
+    }
+
+    private static MusicCollectionCard digitalAlbumCard(Context context, TuneWeavePersonalLibrary.Entry entry, int size,
+                                                         TuneWeavePlatform platform) {
         String label = entry.status().isBlank() ? ".library.digital_albums" : ".library.status." + entry.status();
         return MusicCollectionCard.preview(context, size, entry.coverUrl(), entry.name(),
-                I18n.get(MusicHud.MOD_ID + label), "/assets/" + MusicHud.MOD_ID + "/textures/gui/icons/disc_album.png");
+                I18n.get(MusicHud.MOD_ID + label), AccountChrome.ICONS + "disc_album.png", platform);
     }
 
     private MusicCollectionCard submissionCard(TuneWeavePersonalLibrary.Entry entry) {
         String detail = I18n.get(MusicHud.MOD_ID + ".library.status." + entry.status());
         var card = MusicCollectionCard.preview(getContext(), dp(200), entry.coverUrl(), entry.name(),
-                I18n.get(MusicHud.MOD_ID + ".library.submissions"), AccountChrome.ICONS + "list_music.png");
+                I18n.get(MusicHud.MOD_ID + ".library.submissions"), AccountChrome.ICONS + "list_music.png", platform);
         Tooltip.attach(card, entry.name() + "\n" + detail);
         TextView label = new TextView(getContext());
         label.setText(detail);
@@ -190,7 +196,7 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
             if (kind == TuneWeavePersonalLibrary.Kind.SUBMISSIONS) card = submissionCard(entry);
             else if (entry.resource() instanceof Album album)
                 card = new MusicCollectionCard(getContext(), album, PusherInfo.EMPTY, dp(200));
-            else card = digitalAlbumCard(getContext(), entry, dp(200));
+            else card = digitalAlbumCard(getContext(), entry, dp(200), platform);
             if (!entry.reference().isBlank()) card.setOnClickListener(view -> {
                 if (!view.isAttachedToWindow() || !tasks.isCurrent(binding)) return;
                 var router = RouterContainer.getInstance();
@@ -270,14 +276,7 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
         var list = new ViewportListLayout<TrackRow, MusicListItem>(getContext(), new VirtualizedListLayout.Adapter<>() {
             public long idOf(TrackRow row) { return row.occurrence(); }
             public MusicListItem createItem(ViewGroup parent) {
-                var view = MusicListFactory.createItem(parent, ignored -> !tasks.isCurrent(binding));
-                TextView unavailable = new TextView(getContext());
-                unavailable.setTextSize(Theme.TEXT_SIZE_NORMAL);
-                unavailable.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-                unavailable.setSingleLine(true);
-                unavailable.setEllipsize(TextUtils.TruncateAt.END);
-                view.getInfoRow().addView(unavailable);
-                return view;
+                return MusicListFactory.createItem(parent, ignored -> !tasks.isCurrent(binding));
             }
             public void clearItem(MusicListItem view) { view.clearData(); }
             public long boundIdOf(MusicListItem view) { return view.getTag() instanceof Long id ? id : -1; }
@@ -287,11 +286,9 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
                 boolean playable = row.track() != null && row.track() != MusicDetail.NONE;
                 view.setActionButtonsVisible(playable);
                 view.setClickable(playable);
-                var info = view.getInfoRow();
-                TextView unavailable = (TextView) info.getChildAt(info.getChildCount() - 1);
-                unavailable.setVisibility(playable ? GONE : VISIBLE);
                 if (!playable) {
-                    unavailable.setText(row.name() + " · " + I18n.get(MusicHud.MOD_ID + ".library.status.unresolved"));
+                    view.setUnavailableTitle(platform,
+                            row.name() + " · " + I18n.get(MusicHud.MOD_ID + ".library.status.unresolved"));
                 }
                 if (!row.coverUrl().isBlank() && (!playable || row.track().getAlbum().getPicUrl().isBlank())) {
                     view.getAlbumImageView().loadUrl(row.coverUrl());
