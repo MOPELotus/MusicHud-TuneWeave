@@ -302,7 +302,7 @@ final class TuneWeaveCatalogService {
                 Map.of("type", "video"), null).data());
         JsonObject video = detail.has("video") && detail.get("video").isJsonObject()
                 ? detail.getAsJsonObject("video") : detail;
-        return entities.toVideoInfo(video);
+        return entities.toVideoInfo(platform, video);
     }
 
     MusicDetail loadVideoPlaybackDetail(MusicDetail requested) {
