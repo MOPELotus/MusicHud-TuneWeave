@@ -3,6 +3,8 @@ package indi.mopelotus.musichud.client.ui;
 import indi.mopelotus.musichud.beans.state.IIdlePlaySourceCollectionState;
 import indi.mopelotus.musichud.interfaces.Unregister;
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BoundSourceToggleTest {
@@ -28,6 +30,47 @@ class BoundSourceToggleTest {
         Runnable desired = toggle.request(true); source.contained = true; desired.run();
         assertEquals(0, source.mutations);
         toggle.request(false).run(); assertEquals(1, source.mutations); assertFalse(source.contained);
+    }
+
+    @Test void failedAddAndRemovalRestoreTheActualStateOnTheUiThread() {
+        var toggle = new BoundSourceToggle();
+        var source = new FailingSource();
+        toggle.bind(source);
+        var ui = new ArrayList<Runnable>();
+        var feedback = new ArrayList<Boolean>();
+        toggle.request(true, ui::add, feedback::add).run();
+        assertTrue(feedback.isEmpty());
+        ui.removeFirst().run();
+        assertEquals(List.of(false), feedback);
+        source.contained = true;
+        toggle.request(false, ui::add, feedback::add).run();
+        ui.removeFirst().run();
+        assertEquals(List.of(false, true), feedback);
+        toggle.request(false, ui::add, feedback::add).run();
+        source.contained = false;
+        ui.removeFirst().run();
+        assertEquals(List.of(false, true, false), feedback);
+    }
+
+    @Test void queuedFailureCannotOverwriteANewerClickOrAnotherBinding() {
+        var toggle = new BoundSourceToggle();
+        var source = new FailingSource();
+        toggle.bind(source);
+        var ui = new ArrayList<Runnable>();
+        toggle.request(true, ui::add, ignored -> fail("Superseded click")).run();
+        toggle.request(false);
+        ui.removeFirst().run();
+        toggle.request(true, ui::add, ignored -> fail("Recycled binding")).run();
+        toggle.bind(source);
+        ui.removeFirst().run();
+        toggle.request(true, ui::add, ignored -> fail("Detached binding")).run();
+        toggle.bind(null);
+        ui.removeFirst().run();
+    }
+
+    private static class FailingSource extends Source {
+        @Override public void add() { throw new IllegalStateException("Save failed"); }
+        @Override public void remove() { throw new IllegalStateException("Save failed"); }
     }
 
     private static class Source implements IIdlePlaySourceCollectionState {

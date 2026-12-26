@@ -23,6 +23,7 @@ public class IdlePlaySourceCollectionState implements IIdlePlaySourceCollectionS
 
     @Override
     public boolean isContained() {
+        if (layer instanceof LocalIdlePlaySourceState local && local.isPending(collection)) return true;
         return layer.getSources().stream().anyMatch(c -> c.getId() == collection.getId() && c.getClass() == collection.getClass());
     }
 
