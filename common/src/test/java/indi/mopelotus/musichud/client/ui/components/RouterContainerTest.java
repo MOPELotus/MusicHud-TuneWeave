@@ -121,6 +121,60 @@ class RouterContainerTest {
         assertEquals(1, router.getChildCount());
     }
 
+    @Test void selectingAnotherTabDiscardsDetailsQueuedDuringThePreviousPush() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.registerPage("Home", View::new);
+        router.navigateToRoot("library");
+        router.drain();
+        var events = new java.util.ArrayList<String>();
+        var album = new Detail("album", events);
+        var artist = new Detail("artist", events);
+        router.pushNavigate(album, RouterContainer.AnimationStyle.NONE);
+        router.pushNavigate(artist, RouterContainer.AnimationStyle.NONE);
+        router.navigateToRoot("Home");
+        router.drain();
+        assertEquals("Home", router.getCurrentPageKey());
+        assertEquals(java.util.List.of("+album", "-album"), events);
+        assertNull(album.getParent());
+        assertNull(artist.getParent());
+    }
+
+    @Test void reselectingTheIncomingTabCancelsItsQueuedDetail() {
+        var router = new Router();
+        router.registerPage("library", View::new);
+        router.navigateToRoot("library");
+        var events = new java.util.ArrayList<String>();
+        router.pushNavigate(new Detail("album", events), RouterContainer.AnimationStyle.NONE);
+        router.navigateToRoot("library");
+        router.drain();
+        assertEquals("library", router.getCurrentPageKey());
+        assertTrue(events.isEmpty());
+    }
+
+    @Test void resumingAPendingTabKeepsDetailsRequestedAfterItsSelection() {
+        var router = new Router();
+        router.registerPage("Home", View::new);
+        router.registerPage("library", View::new);
+        router.navigateToRoot("Home");
+        router.navigateToRoot("library");
+        var events = new java.util.ArrayList<String>();
+        var album = new Detail("album", events);
+        var artist = new Detail("artist", events);
+        router.pushNavigate(album, RouterContainer.AnimationStyle.NONE);
+        router.pushNavigate(artist, RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        assertSame(artist, router.getCurrentPage());
+        assertEquals(java.util.List.of("+album", "+artist"), events);
+        router.popNavigate(RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        assertSame(album, router.getCurrentPage());
+        router.popNavigate(RouterContainer.AnimationStyle.NONE);
+        router.drain();
+        assertEquals("library", router.getCurrentPageKey());
+        assertEquals(java.util.List.of("+album", "+artist", "-artist", "-album"), events);
+    }
+
     @Test void detailNavigationsQueuedDuringEntryKeepTheirOrderAndAreReleasedOnRootNavigation() {
         var router = new Router();
         router.registerPage("library", View::new);
