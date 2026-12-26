@@ -31,14 +31,16 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 public class PlayerHeadView extends FrameLayout {
     private static final long RETRY_NANOS = 1_000_000_000L;
     private static final int HEAD_SIZE = 8;
+    private static final int TEXTURE_WIDTH = 2 * HEAD_SIZE;
     private static final int SKIN_FACE_U = 8;
     private static final int SKIN_FACE_V = 8;
     private static final int SKIN_HAT_U = 40;
     private static final int SKIN_HAT_V = 8;
     private static final float FACE_SCALE = 0.87f;
     private static final Logger logger = MusicHud.getLogger(PlayerHeadView.class);
-    // UI thread only. Share the pixel read, never a view's native images or retry state.
+    // UI thread only. A pending read owns no native resources. A live texture has one user per view.
     private static final Map<ResourceLocation, CompletableFuture<SkinImageResult>> PENDING = new HashMap<>();
+    private static final Map<ResourceLocation, HeadTexture> ACTIVE = new HashMap<>();
     private final ImageView faceView;
     private final ImageView hatView;
     @Getter
@@ -46,9 +48,7 @@ public class PlayerHeadView extends FrameLayout {
     @Setter
     @Getter
     private ResourceLocation skin;
-    private ResourceLocation lastRenderedSkin;
-    private Image faceImage;
-    private Image hatImage;
+    private HeadTexture headTexture;
     private Runnable onAvatarStateChanged;
     private long bindingGeneration;
     private long readGeneration;
@@ -60,7 +60,11 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     public boolean isAvatarReady() {
-        return faceImage != null;
+        return headTexture != null && !headTexture.image.isClosed();
+    }
+
+    private boolean isShowing(ResourceLocation id) {
+        return headTexture != null && id.equals(headTexture.skin);
     }
 
     private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
@@ -95,7 +99,6 @@ public class PlayerHeadView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         bindingGeneration++;
-        lastRenderedSkin = null;
         getViewTreeObserver().addOnPreDrawListener(preDrawListener);
     }
 
@@ -105,7 +108,6 @@ public class PlayerHeadView extends FrameLayout {
         super.onDetachedFromWindow();
         getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
         clearImages();
-        lastRenderedSkin = null;
     }
 
     public void setPlayerSkinSupplier(@Nullable Supplier<ResourceLocation> playerSkinSupplier) {
@@ -132,12 +134,13 @@ public class PlayerHeadView extends FrameLayout {
             skin = resolved;
         }
         // Keep a latched skin during a transient player-list miss. A new binding clears it above.
-        if (skin == null || skin.equals(lastRenderedSkin) || pendingSkin != null || !isAttachedToWindow()) return;
+        if (skin == null || isShowing(skin) || pendingSkin != null || !isAttachedToWindow()) return;
         if (lastFailureNanos != 0 && System.nanoTime() - lastFailureNanos < RETRY_NANOS) return;
 
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return;
+        if (minecraft.level == null || ClientGraphicsResources.isUiStopped()) return;
         ResourceLocation requestedSkin = skin;
+        if (tryRenderHead(requestedSkin, null)) return;
         // Minecraft owns dynamic textures. Copy their pixels on its thread without waiting in pre-draw.
         var request = PENDING.compute(requestedSkin, (id, current) -> {
             if (current != null && !current.isDone()) return current;
@@ -150,89 +153,117 @@ public class PlayerHeadView extends FrameLayout {
             // A -> B -> A can subscribe twice to the same in-flight read.
             if (attempt != readGeneration || pendingSkin != request) return;
             pendingSkin = null;
-            if (ClientGraphicsResources.RENDER.isStopped() || !requestedSkin.equals(skin)
-                    || requestedSkin.equals(lastRenderedSkin) || !isAttachedToWindow()) return;
+            if (ClientGraphicsResources.RENDER.isStopped() || ClientGraphicsResources.isUiStopped()
+                    || !requestedSkin.equals(skin) || isShowing(requestedSkin) || !isAttachedToWindow()) return;
             lastFailureNanos = System.nanoTime();
             if (failure != null) {
                 logger.debug("Failed to load player skin {}", requestedSkin, failure);
                 return;
             }
-            if (result == null) return;
-            try {
-                renderHead(result, requestedSkin, bindingGeneration);
-            } catch (RuntimeException error) {
-                if (!ClientGraphicsResources.RENDER.isStopped()) logger.debug("Failed to display player skin", error);
-            }
+            if (result != null) tryRenderHead(requestedSkin, result.pixels);
         }));
     }
 
-    // Only the two small ARGB arrays cross threads. A discarded callback owns no native resources.
-    private static SkinImageResult copyHead(NativeImage image) {
+    // Pack the two 8x8 layers side by side before leaving the owner of the borrowed skin.
+    private static @Nullable SkinImageResult copyHead(NativeImage image) {
         if (image.format() != NativeImage.Format.RGBA
                 || image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) {
             return null;
         }
-        return new SkinImageResult(copyLayer(image, SKIN_FACE_U, SKIN_FACE_V),
-                copyLayer(image, SKIN_HAT_U, SKIN_HAT_V));
-    }
-
-    private static int[] copyLayer(NativeImage image, int u, int v) {
-        int[] pixels = new int[HEAD_SIZE * HEAD_SIZE];
+        int[] pixels = new int[TEXTURE_WIDTH * HEAD_SIZE];
         for (int y = 0; y < HEAD_SIZE; y++) {
             for (int x = 0; x < HEAD_SIZE; x++) {
-                pixels[y * HEAD_SIZE + x] = image.getPixel(u + x, v + y);
+                int offset = y * TEXTURE_WIDTH + x;
+                pixels[offset] = image.getPixel(SKIN_FACE_U + x, SKIN_FACE_V + y);
+                pixels[offset + HEAD_SIZE] = image.getPixel(SKIN_HAT_U + x, SKIN_HAT_V + y);
             }
         }
-        return pixels;
+        return new SkinImageResult(pixels);
     }
 
-    private void renderHead(SkinImageResult pixels, ResourceLocation requestedSkin, long generation) {
-        Image nextFace = null;
-        Image nextHat = null;
-        try (Bitmap faceBitmap = Bitmap.createBitmap(HEAD_SIZE, HEAD_SIZE, Bitmap.Format.RGBA_8888);
-             Bitmap hatBitmap = Bitmap.createBitmap(HEAD_SIZE, HEAD_SIZE, Bitmap.Format.RGBA_8888)) {
-            faceBitmap.setPixels(pixels.face, 0, HEAD_SIZE, 0, 0, HEAD_SIZE, HEAD_SIZE);
-            hatBitmap.setPixels(pixels.hat, 0, HEAD_SIZE, 0, 0, HEAD_SIZE, HEAD_SIZE);
-            nextFace = ClientGraphicsResources.createImage(faceBitmap);
-            nextHat = ClientGraphicsResources.createImage(hatBitmap);
-            if (nextFace == null || nextHat == null || generation != bindingGeneration
-                    || !requestedSkin.equals(skin) || ClientGraphicsResources.RENDER.isStopped()) return;
+    // A null pixel array only looks up an existing upload, including one made by a sibling callback.
+    private boolean tryRenderHead(ResourceLocation requestedSkin, int @Nullable [] pixels) {
+        long generation = bindingGeneration;
+        HeadTexture next = null;
+        try {
+            next = HeadTexture.acquire(requestedSkin, pixels);
+            if (next == null || generation != bindingGeneration || !requestedSkin.equals(skin)
+                    || !isAttachedToWindow() || ClientGraphicsResources.RENDER.isStopped()) return false;
             var resources = getContext().getResources();
-            var faceDrawable = new ImageDrawable(resources, nextFace);
-            var hatDrawable = new ImageDrawable(resources, nextHat);
+            var faceDrawable = new ImageDrawable(resources, next.image);
+            var hatDrawable = new ImageDrawable(resources, next.image);
+            faceDrawable.setSrcRect(0, 0, HEAD_SIZE, HEAD_SIZE);
+            hatDrawable.setSrcRect(HEAD_SIZE, 0, TEXTURE_WIDTH, HEAD_SIZE);
             faceDrawable.setFilter(false);
             hatDrawable.setFilter(false);
-            Image previousFace = faceImage;
-            Image previousHat = hatImage;
+            HeadTexture previous = headTexture;
             faceView.setImageDrawable(faceDrawable);
             hatView.setImageDrawable(hatDrawable);
-            faceImage = nextFace;
-            hatImage = nextHat;
-            nextFace = nextHat = null;
-            lastRenderedSkin = requestedSkin;
+            headTexture = next;
+            next = null;
             lastFailureNanos = 0;
-            ClientGraphicsResources.releaseImage(previousFace);
-            ClientGraphicsResources.releaseImage(previousHat);
+            if (previous != null) previous.release();
             if (onAvatarStateChanged != null) onAvatarStateChanged.run();
+            return true;
+        } catch (RuntimeException error) {
+            if (!ClientGraphicsResources.RENDER.isStopped()) logger.debug("Failed to display player skin", error);
+            return false;
         } finally {
-            ClientGraphicsResources.releaseImage(nextFace);
-            ClientGraphicsResources.releaseImage(nextHat);
+            if (next != null) next.release();
+        }
+    }
+
+    // Register the whole owner so UI shutdown also removes the lookup entry before closing the image.
+    private static final class HeadTexture implements AutoCloseable {
+        private final ResourceLocation skin;
+        private final Image image;
+        private int users;
+
+        private HeadTexture(ResourceLocation skin, Image image) {
+            this.skin = skin;
+            this.image = image;
+        }
+
+        static @Nullable HeadTexture acquire(ResourceLocation skin, int @Nullable [] pixels) {
+            HeadTexture texture = ACTIVE.get(skin);
+            if (texture == null) {
+                if (pixels == null) return null;
+                try (Bitmap bitmap = Bitmap.createBitmap(TEXTURE_WIDTH, HEAD_SIZE, Bitmap.Format.RGBA_8888)) {
+                    bitmap.setPixels(pixels, 0, TEXTURE_WIDTH, 0, 0, TEXTURE_WIDTH, HEAD_SIZE);
+                    bitmap.setImmutable();
+                    texture = ClientGraphicsResources.createUiResource(() -> {
+                        Image image = Image.createTextureFromBitmap(bitmap);
+                        return image == null ? null : new HeadTexture(skin, image);
+                    });
+                }
+                if (texture == null) return null;
+                ACTIVE.put(skin, texture);
+            }
+            texture.users++;
+            return texture;
+        }
+
+        void release() {
+            if (--users == 0) ClientGraphicsResources.releaseUiResource(this);
+        }
+
+        @Override public void close() {
+            ACTIVE.remove(skin, this);
+            image.close();
         }
     }
 
     private void clearImages() {
         pendingSkin = null;
         lastFailureNanos = 0;
-        Image previousFace = faceImage;
-        Image previousHat = hatImage;
-        boolean wasReady = previousFace != null;
-        faceImage = hatImage = null;
-        lastRenderedSkin = null;
+        HeadTexture previous = headTexture;
+        headTexture = null;
         faceView.setImageDrawable(null);
         hatView.setImageDrawable(null);
-        ClientGraphicsResources.releaseImage(previousFace);
-        ClientGraphicsResources.releaseImage(previousHat);
-        if (wasReady && onAvatarStateChanged != null) onAvatarStateChanged.run();
+        if (previous != null) {
+            previous.release();
+            if (onAvatarStateChanged != null) onAvatarStateChanged.run();
+        }
     }
 
     private @Nullable SkinImageResult loadSkinImage(ResourceLocation requestedSkin) {
@@ -255,5 +286,5 @@ public class PlayerHeadView extends FrameLayout {
         return null;
     }
 
-    private record SkinImageResult(int[] face, int[] hat) {}
+    private record SkinImageResult(int[] pixels) {}
 }
