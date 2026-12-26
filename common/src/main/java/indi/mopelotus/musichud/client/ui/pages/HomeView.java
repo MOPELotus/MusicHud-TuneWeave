@@ -39,6 +39,7 @@ import indi.mopelotus.musichud.client.ui.components.MusicCollectionDetailView;
 import indi.mopelotus.musichud.client.ui.shadow.BlurShadowDrawable;
 import indi.mopelotus.musichud.client.ui.shadow.BlurShadowSpec;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
+import indi.mopelotus.musichud.client.utils.ui.PlaybackTime;
 import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
 import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
@@ -48,10 +49,6 @@ import net.minecraft.client.resources.language.I18n;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.time.Duration;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Consumer;
@@ -65,8 +62,6 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
  * layout transition can animate the visible column itself when the lyric column disappears.
  */
 public class HomeView extends ViewGroup {
-    private static final DateTimeFormatter TIME_WITH_HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final DateTimeFormatter TIME_WITHOUT_HOUR = DateTimeFormatter.ofPattern("mm:ss");
 
     private static final int INFO_MAX_WIDTH_DP = 520;
     private static final int INFO_MIN_WIDTH_DP = 240;
@@ -587,9 +582,7 @@ public class HomeView extends ViewGroup {
         name.setText(detail.getName());
         artistsAndAlbum.setText(buildMetaText(detail));
 
-        Duration duration = Duration.of(detail.getDurationMillis(), ChronoUnit.MILLIS);
-        DateTimeFormatter formatter = formatterFor(duration);
-        total.setText(formatter.format(LocalTime.MIDNIGHT.plusSeconds(duration.toSeconds())));
+        total.setText(PlaybackTime.durationMillis(detail.getDurationMillis()));
 
         progressBar.setVisibility(VISIBLE);
         progressBar.setProgressFraction(nowPlayingInfo.getProgressRate());
@@ -597,7 +590,7 @@ public class HomeView extends ViewGroup {
 
         audioQualityWidget.bind(detail.getId());
         mediaControlBar.bind(detail);
-        startProgressUpdater(detail, formatter, duration);
+        startProgressUpdater(detail);
     }
 
     private void bindIdle() {
@@ -686,19 +679,15 @@ public class HomeView extends ViewGroup {
         return builder;
     }
 
-    private static DateTimeFormatter formatterFor(Duration duration) {
-        return duration.toHoursPart() >= 1 ? TIME_WITH_HOUR : TIME_WITHOUT_HOUR;
-    }
-
-    private void startProgressUpdater(MusicDetail detail, DateTimeFormatter formatter, Duration duration) {
+    private void startProgressUpdater(MusicDetail detail) {
+        long durationMillis = detail.getDurationMillis();
         NowPlayingInfo.PlaybackSnapshot snapshot = nowPlayingInfo.snapshot();
         if (snapshot.musicDetail() != detail) return;
         progressUpdater.start(() -> ACTIVE_INSTANCE.isCurrent(this) && isShown()
                         && nowPlayingInfo.snapshot() == snapshot && progressBar != null,
-                () -> nowPlayingInfo.getPlayedDuration().toMillis(), duration.toMillis(), refreshText -> {
+                () -> nowPlayingInfo.getPlayedDuration().toMillis(), durationMillis, refreshText -> {
                     if (refreshText) {
-                        played.setText(formatter.format(LocalTime.MIDNIGHT.plusSeconds(
-                                nowPlayingInfo.getPlayedDuration().toSeconds())));
+                        played.setText(PlaybackTime.formatMillis(nowPlayingInfo.getPlayedDuration().toMillis(), durationMillis));
                     }
                     progressBar.setProgressFraction(nowPlayingInfo.getProgressRate());
                 });
@@ -781,8 +770,7 @@ public class HomeView extends ViewGroup {
         if (detail == null || detail.equals(MusicDetail.NONE)) {
             return;
         }
-        Duration duration = Duration.of(detail.getDurationMillis(), ChronoUnit.MILLIS);
-        startProgressUpdater(detail, formatterFor(duration), duration);
+        startProgressUpdater(detail);
     }
 
     @Override
