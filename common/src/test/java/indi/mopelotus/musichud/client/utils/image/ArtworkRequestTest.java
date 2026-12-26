@@ -31,6 +31,27 @@ class ArtworkRequestTest {
         }
     }
 
+    @Test void suppliedArtworkIsTriedBeforeSmallerFallbacks() {
+        String netease = "https://p4.music.126.net/art.jpg?param=";
+        assertEquals(List.of(2048, 1600, 1024, 780, 640, 320).stream()
+                .map(size -> netease + size + "y" + size).toList(),
+                ArtworkSources.candidates(netease + "780y780"));
+        assertEquals(ArtworkSources.candidates(netease + "640y640"),
+                ArtworkSources.candidates(netease + "2048y2048"));
+        assertEquals(netease + "2048y2048", ArtworkSources.candidates(netease + "3000y3000").getFirst());
+
+        String bili = "https://i0.hdslb.com/bfs/archive/fd4e0893b234ee729cf15198065eced98367ebfe.jpg";
+        for (String suffix : List.of("@1280w_720h_1c.webp", "@720w_1280h")) {
+            assertEquals(List.of(bili, bili + "@2048w_2048h", bili + "@1600w_1600h",
+                            bili + suffix, bili + "@1024w_1024h", bili + "@640w_640h", bili + "@320w_320h"),
+                    ArtworkSources.candidates(bili + suffix));
+        }
+        assertEquals(ArtworkSources.candidates(bili), ArtworkSources.candidates(bili + "@640w_640h"));
+        for (String suffix : List.of("@1280w_720h?signature=example", "@1280w_0h", "@720w_1280h_extra")) {
+            assertEquals(List.of(bili + suffix), ArtworkSources.candidates(bili + suffix));
+        }
+    }
+
     @Test void knownPublicTemplatesUseLargeRenditionsWithoutChangingTheResource() {
         String bili = "https://i0.hdslb.com/bfs/archive/fd4e0893b234ee729cf15198065eced98367ebfe.jpg";
         var video = ArtworkSources.candidates(bili + "@640w_360h_1c.webp");
