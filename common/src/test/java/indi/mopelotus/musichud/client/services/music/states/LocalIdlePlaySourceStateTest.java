@@ -15,6 +15,59 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalIdlePlaySourceStateTest {
+    @Test void delayedStarsCannotAddToAnotherStoreOrRemoveItsMatchingSource() {
+        for (boolean adding : new boolean[]{true, false}) {
+            var source = new IdlePlaySource(42, Playlist.class);
+            Set<IdlePlaySource> first = new HashSet<>(), second = new HashSet<>();
+            if (!adding) { first.add(source); second.add(source); }
+            var config = new AtomicReference<>(first);
+            var packets = new ArrayList<C2SPayload>();
+            var saves = new java.util.concurrent.atomic.AtomicInteger();
+            var state = new LocalIdlePlaySourceState(config::get, saves::incrementAndGet,
+                    (type, id) -> CompletableFuture.completedFuture(playlist()), packets::add, Runnable::run);
+            state.loadFromConfig();
+            var star = new BoundSourceToggle();
+            star.bind(state.collection(playlist()));
+            var ui = new ArrayList<Runnable>();
+            var checked = new ArrayList<Boolean>();
+            var delayed = star.request(adding, ui::add, checked::add, () -> fail("An earlier account was retired"));
+            config.set(second);
+            state.clearForAccountSwitch();
+            state.loadFromConfig();
+            packets.clear();
+            delayed.run();
+            ui.forEach(Runnable::run);
+            assertEquals(first, second);
+            assertEquals(0, saves.get());
+            assertTrue(packets.isEmpty());
+            assertEquals(List.of(!adding), checked);
+            star.request(adding).run();
+            assertEquals(1, saves.get());
+            assertEquals(adding, second.contains(source));
+        }
+    }
+
+    @Test void roundTripRetiresQueuedModeEditsEvenWithTheSameCollectionAndConfig() {
+        var previous = new IdlePlaySource(42, Playlist.class);
+        Set<IdlePlaySource> config = new HashSet<>(Set.of(previous));
+        var packets = new ArrayList<C2SPayload>();
+        var saves = new java.util.concurrent.atomic.AtomicInteger();
+        var state = new LocalIdlePlaySourceState(() -> config, saves::incrementAndGet,
+                (type, id) -> CompletableFuture.completedFuture(playlist()), packets::add, Runnable::run);
+        var bound = state.collection(playlist());
+        Runnable edit = () -> state.setPlayMode(playlist(), IdlePlayMode.SEQUENTIAL);
+        var stale = bound.prepareChange(edit);
+        state.clearForAccountSwitch();
+        state.clearForAccountSwitch();
+        assertFalse(stale.getAsBoolean());
+        assertSame(previous, config.iterator().next());
+        assertTrue(packets.isEmpty());
+        assertEquals(0, saves.get());
+        assertTrue(bound.prepareChange(edit).getAsBoolean());
+        assertEquals(1, saves.get());
+        assertEquals(IdlePlayMode.SEQUENTIAL, state.getPlayMode(playlist()));
+    }
+
     @Test void failedSaveCannotPublishAnAddAndRetryStillPersistsBeforeNotification() {
         Set<IdlePlaySource> config = new HashSet<>();
         var events = new ArrayList<String>();

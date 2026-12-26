@@ -30,11 +30,9 @@ public class ToggleIdlePlaySourceButton extends ToggleIconButton {
         boolean b = super.performClick();
         if (collectionState != null) {
             final boolean targetState = isChecked();
-            Runnable apply = toggle.request(targetState, MuiModApi::postToUiThread, checked -> {
-                setChecked(checked);
-                ToastUtil.showOnUiThread(Toast.makeText(getContext(), I18n.get(MusicHud.MOD_ID + ".text.operationFailed"),
-                        Toast.LENGTH_SHORT));
-            });
+            Runnable apply = toggle.request(targetState, MuiModApi::postToUiThread, this::setChecked,
+                    () -> ToastUtil.showOnUiThread(Toast.makeText(getContext(),
+                            I18n.get(MusicHud.MOD_ID + ".text.operationFailed"), Toast.LENGTH_SHORT)));
             MusicHud.EXECUTOR.execute(() -> {
                 try {
                     Thread.sleep(TOGGLE_DEBOUNCE_DELAY_MILLIS);
