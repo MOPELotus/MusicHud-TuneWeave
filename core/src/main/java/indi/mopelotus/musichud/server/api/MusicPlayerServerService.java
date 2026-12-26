@@ -88,18 +88,18 @@ public class MusicPlayerServerService {
                         transitioningGeneration = generation;
                         pendingSwitchMessage = null;
                         if (musicQueue.isEmpty()) {
-                            switchedToPlay = eligiblePreload() ? preloadMusicDetail
-                                    : selectIdleMusic(null, null).orElse(MusicDetail.NONE);
+                            ensureIdleSelection();
+                            switchedToPlay = preload.track();
                             if (switchedToPlay.equals(MusicDetail.NONE)) {
                                 // Retire atomically with the empty selection. A new source
                                 // added after this point must be able to start its own worker.
                                 finishMusicPusher(generation, thread);
                                 break;
                             }
-                            preloadMusicDetail = selectIdleMusic(null, null).orElse(MusicDetail.NONE);
+                            preload = selectIdleMusic(null, null).orElse(IdleSelection.NONE);
                         } else {
                             switchedToPlay = musicQueue.remove().musicDetail();
-                            if (!eligiblePreload()) preloadMusicDetail = selectIdleMusic(null, null).orElse(MusicDetail.NONE);
+                            ensureIdleSelection();
                             serverNetworkService.sendToPlayers(playerRegistry.players(),
                                     new RefreshMusicQueueMessage(musicQueue));
                         }
@@ -128,10 +128,12 @@ public class MusicPlayerServerService {
                     switchedToPlay = playbackSession.musicDetail();
                     synchronized (MusicPlayerServerService.this) {
                         if (!continuable || generation != pusherGeneration.get()) break;
+                        // The source list can change while a client resolves the new track.
+                        ensureIdleSelection();
                         currentVoteInfo.resetTo(switchedToPlay);
                         haveSentMusic = true;
                         currentPlaybackSession = playbackSession;
-                        nextIdleMusicDetail = preloadMusicDetail;
+                        nextIdleMusicDetail = preload.track();
                         nextIdleRevision++;
                         transitioningGeneration = -1;
                         playbackResolveCoordinator.cancelStaleRequests();
@@ -210,17 +212,29 @@ public class MusicPlayerServerService {
         return "";
     }
 
-    private boolean eligiblePreload() {
-        if (preloadMusicDetail.equals(MusicDetail.NONE)) return false;
-        PusherInfo owner = preloadMusicDetail.getPusherInfo();
-        return playerRegistry.contains(owner.getPlayerUUID())
-                && idlePlaySources.getOrDefault(owner, Set.of()).stream()
-                .anyMatch(source -> source.getMusicCollection().getMusicDetails().stream()
-                        .anyMatch(track -> track.getSourceRef().equals(preloadMusicDetail.getSourceRef())));
+    private record IdleSelection(IdlePlaySource source, MusicDetail track) {
+        static final IdleSelection NONE = new IdleSelection(null, MusicDetail.NONE);
+    }
+
+    /** The source snapshot owns the pick, even if another playlist contains the same track. */
+    private void ensureIdleSelection() {
+        if (preload != IdleSelection.NONE) {
+            PusherInfo owner = preload.track().getPusherInfo();
+            if (playerRegistry.contains(owner.getPlayerUUID())
+                    && idlePlaySources.getOrDefault(owner, Set.of()).stream()
+                    .anyMatch(source -> source == preload.source())) return;
+        }
+        preload = selectIdleMusic(null, null).orElse(IdleSelection.NONE);
+    }
+
+    private void publishIdleSelection(PlaybackSession current) {
+        nextIdleMusicDetail = preload.track();
+        serverNetworkService.sendToPlayers(playerRegistry.players(), new UpdateNextToPlayMessage(
+                new IdlePreview(current.sessionId(), current.sequence(), ++nextIdleRevision, nextIdleMusicDetail)));
     }
 
     /** Choose an online owner fairly, then weight that owner's ready sources by eligible track count. */
-    private Optional<MusicDetail> selectIdleMusic(UUID onlyOwner, String excludedReference) {
+    private Optional<IdleSelection> selectIdleMusic(UUID onlyOwner, String excludedReference) {
         var owners = idlePlaySources.entrySet().stream()
                 .filter(entry -> playerRegistry.contains(entry.getKey().getPlayerUUID()))
                 .filter(entry -> onlyOwner == null || onlyOwner.equals(entry.getKey().getPlayerUUID()))
@@ -238,7 +252,7 @@ public class MusicPlayerServerService {
                 MusicDetail selected = track.withPlaybackSource(PlaybackSource.from(
                         source.getMusicCollection(), source.getMode().name()));
                 selected.setPusherInfo(owner.getKey());
-                return selected;
+                return new IdleSelection(source, selected);
             });
         }
         return Optional.empty();
@@ -267,11 +281,8 @@ public class MusicPlayerServerService {
         }
         var selected = selectIdleMusic(player.getUUID(), nextIdleMusicDetail.getSourceRef());
         if (selected.isEmpty()) return MessagedResult.fail(MusicHud.MOD_ID + ".text.rotateNextNoAlternative", false);
-        preloadMusicDetail = selected.get();
-        nextIdleMusicDetail = selected.get();
-        nextIdleRevision++;
-        serverNetworkService.sendToPlayers(playerRegistry.players(), new UpdateNextToPlayMessage(
-                new IdlePreview(current.sessionId(), current.sequence(), nextIdleRevision, selected.get())));
+        preload = selected.get();
+        publishIdleSelection(current);
         return MessagedResult.success(true);
     }
     @Getter
@@ -285,7 +296,7 @@ public class MusicPlayerServerService {
     private final indi.mopelotus.musichud.server.playback.IdleSequentialProgress sequentialProgress =
             new indi.mopelotus.musichud.server.playback.IdleSequentialProgress();
     private int transitioningGeneration = -1;
-    private MusicDetail preloadMusicDetail = MusicDetail.NONE;
+    private IdleSelection preload = IdleSelection.NONE;
     private volatile Thread pusherThread;
     private volatile boolean pusherThreadRunning = false;
     private boolean haveSentMusic = false;
@@ -350,6 +361,8 @@ public class MusicPlayerServerService {
             currentVoteInfo.resetTo(MusicDetail.NONE);
         }
         currentPlaybackSession = stoppedSession;
+        preload = IdleSelection.NONE;
+        nextIdleMusicDetail = MusicDetail.NONE;
         playbackResolveCoordinator.cancelStaleRequests();
         playbackFailureReports.clear();
         playbackRefreshes.clear();
@@ -418,7 +431,14 @@ public class MusicPlayerServerService {
         );
     }
 
-    private void debouncedUpdateAllIdlePlaySources() {
+    private void idleSourcesChanged() {
+        // A transition will publish its own preview alongside the incoming session.
+        if (currentPlaybackSession.isActive() && transitioningGeneration != pusherGeneration.get()
+                && pendingSwitchMessage == null) {
+            IdleSelection previous = preload;
+            ensureIdleSelection();
+            if (preload != previous) publishIdleSelection(currentPlaybackSession);
+        }
         final int token = debounceToken.incrementAndGet();
         workerExecutor.execute(() -> {
             try {
@@ -498,7 +518,7 @@ public class MusicPlayerServerService {
             return Set.copyOf(updated);
         });
         updateContinuable(true);
-        debouncedUpdateAllIdlePlaySources();
+        idleSourcesChanged();
     }
 
     public synchronized void removeIdlePlaySource(long id, Class<?> musicCollectionClass, PusherInfo pusherInfo) {
@@ -509,7 +529,7 @@ public class MusicPlayerServerService {
             musicCollections.remove(idlePlaySource);
             return musicCollections.isEmpty() ? null : Set.copyOf(musicCollections);
         });
-        debouncedUpdateAllIdlePlaySources();
+        idleSourcesChanged();
     }
 
     public synchronized void voteSkipCurrent(long id, UUID playerUUID) {
@@ -603,7 +623,7 @@ public class MusicPlayerServerService {
 
     public synchronized void removeAllIdlePlaySource(PusherInfo pusherInfo) {
         idlePlaySources.remove(pusherInfo);
-        debouncedUpdateAllIdlePlaySources();
+        idleSourcesChanged();
     }
 
     public synchronized void reset() {
@@ -613,8 +633,6 @@ public class MusicPlayerServerService {
         idlePlaySources.clear();
         stopSendingMusic();
         haveSentMusic = false;
-        nextIdleMusicDetail = MusicDetail.NONE;
-        preloadMusicDetail = MusicDetail.NONE;
     }
 
     private record IdleSourcesData(List<Playlist> playlistSources, List<Album> albumSources) {
@@ -623,22 +641,21 @@ public class MusicPlayerServerService {
     private record SessionRevision(UUID sessionId, int revision) {
     }
 
+    synchronized void onPlayersChanged() {
+        playbackResolveCoordinator.cancelUnavailableResolvers();
+        // Delayed notifications must reconcile against the current registry.
+        if (idlePlaySources.keySet().removeIf(owner -> !playerRegistry.contains(owner.getPlayerUUID()))) {
+            idleSourcesChanged();
+        }
+        updateContinuable(!playerRegistry.players().isEmpty());
+    }
+
     @RegisterMark
     public static class Register implements ServerRegister {
         @Override
         public void register() {
-            playerRegistry.addListener((set) -> {
-                if (instance != null) {
-                    instance.playbackResolveCoordinator.cancelUnavailableResolvers();
-                    Set<UUID> onlinePlayerIds = new HashSet<>();
-                    set.forEach(player -> onlinePlayerIds.add(player.getUUID()));
-                    boolean removedSources = instance.idlePlaySources.keySet()
-                            .removeIf(pusher -> !onlinePlayerIds.contains(pusher.getPlayerUUID()));
-                    if (removedSources) {
-                        instance.debouncedUpdateAllIdlePlaySources();
-                    }
-                    instance.updateContinuable(!set.isEmpty());
-                }
+            playerRegistry.addListener(ignored -> {
+                if (instance != null) instance.onPlayersChanged();
             });
         }
     }
