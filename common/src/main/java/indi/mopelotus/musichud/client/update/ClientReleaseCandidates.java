@@ -28,7 +28,7 @@ final class ClientReleaseCandidates {
                 try { ClientUpdateCatalog.assetUri(tag, "catalog.json"); }
                 catch (IllegalArgumentException unsupportedTag) { continue; }
                 ReleaseVersion target = ReleaseVersion.parse(tag.substring(1)), current = ReleaseVersion.parse(installed.version());
-                if (target.compareTo(new ReleaseVersion(current.major(), current.minor(), current.patch(), current.pre(), 0)) < 0) continue;
+                if (target.compareTo(current.withoutCfRevision()) < 0) continue;
                 String catalogName = "client-updates-" + installed.distribution() + ".json";
                 var assetNames = ItemMapping.map("release asset names", release.getAsJsonArray("assets"),
                         asset -> ClientUpdateCatalog.string(asset.getAsJsonObject(), "name"));
