@@ -312,6 +312,14 @@ final class TuneWeaveAuthenticationService {
         };
     }
 
+    synchronized void switchAccountStorage(boolean shared) {
+        synchronized (gateway) {
+            gateway.switchAccountStorage(shared);
+            cancelLogins();
+            sessions.clear();
+        }
+    }
+
     synchronized void selectAccount(TuneWeavePlatform platform, String id) {
         gateway.selectAccount(platform, id);
         cancelPlatform(platform);

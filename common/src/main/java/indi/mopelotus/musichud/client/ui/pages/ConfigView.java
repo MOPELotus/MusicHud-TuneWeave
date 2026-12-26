@@ -19,6 +19,7 @@ import indi.mopelotus.musichud.beans.music.ScrobbleMode;
 import indi.mopelotus.musichud.beans.music.AudioOutputMode;
 import indi.mopelotus.musichud.client.companion.CompanionPreferences;
 import indi.mopelotus.musichud.client.services.ConnectionManager;
+import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.network.vanilla.VanillaPlayerProxy;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.AdaptiveFloatOption;
@@ -122,17 +123,29 @@ public class ConfigView extends LinearLayout {
             TextView credentialsPath = new TextView(context);
             credentialsPath.setTextSize(Theme.TEXT_SIZE_NORMAL);
             credentialsPath.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-            Path dir = clientConfig.activeAccountDirectory();
-            credentialsPath.setText(I18n.get(MusicHud.MOD_ID + ".config.credentials.path")
-                    .replace("{path}", dir.toString()));
+            Runnable refreshCredentialsPath = () -> credentialsPath.setText(
+                    I18n.get(MusicHud.MOD_ID + ".config.credentials.path")
+                            .replace("{path}", clientConfig.activeAccountDirectory().toString()));
+            refreshCredentialsPath.run();
 
-            new PreferencesFragment.BooleanOption(context,
+            final Switch[] toggle = {null};
+            var globalCredentialsOption = new PreferencesFragment.BooleanOption(context,
                     I18n.get(MusicHud.MOD_ID + ".config.credentials.useGlobal"),
                     clientConfig::getUseGlobalCredentials,
-                    clientConfig::setUseGlobalCredentials)
-                    .setDefaultValue(clientConfig.getDefaultUseGlobalCredentials())
-                    .create(credentialsCategory);
-            SettingsPanel.caption(credentialsCategory, I18n.get(MusicHud.MOD_ID + ".config.credentials.restart"));
+                    enabled -> {
+                        if (clientConfig.getUseGlobalCredentials() == enabled) return;
+                        boolean switched = LoginService.getInstance().switchAccountStorage(enabled);
+                        refreshCredentialsPath.run();
+                        if (!switched) {
+                            if (toggle[0] != null) toggle[0].setChecked(clientConfig.getUseGlobalCredentials());
+                            credentialsPath.setText(I18n.get(MusicHud.MOD_ID + ".config.credentials.failed")
+                                    + "\n" + credentialsPath.getText());
+                        }
+                    });
+            globalCredentialsOption.setDefaultValue(clientConfig.getDefaultUseGlobalCredentials());
+            LinearLayout toggleRow = globalCredentialsOption.create(credentialsCategory);
+            toggle[0] = toggleRow.findViewById(R.id.button1);
+            SettingsPanel.caption(credentialsCategory, I18n.get(MusicHud.MOD_ID + ".config.credentials.sharing"));
 
             LinearLayout credentialsInfoRow = new LinearLayout(context);
             credentialsInfoRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -152,6 +165,7 @@ public class ConfigView extends LinearLayout {
                     .padding(new InsetBackgroundFactory.Padding(dp(8), dp(4), dp(8), dp(4))).build();
             credentialsDirBackground.applyBackgroundTo(openCredentialsDirButton);
             openCredentialsDirButton.setOnClickListener(v -> {
+                Path dir = clientConfig.activeAccountDirectory();
                 try {
                     Files.createDirectories(dir);
                 } catch (IOException ignored) {

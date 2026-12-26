@@ -144,6 +144,10 @@ public final class TuneWeaveClientService {
     }
 
     public java.util.List<indi.mopelotus.musichud.beans.user.SavedAccount> savedAccounts(TuneWeavePlatform platform) { return gateway.savedAccounts(platform); }
+    public void switchAccountStorage(boolean shared) {
+        authentication.switchAccountStorage(shared);
+    }
+
     public void selectAccount(TuneWeavePlatform platform, String id) { authentication.selectAccount(platform, id); }
 
     public boolean hasCredential(TuneWeavePlatform platform) {
