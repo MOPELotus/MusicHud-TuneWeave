@@ -26,6 +26,7 @@ import indi.mopelotus.musichud.client.ui.pages.HomeView;
 import indi.mopelotus.musichud.client.ui.pages.account.AccountBaseView;
 import indi.mopelotus.musichud.client.ui.pages.search.SearchView;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import indi.mopelotus.musichud.client.utils.ui.Easing;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.LayoutTransitionReflow;
@@ -190,6 +191,7 @@ public class MainFragment extends Fragment {
                     new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
             FrameLayout base = new FrameLayout(context);
+            PlatformIconUtils.prepare(base.dp(PlatformSelector.ICON_SIZE_DP));
             int dp12 = base.dp(12);
             base.setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
             root.addView(base, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
