@@ -134,6 +134,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     /** Releases every offscreen target; they are re-created lazily. */
     public void release() {
+        TrackArtworkStore.getInstance().removeHolder(this);
         sceneCapture.release();
         backgroundBlur.release();
         backgroundCrop.release();
