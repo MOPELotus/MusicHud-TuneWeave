@@ -47,6 +47,34 @@ class HudLayoutsTest {
     }
 
     @Test
+    void packagedTitleRowsGiveHiddenPlatformSpaceBackToLongTitles() {
+        var noPlatform = new HudSignals(true, true, true, true, true, true, true, false);
+        for (String name : new String[]{"horizontal", "vertical", "compact"}) {
+            var result = new HudLayoutJsonCodec().read(HudPresetFixtures.bundled(name), name);
+            assertTrue(result.ok(), result::firstError);
+            var layout = new ResolvedLayout(new SceneStyle(0, 0, 0, 0, 0), METRICS,
+                    template -> HudText.resolve(template, "Morning".repeat(12), "A", "B", "00:00", "04:00", "04:00"));
+            layout.apply(result.document());
+            layout.arrange(HudSignals.ALL, 960, 540, 0);
+            SceneStyle title = text(layout, HudPresetFixtures.findByName(result.document().root(), "title").id());
+            SceneStyle platform = layout.style(HudElementKind.PLATFORM);
+            SceneStyle head = layout.style(HudElementKind.HEAD);
+            SceneStyle status = layout.style(HudElementKind.STATUS);
+            float titleWidth = title.getWidth();
+            assertTrue(titleWidth > 0, name);
+            assertEquals(platform.getWidth(), platform.getHeight(), 0.01f, name);
+            assertBefore(title, platform);
+            assertBefore(platform, head);
+            assertBefore(head, status);
+            assertTrue(status.getX() + status.getWidth() <= layout.contentWidth() + 0.01f, name);
+            for (int i = 1; i <= 60; i++) layout.arrange(noPlatform, 960, 540, i * 20_000_000L);
+            assertEquals(0, platform.getWidth(), name);
+            assertTrue(title.getWidth() > titleWidth, name);
+            assertBefore(title, head);
+        }
+    }
+
+    @Test
     void titleReclaimsHiddenIconsAndClockDoesNotPushArtistOffScreen() {
         var layout = resolve(180, 52);
         SceneStyle title = text(layout, "title");

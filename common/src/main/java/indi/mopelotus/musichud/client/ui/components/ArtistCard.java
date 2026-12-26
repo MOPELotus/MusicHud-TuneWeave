@@ -22,6 +22,7 @@ public class ArtistCard extends LinearLayout {
             .inset(dp(1))
             .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8))).build();
     private UrlImageView albumImage;
+    private MusicPlatformIcon platformIcon;
     private TextView artistName;
     private TextView productionsCounts;
     private Artist artist;
@@ -52,9 +53,13 @@ public class ArtistCard extends LinearLayout {
         artistName.setTextSize(Theme.TEXT_SIZE_NORMAL);
         artistName.setTextColor(Theme.NORMAL_TEXT_COLOR);
         artistName.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        LinearLayout nameRow = new LinearLayout(context);
+        nameRow.setGravity(Gravity.CENTER);
+        platformIcon = MusicPlatformIcon.prepend(nameRow, 14);
+        nameRow.addView(artistName, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         params.setMargins(0, dp(4), 0, 0);
-        texts.addView(artistName, params);
+        texts.addView(nameRow, params);
 
         productionsCounts = new TextView(context);
         productionsCounts.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -77,6 +82,7 @@ public class ArtistCard extends LinearLayout {
 
     public void bindData(Artist artist) {
         albumImage.loadUrl(artist.getAvatarThumbnailUrl(dp(imageSize)));
+        platformIcon.bindReference(artist.getSourceRef());
         artistName.setText(artist.getName());
         int musicCount = artist.getMusicCount();
         String albumIcon = "\uD83D\uDDB8";

@@ -18,12 +18,14 @@ import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
+import indi.mopelotus.musichud.client.ui.components.MusicPlatformIcon;
 import indi.mopelotus.musichud.client.ui.pages.account.AccountChrome;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 
+import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -41,7 +43,7 @@ final class PodcastMediaHeader extends FrameLayout {
     private String currentCover;
     private boolean routeActive;
 
-    PodcastMediaHeader(Context context, String section, boolean wide, Button primary, Runnable refresh) {
+    PodcastMediaHeader(Context context, String section, TuneWeavePlatform platform, boolean wide, Button primary, Runnable refresh) {
         super(context);
         this.wide = wide;
         ClampingScrollView scroll = new ClampingScrollView(context);
@@ -75,7 +77,8 @@ final class PodcastMediaHeader extends FrameLayout {
         title.setTextStyle(TextPaint.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(title, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        MusicPlatformIcon.wrapTitle(info, title, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT), 18)
+                .bindPlatform(platform);
 
         byline = text(context, Theme.TEXT_SIZE_NORMAL, Theme.PRIMARY_COLOR);
         byline.setSingleLine(true);

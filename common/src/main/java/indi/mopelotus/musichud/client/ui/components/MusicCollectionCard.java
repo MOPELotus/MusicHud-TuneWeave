@@ -20,6 +20,7 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.interfaces.Unregister;
+import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import indi.mopelotus.musichud.utils.CollectionUpdateNotifier;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -45,6 +46,7 @@ public class MusicCollectionCard extends LinearLayout {
     private Unregister updateNotifierUnregister;
     private final AtomicBoolean refreshPending = new AtomicBoolean();
     private UrlImageView imageView;
+    private final MusicPlatformIcon platformIcon;
     private TextView nameView;
     private TextView musicTrackCountView;
     private TextView playedCountView;
@@ -72,6 +74,13 @@ public class MusicCollectionCard extends LinearLayout {
     public static MusicCollectionCard preview(Context context, int albumSize, String coverUrl, String name,
                                                String metadata, String iconPath) {
         return new MusicCollectionCard(context, null, null, albumSize, new Preview(coverUrl, name, metadata, iconPath));
+    }
+
+    public static MusicCollectionCard preview(Context context, int albumSize, String coverUrl, String name,
+                                               String metadata, String iconPath, TuneWeavePlatform platform) {
+        MusicCollectionCard card = preview(context, albumSize, coverUrl, name, metadata, iconPath);
+        card.platformIcon.bindPlatform(platform);
+        return card;
     }
 
     private MusicCollectionCard(Context context, MusicCollection musicCollection, PusherInfo pusherInfo,
@@ -128,6 +137,9 @@ public class MusicCollectionCard extends LinearLayout {
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(HORIZONTAL);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
+        // Keep the full title width in both the grid and the narrower idle-source sidebar.
+        platformIcon = MusicPlatformIcon.prepend(texts, 14);
         LayoutParams textParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         textParams.setMargins(dp(2), dp(2.5f), 0, 0);
         row1.addView(texts, textParams);
@@ -364,6 +376,7 @@ public class MusicCollectionCard extends LinearLayout {
         boolean isPrivatePlaylistToUser = collection instanceof Playlist playlist
                 && playlist.getPrivacy() == Privacy.PRIVATE
                 && !playlist.getCreator().equals(ProfileConfigData.getInstance().getProfile());
+        platformIcon.bindCollection(collection);
         nameView.setText(isPrivatePlaylistToUser
                 ? I18n.get(MusicHud.MOD_ID + ".text.privatePlaylist")
                 : collection.getName());

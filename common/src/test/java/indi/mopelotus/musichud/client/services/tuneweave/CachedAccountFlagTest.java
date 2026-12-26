@@ -22,6 +22,18 @@ class CachedAccountFlagTest {
         assertEquals(1, calls.get());
     }
 
+    @Test void unsupportedPlaylistsDoNotInterruptCachedFavoriteChecks() {
+        var f = new Fixture();
+        var favorite = f.account.loadPlaylists(TuneWeavePlatform.NETEASE).getLikeList();
+        for (String ref : List.of("offline:playlist:1", "bad", "account:favorite_tracks:unknown")) {
+            var playlist = Playlist.fromTuneWeave(8, ref, "Unknown", "", 0, 0, null);
+            assertFalse(f.requests.readCachedFlag(() -> f.account.isFavoritePlaylist(playlist)));
+            assertFalse(f.requests.readCachedFlag(() -> f.account.supportsFavoriteIntelligence(playlist)));
+        }
+        assertTrue(f.requests.readCachedFlag(() -> f.account.isFavoritePlaylist(favorite)));
+        assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> TuneWeaveReference.platform("offline:playlist:1"));
+    }
+
     @Test void rapidAccountSwitchesRejectOldFavoriteFlagsAndLeaveCurrentReadsUsable() {
         var f = new Fixture();
         Playlist favorite = f.account.loadPlaylists(TuneWeavePlatform.NETEASE).getLikeList();
