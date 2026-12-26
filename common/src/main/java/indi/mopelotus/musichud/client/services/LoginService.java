@@ -38,6 +38,12 @@ public class LoginService implements IClientLoginService {
     @Getter
     private volatile String lastLoginErrorMessage;
     private final AtomicInteger platformSessionVersion = new AtomicInteger(0);
+    private volatile int restoringVersion = -1;
+
+    public boolean isRestoringSession() {
+        return restoringVersion == platformSessionVersion.get();
+    }
+
     public static LoginService getInstance() {
         if (instance == null) {
             synchronized (LoginService.class) {
@@ -154,26 +160,43 @@ public class LoginService implements IClientLoginService {
         switchTuneWeavePlatform(platform);
     }
 
+    public synchronized boolean switchAccountStorage(boolean shared) {
+        if (clientConfig.getUseGlobalCredentials() == shared) return true;
+        var local = MusicService.getInstance().getIdlePlaySourceState().local();
+        synchronized (local) {
+            try {
+                tuneWeave.switchAccountStorage(shared);
+            } catch (RuntimeException unavailable) {
+                logger.warn("Could not switch account storage. Keeping the current accounts.");
+                return false;
+            }
+            local.clearForAccountSwitch();
+        }
+        TuneWeavePlatform preferred = availableTuneWeavePlatform();
+        activatePlatform(preferred != null ? preferred : tuneWeave.defaultPlatform(), true);
+        local.loadFromConfig();
+        return true;
+    }
+
     public synchronized void switchTuneWeavePlatform(TuneWeavePlatform platform) {
         tuneWeave.cancelLogins();
+        activatePlatform(platform, false);
+    }
+
+    private void activatePlatform(TuneWeavePlatform platform, boolean storageChanged) {
         int version = platformSessionVersion.incrementAndGet();
-        tuneWeave.setDefaultPlatform(platform);
+        if (tuneWeave.defaultPlatform() != platform) tuneWeave.setDefaultPlatform(platform);
         MusicService.getInstance().invalidateUserCollections();
         Profile.setCurrent(Profile.ANONYMOUS);
         lastLoginErrorMessage = null;
+        if (tuneWeave.hasCredential(platform)) loadSessionAsync(platform, version);
         notifyLoginStateChanged();
-        refreshAccountView();
-        if (!tuneWeave.hasCredential(platform)) return;
-        MusicHud.EXECUTOR.execute(() -> {
-            try {
-                TuneWeaveSession profile = tuneWeave.loadSession(platform);
-                completeSessionIfCurrent(version, platform, profile);
-            } catch (RuntimeException error) {
-                if (version != platformSessionVersion.get()) return;
-                lastLoginErrorMessage = error.getMessage();
-                refreshAccountView();
-            }
-        });
+        if (storageChanged) {
+            var view = AccountBaseView.getInstance();
+            if (view != null) view.refreshAfterAccountSwitch();
+        } else {
+            refreshAccountView();
+        }
     }
 
     public synchronized void restoreTuneWeaveSession() {
@@ -181,15 +204,23 @@ public class LoginService implements IClientLoginService {
         if (platform == null) return;
         int version = platformSessionVersion.incrementAndGet();
         tuneWeave.setDefaultPlatform(platform);
+        loadSessionAsync(platform, version);
+    }
+
+    private void loadSessionAsync(TuneWeavePlatform platform, int version) {
+        var load = tuneWeave.prepareViewRequest(() -> tuneWeave.loadSession(platform));
+        restoringVersion = version;
         MusicHud.EXECUTOR.execute(() -> {
             try {
-                TuneWeaveSession profile = tuneWeave.loadSession(platform);
-                completeSessionIfCurrent(version, platform, profile);
+                completeSessionIfCurrent(version, platform, load.get());
             } catch (RuntimeException error) {
-                if (version != platformSessionVersion.get()) return;
-                lastLoginErrorMessage = error.getMessage();
-                logger.warn("Failed to restore the client-owned TuneWeave session: {}", error.getMessage());
-                refreshAccountView();
+                synchronized (LoginService.this) {
+                    if (version != platformSessionVersion.get() || tuneWeave.defaultPlatform() != platform) return;
+                    restoringVersion = -1;
+                    lastLoginErrorMessage = error.getMessage();
+                    logger.warn("Failed to restore the client-owned TuneWeave session");
+                    refreshAccountView();
+                }
             }
         });
     }

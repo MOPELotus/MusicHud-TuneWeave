@@ -4,9 +4,12 @@ import indi.mopelotus.musichud.beans.api.IdlePlaySource;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.network.payloads.C2SPayload;
+import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.AddToIdlePlaySourceMessage;
+import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.RemoveFromIdlePlaySourceMessage;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalIdlePlaySourceStateTest {
@@ -209,6 +212,74 @@ class LocalIdlePlaySourceStateTest {
         assertFalse(result.join());
         assertTrue(sent.isEmpty());
         assertTrue(state.getSources().isEmpty());
+    }
+
+    @Test void switchingWithdrawsPublishedSourcesAndReloadsTheSameIdWithoutSavingEitherStore() {
+        var source = new IdlePlaySource(42, Playlist.class);
+        Set<IdlePlaySource> local = new HashSet<>(Set.of(source));
+        Set<IdlePlaySource> shared = new HashSet<>(Set.of(source));
+        var config = new AtomicReference<>(local);
+        var sent = new ArrayList<C2SPayload>();
+        var state = new LocalIdlePlaySourceState(config::get, () -> fail("Unexpected save during restoration"),
+                (type, id) -> CompletableFuture.completedFuture(playlist()), sent::add, Runnable::run);
+        state.loadFromConfig();
+        var previous = state.getSources().iterator().next();
+        var changes = new ArrayList<Long>();
+        state.onRemove(collection -> changes.add(collection.getId()));
+        state.onChange(collection -> changes.add(collection.getId()));
+        config.set(shared);
+        state.clearForAccountSwitch();
+        assertFalse(state.isLoaded());
+        assertTrue(state.getSources().isEmpty());
+        assertEquals(List.of(42L, 42L), changes);
+        assertEquals(source, assertInstanceOf(RemoveFromIdlePlaySourceMessage.class, sent.get(1)).idlePlaySource());
+        state.loadFromConfig();
+        assertEquals(3, sent.size());
+        assertInstanceOf(AddToIdlePlaySourceMessage.class, sent.getLast());
+        assertNotSame(previous, state.getSources().iterator().next());
+        assertEquals(Set.of(source), local);
+        assertEquals(Set.of(source), shared);
+    }
+
+    @Test void queuedRestorationCannotStartWithCredentialsFromTheNextAccount() {
+        var tasks = new ArrayList<Runnable>();
+        var state = new LocalIdlePlaySourceState(() -> Set.of(new IdlePlaySource(42, Playlist.class)),
+                () -> fail("Unexpected save"), (type, id) -> fail("Old request started in new account"),
+                payload -> fail("Unexpected publication"), tasks::add);
+        state.loadFromConfig();
+        state.clearForAccountSwitch();
+        tasks.removeFirst().run();
+        assertTrue(tasks.isEmpty());
+    }
+
+    @Test void switchingRejectsLateAddRecoveryAndRestorationEvenWithAnIdenticalSource() {
+        Set<IdlePlaySource> config = new HashSet<>(Set.of(new IdlePlaySource(42, Playlist.class)));
+        var requests = new ArrayList<CompletableFuture<Playlist>>();
+        var sent = new ArrayList<C2SPayload>();
+        var state = new LocalIdlePlaySourceState(() -> config, () -> fail("Unexpected save"), (type, id) -> {
+            var request = new CompletableFuture<Playlist>();
+            requests.add(request);
+            return request;
+        }, sent::add, Runnable::run);
+        state.loadFromConfig();
+        requests.getFirst().completeExceptionally(new IllegalStateException("offline"));
+        var recovery = state.recover(Playlist.class, 42);
+        var partial = playlist();
+        partial.setMusicTrackCount(2);
+        state.add(partial);
+        state.loadFromConfig();
+        state.clearForAccountSwitch();
+        assertTrue(recovery.isDone());
+        assertFalse(recovery.join());
+        assertFalse(state.isInLoadError(Playlist.class, 42));
+        state.loadFromConfig();
+        assertEquals(5, requests.size());
+        for (var stale : requests.subList(1, 4)) stale.complete(playlist());
+        assertTrue(sent.isEmpty());
+        assertTrue(state.getSources().isEmpty());
+        requests.getLast().complete(playlist());
+        assertEquals(1, sent.size());
+        assertInstanceOf(AddToIdlePlaySourceMessage.class, sent.getFirst());
     }
 
     @Test void rejectedExecutorLeavesSourceRetryable() {
