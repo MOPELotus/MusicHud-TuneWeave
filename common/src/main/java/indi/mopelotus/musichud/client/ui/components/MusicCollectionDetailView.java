@@ -45,18 +45,17 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     private static final String ICON_RECOMMEND_LIST_MUSIC = "/assets/musichud_tuneweave/textures/gui/icons/radio.png";
     private static final String ICON_DISC_ALBUM = "/assets/musichud_tuneweave/textures/gui/icons/disc_album.png";
     private static final String ICON_AUDIO_LINES = "/assets/musichud_tuneweave/textures/gui/icons/audio_lines.png";
-    private final AtomicBoolean syncPending = new AtomicBoolean();
     private MusicCollection musicCollection;
     private Unregister tracksSyncUnregister = null;
     private Unregister updateNotifierUnregister = null;
     private String currentCoverUrl = null;
     private long collectionId = -1;
     private boolean albumCollection = false;
-    private boolean routeActive;
+    private final DetailRouteLifecycle route = new DetailRouteLifecycle(this::startDetail, this::stopDetail);
+    private boolean actionsCreated;
     private final boolean editablePlaylist;
     private final CallbackGeneration callbacks = new CallbackGeneration();
     private long viewGeneration;
-    private boolean detached;
     private boolean loadFailed;
     private boolean detailComplete;
     private final Object detailScope = MusicEntityCache.captureGeneration();
@@ -73,6 +72,17 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         this.editablePlaylist = editablePlaylist;
 
         loadCoverImage(musicCollection);
+        updateHeader(musicCollection);
+        if (musicCollection instanceof Playlist playlist) {
+            collectionId = playlist.getId();
+        } else if (musicCollection instanceof Album album) {
+            collectionId = album.getId();
+            albumCollection = true;
+        }
+    }
+
+    private void createActions() {
+        Context context = getContext();
         {
             ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
             buttonBackgroundFactory.applyBackgroundTo(toggleSubscribeButton);
@@ -101,18 +111,6 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             intelligence.bindPlaylist(playlist);
             actions.addView(intelligence, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
-
-        updateHeader(musicCollection);
-
-        if (musicCollection instanceof Playlist playlist) {
-            collectionId = playlist.getId();
-            albumCollection = false;
-        } else if (musicCollection instanceof Album album) {
-            collectionId = album.getId();
-            albumCollection = true;
-        }
-
-        refreshData(false);
     }
 
     @Override
@@ -123,11 +121,17 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (detached) {
-            detached = false;
-            refreshData(false);
+        route.setAttached(true);
+    }
+
+    private void startDetail() {
+        if (!accountCurrent()) return;
+        // The idle source widget starts observing the collection when it is built.
+        if (!actionsCreated) {
+            createActions();
+            actionsCreated = true;
         }
-        registerUpdateNotifier();
+        refreshData(false);
         syncBackground();
     }
 
@@ -137,7 +141,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         if (visibility == VISIBLE && changedView == this) {
             syncTracksView();
         }
-        if (visibility == VISIBLE && routeActive) {
+        if (visibility == VISIBLE && route.active()) {
             syncBackground();
         }
     }
@@ -195,12 +199,14 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
 
     @Override
     protected void onDetachedFromWindow() {
+        route.setAttached(false);
         super.onDetachedFromWindow();
-        MinecraftBackgroundView.clearArtworkOverride(this);
-        detached = true;
+    }
+
+    private void stopDetail() {
         viewGeneration = callbacks.next();
-        syncPending.set(false);
         unregisterSubscriptions();
+        MinecraftBackgroundView.clearArtworkOverride(this);
     }
 
     private void updateHeader(MusicCollection collection) {
@@ -280,13 +286,12 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void refreshData(boolean ignoreCache) {
-        if (detached || !accountCurrent()) return;
+        if (!route.active() || !accountCurrent()) return;
         loadFailed = false;
         detailComplete = false;
         long generation = viewGeneration = callbacks.next();
         unregisterSubscriptions();
-        if (isAttachedToWindow()) registerUpdateNotifier();
-        syncPending.set(false);
+        registerUpdateNotifier();
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setIndeterminate(true);
         // Keep the current snapshot interactive while TuneWeave fills missing pages.
@@ -352,10 +357,12 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         unregisterTracksSync();
         ObservableSequencedSet<MusicDetail> tracks = collection.getMusicDetails();
         long generation = viewGeneration;
-        tracksSyncUnregister = tracks.registerOnChange(() -> scheduleTracksSync(generation));
+        // A racing old listener cannot claim the next subscription's pending update.
+        AtomicBoolean syncPending = new AtomicBoolean();
+        tracksSyncUnregister = tracks.registerOnChange(() -> scheduleTracksSync(generation, syncPending));
     }
 
-    private void scheduleTracksSync(long generation) {
+    private void scheduleTracksSync(long generation, AtomicBoolean syncPending) {
         if (callbacks.isCurrent(generation) && syncPending.compareAndSet(false, true)) {
             callbacks.post(MuiModApi::postToUiThread, generation, () -> {
                 syncPending.set(false);
@@ -366,7 +373,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
 
     private void syncTracksView() {
         MusicCollection collection = musicCollection;
-        if (collection == null || detached || !accountCurrent()) return;
+        if (collection == null || !route.active() || !accountCurrent()) return;
         updateHeader(collection);
         replaceTracks(collection.getMusicDetails().snapshot());
         loadCoverImage(collection);
@@ -381,26 +388,21 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private void syncBackground() {
-        if (routeActive && accountCurrent()) MinecraftBackgroundView.setArtworkOverride(this, currentCoverUrl);
+        if (route.active() && accountCurrent()) MinecraftBackgroundView.setArtworkOverride(this, currentCoverUrl);
     }
 
     @Override public void onRoutePushed() {
-        routeActive = true;
-        syncBackground();
+        route.setPushed(true);
     }
 
     @Override public void onRoutePopped() {
-        routeActive = false;
-        detached = true;
-        viewGeneration = callbacks.next();
-        unregisterSubscriptions();
+        route.setPushed(false);
         disposeFilter();
-        MinecraftBackgroundView.clearArtworkOverride(this);
     }
 
     @Override
     protected MusicListItem createTrackItem(ViewGroup parent) {
-        var musicLayout = MusicListFactory.createItem(parent, view -> detached || !accountCurrent(),
+        var musicLayout = MusicListFactory.createItem(parent, view -> !route.active() || !accountCurrent(),
                 track -> track.withPlaybackSource(PlaybackSource.from(musicCollection, "MANUAL")));
         if (editablePlaylist && musicCollection instanceof Playlist) {
             ImageButton up = musicLayout.addActionButton("/assets/musichud_tuneweave/textures/gui/icons/arrow_left.png",
@@ -490,7 +492,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     private boolean canEditTracks() {
-        return editablePlaylist && detailComplete && !detached && !edits.isBusy()
+        return editablePlaylist && detailComplete && route.active() && !edits.isBusy()
                 && detailScope == MusicEntityCache.captureGeneration();
     }
 
