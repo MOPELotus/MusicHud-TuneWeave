@@ -34,36 +34,88 @@ class ClientSharedAccountStoreTest {
         return config;
     }
 
-    @Test void switchAtStartupPreservesBothScopesAndLateRotationsStayWithTheirOriginalAccounts() throws Exception {
+    @Test void switchImmediatelyPreservesBothScopesAndPersistsPreference() throws Exception {
         var instance = load();
         assertFalse(instance.getUseGlobalCredentials());
         instance.storeLoginAccount("netease", "first-fixture", "1", "One", "");
         instance.storeLoginAccount("netease", "second-fixture", "2", "Two", "");
         instance.storeLoginAccount("qq", "qq-fixture", "3", "Three", "");
-        instance.setUseGlobalCredentials(true);
-        instance.setUseGlobalCredentials(false);
-        instance.setUseGlobalCredentials(true);
-        instance.setTuneWeaveCredential("netease", "late-local-fixture");
-        assertFalse(Files.exists(shared()));
-        assertEquals(local().getParent(), instance.activeAccountDirectory());
+        var saved = instance.getSavedAccounts("netease");
         byte[] original = Files.readAllBytes(local());
 
-        var global = load();
-        assertTrue(global.getUseGlobalCredentials());
-        assertEquals(shared().getParent(), global.activeAccountDirectory());
-        assertEquals(instance.getSavedAccounts("netease"), global.getSavedAccounts("netease"));
-        assertEquals("late-local-fixture", global.getTuneWeaveCredential("netease"));
-        assertEquals("qq-fixture", global.getTuneWeaveCredential("qq"));
-        global.setUseGlobalCredentials(false);
-        global.setTuneWeaveCredential("netease", "late-global-fixture");
+        instance.setUseGlobalCredentials(true);
+        assertEquals(shared().getParent(), instance.activeAccountDirectory());
+        assertEquals(saved, instance.getSavedAccounts("netease"));
+        assertEquals("qq-fixture", instance.getTuneWeaveCredential("qq"));
+        instance.setTuneWeaveCredential("netease", "global-fixture");
+        assertTrue(load().getUseGlobalCredentials());
+        assertEquals("global-fixture", load().getTuneWeaveCredential("netease"));
 
-        var restored = load();
-        assertFalse(restored.getUseGlobalCredentials());
-        assertEquals("late-local-fixture", restored.getTuneWeaveCredential("netease"));
+        instance.setUseGlobalCredentials(false);
+        assertEquals(local().getParent(), instance.activeAccountDirectory());
+        assertEquals("second-fixture", instance.getTuneWeaveCredential("netease"));
         assertArrayEquals(original, Files.readAllBytes(local()));
-        restored.setUseGlobalCredentials(true);
-        assertEquals("late-global-fixture", load().getTuneWeaveCredential("netease"));
+        assertFalse(load().getUseGlobalCredentials());
+        instance.setUseGlobalCredentials(true);
+        assertEquals("global-fixture", instance.getTuneWeaveCredential("netease"));
         assertFalse(Files.readString(configFile()).contains("fixture"));
+    }
+
+    @Test void existingSharedDataAndProfileNeverMergeWithLocalOrAcceptOldReferences() throws Exception {
+        var sharedStore = ClientAccountStore.openShared(shared(), null);
+        sharedStore.setCredential("qq", "shared-fixture", true);
+        var config = load();
+        config.storeLoginCredential("netease", "instance-fixture");
+        var original = config.getClientAccountConfig();
+        original.setProfile(new indi.mopelotus.musichud.beans.user.Profile("Local", "", 42, null));
+        config.setClientAccountConfig(original);
+        byte[] localBefore = Files.readAllBytes(local());
+        byte[] sharedBefore = Files.readAllBytes(shared());
+        config.setUseGlobalCredentials(true);
+        assertEquals("shared-fixture", config.getTuneWeaveCredential("qq"));
+        assertEquals("", config.getTuneWeaveCredential("netease"));
+        assertNull(config.getClientAccountConfig().getProfile());
+        assertThrows(java.util.concurrent.CancellationException.class, () -> config.setClientAccountConfig(original));
+        config.setUseGlobalCredentials(false);
+        assertEquals("Local", config.getClientAccountConfig().getProfile().getNickname());
+        assertThrows(java.util.concurrent.CancellationException.class, () -> config.setClientAccountConfig(original));
+        assertArrayEquals(localBefore, Files.readAllBytes(local()));
+        assertArrayEquals(sharedBefore, Files.readAllBytes(shared()));
+    }
+
+    @Test void legacyOptInStillSeedsOnStartupOnlyOnce() throws Exception {
+        load().storeLoginCredential("qq", "initial-fixture");
+        SimpleTomlConfig.write(configFile(), List.of(
+                new SimpleTomlConfig.Entry("useGlobalCredentials", "", true),
+                new SimpleTomlConfig.Entry("seedGlobalCredentials", "", true)));
+        var config = load();
+        assertEquals("initial-fixture", config.getTuneWeaveCredential("qq"));
+        assertEquals(shared().getParent(), config.activeAccountDirectory());
+        Files.delete(shared());
+        assertEquals("", load().getTuneWeaveCredential("qq"));
+        assertFalse(Files.exists(shared()));
+    }
+
+    @Test void failedConfigWriteKeepsOriginalStoreWithoutSeeding() throws Exception {
+        var config = load();
+        config.storeLoginCredential("qq", "private-fixture");
+        Files.delete(configFile());
+        Files.createDirectory(configFile());
+        assertThrows(IllegalStateException.class, () -> config.setUseGlobalCredentials(true));
+        assertFalse(config.getUseGlobalCredentials());
+        assertEquals(local().getParent(), config.activeAccountDirectory());
+        assertFalse(Files.exists(shared()));
+    }
+
+    @Test void changingApiDirectoryWhileSharingCannotAdoptAnotherInstancesAccounts() {
+        var path = new java.util.concurrent.atomic.AtomicReference<>(local());
+        var config = new ClientConfigDefinition(path::get, this::shared);
+        config.load();
+        config.setUseGlobalCredentials(true);
+        path.set(directory.resolve("other/client-accounts.json"));
+        assertThrows(IllegalStateException.class, () -> config.setUseGlobalCredentials(false));
+        assertTrue(config.getUseGlobalCredentials());
+        assertEquals(shared().getParent(), config.activeAccountDirectory());
     }
 
     @Test void staleInstanceCannotReplaceAnotherInstancesChangesOrRecreateRemovedFile() throws Exception {
@@ -90,12 +142,16 @@ class ClientSharedAccountStoreTest {
         var restored = load();
         assertFalse(restored.getUseGlobalCredentials());
         assertEquals("local-fixture", restored.getTuneWeaveCredential("qq"));
+        assertThrows(IllegalStateException.class, () -> restored.setUseGlobalCredentials(true));
+        assertEquals(local().getParent(), restored.activeAccountDirectory());
+        assertEquals("local-fixture", restored.getTuneWeaveCredential("qq"));
         assertEquals("{malformed", Files.readString(shared()));
         if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
             Path other = directory.resolve("other.json");
             Files.move(shared(), other);
             Files.createSymbolicLink(shared(), other);
-            restored.setUseGlobalCredentials(true);
+            assertThrows(IllegalStateException.class, () -> restored.setUseGlobalCredentials(true));
+            assertFalse(restored.getUseGlobalCredentials());
             assertFalse(load().getUseGlobalCredentials());
             assertTrue(Files.isSymbolicLink(shared()));
             assertEquals("{malformed", Files.readString(other));
