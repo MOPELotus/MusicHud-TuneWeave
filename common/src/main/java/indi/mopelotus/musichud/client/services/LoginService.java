@@ -9,9 +9,11 @@ import indi.mopelotus.musichud.client.interfaces.IClientEventService;
 import indi.mopelotus.musichud.client.ui.pages.account.AccountBaseView;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSession;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.interfaces.*;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
+import indi.mopelotus.musichud.utils.collections.ListenerDispatch;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -29,8 +31,7 @@ public class LoginService implements IClientLoginService {
     private static final Logger logger = MusicHud.getLogger(LoginService.class);
     private static final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private static volatile LoginService instance = null;
-    private final List<Consumer<LoginState>> loginStateListeners = new CopyOnWriteArrayList<>();
-    private volatile LoginState loginState = getLoginState();
+    private final LoginNotifications notifications = new LoginNotifications(getLoginState(), MusicEntityCache.captureGeneration());
     public enum RestoreState { IDLE, LOADING, FAILED, LOGGING_OUT }
 
     // A fresh object also retires queued UI updates on a rapid A -> B -> A switch.
@@ -83,15 +84,36 @@ public class LoginService implements IClientLoginService {
 
     @Override
     public Unregister addLoginStateListener(Consumer<LoginState> listener) {
-        loginStateListeners.add(listener);
-        return () -> loginStateListeners.remove(listener);
+        return notifications.add(listener);
     }
 
     private void notifyLoginStateChanged() {
-        LoginState state = getLoginState();
-        if (state == loginState) return;
-        loginState = state;
-        indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(loginStateListeners, listener -> listener.accept(state));
+        notifications.publish(getLoginState(), MusicEntityCache.captureGeneration());
+    }
+
+    /** A reconnect can replace the collection cache while the same account remains logged in. */
+    static final class LoginNotifications {
+        private final List<Consumer<LoginState>> listeners = new CopyOnWriteArrayList<>();
+        private LoginState state;
+        private Object generation;
+
+        LoginNotifications(LoginState state, Object generation) {
+            this.state = state;
+            this.generation = generation;
+        }
+
+        Unregister add(Consumer<LoginState> listener) {
+            listeners.add(listener);
+            return () -> listeners.remove(listener);
+        }
+
+        // LoginService serializes publication after the account and its caches have settled.
+        void publish(LoginState next, Object account) {
+            if (state == next && generation == account) return;
+            state = next;
+            generation = account;
+            ListenerDispatch.notifyEach(listeners, listener -> listener.accept(next));
+        }
     }
 
     @Override

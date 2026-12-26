@@ -31,6 +31,7 @@ import indi.mopelotus.musichud.client.ui.components.MusicListItem;
 import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
 import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
+import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
@@ -43,7 +44,7 @@ import java.util.concurrent.CancellationException;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-public final class UniPlaylistDetailView extends LibraryDetailPane {
+public final class UniPlaylistDetailView extends LibraryDetailPane implements RouterContainer.RefreshesOnLogin {
     private final ScopedViewTasks tasks = ClientViewTasks.create();
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private TuneWeaveUniPlaylist playlist;
