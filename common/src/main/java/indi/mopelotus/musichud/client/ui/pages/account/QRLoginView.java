@@ -146,7 +146,7 @@ public class QRLoginView extends LinearLayout implements ILoginView {
                 TuneWeaveQrSession session = tuneWeave.startQrLogin(token, loginType);
                 String image = QrImageUtils.prepare(session.imageDataUrl(), session.url());
                 callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
-                    if (!tuneWeave.isLoginCurrent(token)) return;
+                    if (!tuneWeave.isLoginCurrent(token)) { reset(); return; }
                     activeSession = session;
                     qrImageView.loadUrl(image);
                     messageTextView.setText(I18n.get(MusicHud.MOD_ID + ".text.login.waitingForScan"));
@@ -187,7 +187,7 @@ public class QRLoginView extends LinearLayout implements ILoginView {
     }
 
     private void handlePoll(TuneWeaveQrPoll poll, TuneWeaveLoginAttempt token, long ticket) {
-        if (!tuneWeave.isLoginCurrent(token)) return;
+        if (!tuneWeave.isLoginCurrent(token)) { reset(); return; }
         String message = localizedPollMessage(poll.state(), poll.message());
         if (!message.isBlank()) messageTextView.setText(message);
         if ("verification_required".equals(poll.state())) {

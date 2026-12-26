@@ -62,6 +62,26 @@ class ClientAccountStoreTest {
         assertEquals("second", new ClientAccountStore(file()).credential("netease"));
     }
 
+    @Test void mismatchedProfileCannotReplaceOrMergeIdentifiedAccounts() throws Exception {
+        var store = new ClientAccountStore(file());
+        store.loginAccount("netease", "first", "101", "First", "");
+        store.loginAccount("netease", "second", "202", "Second", "");
+        var accounts = store.accounts("netease");
+        byte[] before = Files.readAllBytes(file());
+        for (String userId : List.of("101", "303", "")) {
+            assertThrows(IllegalArgumentException.class, () -> store.profile("netease", userId, "Changed", ""));
+            assertEquals(accounts, store.accounts("netease"));
+            assertEquals("second", store.credential("netease"));
+            assertArrayEquals(before, Files.readAllBytes(file()));
+        }
+        store.profile("netease", "202", "Updated", "");
+        var saved = new ClientAccountStore(file()).accounts("netease");
+        assertEquals(2, saved.size());
+        assertEquals(accounts.getFirst(), saved.getFirst());
+        assertEquals(accounts.getLast().id(), saved.getLast().id());
+        assertEquals("Updated", saved.getLast().nickname());
+    }
+
     @Test void metadataCannotExposeCredentialsAndNullProfileFieldsAreSafe() {
         var store = new ClientAccountStore(file());
         store.setCredential("netease", "sentinel-secret", true);

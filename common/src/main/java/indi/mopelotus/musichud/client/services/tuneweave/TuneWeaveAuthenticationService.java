@@ -7,6 +7,7 @@ import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.object;
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.requiredString;
@@ -255,19 +256,48 @@ final class TuneWeaveAuthenticationService {
     }
 
     TuneWeaveSession loadSession(TuneWeavePlatform platform) {
-        Object expectedEpoch;
-        synchronized (this) { expectedEpoch = accountEpochs.get(platform); }
+        return prepareSessionLoad(platform).get();
+    }
+
+    synchronized Supplier<TuneWeaveSession> prepareSessionLoad(TuneWeavePlatform platform) {
+        Object expectedEpoch = accountEpochs.get(platform);
         Object expected = gateway.accountIdentity(platform);
         return gateway.capture(() -> {
-            TuneWeaveSession result = readSession(platform);
-            synchronized (this) {
-                if (accountEpochs.get(platform) != expectedEpoch) throw new java.util.concurrent.CancellationException("Authentication state changed during profile load");
-                gateway.publishIfAccountCurrent(platform, expected, () -> {
-                    if (result != null) { gateway.rememberProfile(result); sessions.put(platform, result); }
-                });
+            requireEpoch(platform, expectedEpoch);
+            String credential = gateway.credential(platform);
+            if (credential.isBlank()) return null;
+            TuneWeaveGateway.VerifiedLogin<TuneWeaveSession> verified;
+            try {
+                verified = gateway.verifySession(platform, credential, () -> readSession(platform));
+            } catch (TuneWeaveApiClient.TuneWeaveException error) {
+                if (("authentication_required".equals(error.getCode()) || "conflict".equals(error.getCode()))
+                        && (error.getPlatform() == null || error.getPlatform() == platform)) {
+                    publishSession(platform, expectedEpoch, expected, credential, () -> clearCredential(platform));
+                }
+                throw error;
             }
-            return result;
-        }).get();
+            publishSession(platform, expectedEpoch, expected, credential, () -> {
+                if (verified.profile == null || !verified.profile.authenticated()) {
+                    sessions.remove(platform);
+                } else {
+                    gateway.saveVerifiedRefresh(platform, verified);
+                    sessions.put(platform, verified.profile);
+                }
+            });
+            return verified.profile != null && verified.profile.authenticated() ? verified.profile : null;
+        });
+    }
+
+    private synchronized void requireEpoch(TuneWeavePlatform platform, Object epoch) {
+        if (accountEpochs.get(platform) != epoch)
+            throw new java.util.concurrent.CancellationException("Authentication state changed during profile load");
+    }
+
+    private synchronized void publishSession(TuneWeavePlatform platform, Object epoch, Object identity,
+                                             String credential, Runnable publish) {
+        requireEpoch(platform, epoch);
+        gateway.publishIfAccountCurrent(platform, identity,
+                () -> gateway.publishIfCredentialUnchanged(platform, credential, publish));
     }
 
     private TuneWeaveSession readSession(TuneWeavePlatform platform) {
@@ -343,8 +373,12 @@ final class TuneWeaveAuthenticationService {
                     Map.of("platform", session.platform().apiName()), null).data());
             JsonObject user = detail.has("user") && detail.get("user").isJsonObject()
                     ? detail.getAsJsonObject("user") : new JsonObject();
+            String userId = string(user, "id");
+            if (!isBlank(userId) && !TuneWeaveIdentity.userIdFromReference(session.platform(), userId)
+                    .equals(TuneWeaveIdentity.userIdFromReference(session.platform(), session.userId())))
+                throw new TuneWeaveApiClient.TuneWeaveException("Account profile does not match session", false);
             return new TuneWeaveSession(session.platform(),
-                    prefer(session.userId(), string(user, "id")),
+                    session.userId(),
                     prefer(session.nickname(), string(user, "name")),
                     prefer(session.avatarUrl(), string(user, "avatar_url")),
                     session.authenticated());

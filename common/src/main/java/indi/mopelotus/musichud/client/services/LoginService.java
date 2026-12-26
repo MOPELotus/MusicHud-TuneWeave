@@ -6,16 +6,13 @@ import indi.mopelotus.musichud.beans.api.AutoConnectServerFilterType;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
 import indi.mopelotus.musichud.client.interfaces.IClientEventService;
-import indi.mopelotus.musichud.client.network.vanilla.VanillaPlayerProxy;
 import indi.mopelotus.musichud.client.ui.pages.account.AccountBaseView;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSession;
 import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.interfaces.*;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
-import indi.mopelotus.musichud.server.ServerPlayerRegistry;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.NoArgsConstructor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -23,7 +20,6 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -35,13 +31,24 @@ public class LoginService implements IClientLoginService {
     private static volatile LoginService instance = null;
     private final List<Consumer<LoginState>> loginStateListeners = new CopyOnWriteArrayList<>();
     private volatile LoginState loginState = getLoginState();
-    @Getter
-    private volatile String lastLoginErrorMessage;
-    private final AtomicInteger platformSessionVersion = new AtomicInteger(0);
-    private volatile int restoringVersion = -1;
+    public enum RestoreState { IDLE, LOADING, FAILED, LOGGING_OUT }
 
-    public boolean isRestoringSession() {
-        return restoringVersion == platformSessionVersion.get();
+    // A fresh object also retires queued UI updates on a rapid A -> B -> A switch.
+    record SessionChange(TuneWeavePlatform platform, RestoreState state) {
+        boolean canRestore(TuneWeavePlatform target) {
+            return (platform == null || platform == target)
+                    && state != RestoreState.LOADING && state != RestoreState.LOGGING_OUT;
+        }
+
+        boolean isCurrent(SessionChange active, TuneWeavePlatform selected) {
+            return this == active && platform == selected;
+        }
+    }
+    private volatile SessionChange current = new SessionChange(null, RestoreState.IDLE);
+
+    public RestoreState restoreState(TuneWeavePlatform platform) {
+        SessionChange change = current;
+        return change.platform() == platform ? change.state() : RestoreState.IDLE;
     }
 
     public static LoginService getInstance() {
@@ -63,7 +70,7 @@ public class LoginService implements IClientLoginService {
     @Override
     public LoginState getLoginState() {
         Profile current = Profile.getCurrent();
-        boolean tuneWeaveCredential = availableTuneWeavePlatform() != null;
+        boolean tuneWeaveCredential = tuneWeave.hasCredential(tuneWeave.defaultPlatform());
         boolean realProfile = current != null && !current.equals(Profile.ANONYMOUS);
         if (tuneWeaveCredential && realProfile) {
             return LoginState.LOGGED_IN;
@@ -85,10 +92,6 @@ public class LoginService implements IClientLoginService {
         if (state == loginState) return;
         loginState = state;
         indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(loginStateListeners, listener -> listener.accept(state));
-    }
-
-    public void clearLastLoginErrorMessage() {
-        lastLoginErrorMessage = null;
     }
 
     @Override
@@ -117,9 +120,11 @@ public class LoginService implements IClientLoginService {
 
     @Override
     public synchronized void logout() {
-        int version = platformSessionVersion.incrementAndGet();
         TuneWeavePlatform platform = tuneWeave.defaultPlatform();
+        if (restoreState(platform) == RestoreState.LOGGING_OUT) return;
+        SessionChange change = current = new SessionChange(platform, RestoreState.LOGGING_OUT);
         Runnable logout = tuneWeave.prepareLogout(platform);
+        refreshAccountView(false);
         MusicHud.EXECUTOR.execute(() -> {
             try {
                 logout.run();
@@ -127,32 +132,40 @@ public class LoginService implements IClientLoginService {
                 logger.warn("TuneWeave logout did not finish; only the original local session may be discarded");
             }
             synchronized (LoginService.this) {
-                if (version != platformSessionVersion.get() || tuneWeave.defaultPlatform() != platform) return;
+                if (!change.isCurrent(current, tuneWeave.defaultPlatform())) return;
+                current = new SessionChange(platform, tuneWeave.hasCredential(platform) ? RestoreState.FAILED : RestoreState.IDLE);
                 MusicService.getInstance().invalidateUserCollections();
                 // Retire the old account's playback engine without clearing the server's public state.
                 MusicService.getInstance().recoverPlaybackAfterLogout();
                 Profile.setCurrent(Profile.ANONYMOUS);
                 notifyLoginStateChanged();
-                refreshAccountView();
+                refreshAccountView(false);
             }
         });
     }
 
-    public synchronized void completeTuneWeaveLogin(TuneWeaveSession sessionProfile) {
+    private void completeTuneWeaveLogin(TuneWeaveSession sessionProfile, boolean finishAccountFlow) {
         if (sessionProfile == null || !sessionProfile.authenticated()) {
             throw new IllegalArgumentException("TuneWeave did not return an authenticated profile");
         }
-        platformSessionVersion.incrementAndGet();
-        tuneWeave.setDefaultPlatform(sessionProfile.platform());
+        if (tuneWeave.defaultPlatform() != sessionProfile.platform()) tuneWeave.setDefaultPlatform(sessionProfile.platform());
         MusicService.getInstance().invalidateUserCollections();
         Profile profile = sessionProfile.toMusicHudProfile();
-        Profile.setCurrent(profile);
         ProfileConfigData profileConfigData = ProfileConfigData.getInstance();
+        Profile previous = profileConfigData.getProfile();
         profileConfigData.setProfile(profile);
-        profileConfigData.saveToConfig();
-        lastLoginErrorMessage = null;
+        try {
+            profileConfigData.saveToConfig();
+        } catch (RuntimeException unavailable) {
+            // The authenticated account is already committed. A simultaneous shared-store
+            // edit must not leave the UI waiting for the optional display profile to save.
+            profileConfigData.setProfile(previous);
+            logger.warn("Could not persist the current account's display profile");
+        }
+        current = new SessionChange(sessionProfile.platform(), RestoreState.IDLE);
+        Profile.setCurrent(profile);
         notifyLoginStateChanged();
-        refreshAccountView();
+        refreshAccountView(finishAccountFlow);
     }
 
     public synchronized void switchSavedAccount(TuneWeavePlatform platform, String id) {
@@ -184,42 +197,49 @@ public class LoginService implements IClientLoginService {
     }
 
     private void activatePlatform(TuneWeavePlatform platform, boolean storageChanged) {
-        int version = platformSessionVersion.incrementAndGet();
+        current = new SessionChange(platform, RestoreState.IDLE);
         if (tuneWeave.defaultPlatform() != platform) tuneWeave.setDefaultPlatform(platform);
         MusicService.getInstance().invalidateUserCollections();
         Profile.setCurrent(Profile.ANONYMOUS);
-        lastLoginErrorMessage = null;
-        if (tuneWeave.hasCredential(platform)) loadSessionAsync(platform, version);
+        if (tuneWeave.hasCredential(platform)) loadSessionAsync(platform);
         notifyLoginStateChanged();
         if (storageChanged) {
             var view = AccountBaseView.getInstance();
             if (view != null) view.refreshAfterAccountSwitch();
-        } else {
-            refreshAccountView();
         }
     }
 
     public synchronized void restoreTuneWeaveSession() {
         TuneWeavePlatform platform = availableTuneWeavePlatform();
-        if (platform == null) return;
-        int version = platformSessionVersion.incrementAndGet();
-        tuneWeave.setDefaultPlatform(platform);
-        loadSessionAsync(platform, version);
+        // Only the initial restore may choose a fallback. Reconnects must not move
+        // an open login form to another platform merely because it has credentials.
+        if (platform == null || !current.canRestore(platform)) return;
+        if (tuneWeave.defaultPlatform() != platform) tuneWeave.setDefaultPlatform(platform);
+        loadSessionAsync(platform);
+        refreshAccountView(false);
     }
 
-    private void loadSessionAsync(TuneWeavePlatform platform, int version) {
-        var load = tuneWeave.prepareViewRequest(() -> tuneWeave.loadSession(platform));
-        restoringVersion = version;
+    private void loadSessionAsync(TuneWeavePlatform platform) {
+        var load = tuneWeave.prepareSessionLoad(platform);
+        SessionChange change = current = new SessionChange(platform, RestoreState.LOADING);
         MusicHud.EXECUTOR.execute(() -> {
             try {
-                completeSessionIfCurrent(version, platform, load.get());
+                var profile = load.get();
+                synchronized (LoginService.this) {
+                    if (!change.isCurrent(current, tuneWeave.defaultPlatform())) return;
+                    completeTuneWeaveLogin(profile, false);
+                }
             } catch (RuntimeException error) {
                 synchronized (LoginService.this) {
-                    if (version != platformSessionVersion.get() || tuneWeave.defaultPlatform() != platform) return;
-                    restoringVersion = -1;
-                    lastLoginErrorMessage = error.getMessage();
-                    logger.warn("Failed to restore the client-owned TuneWeave session");
-                    refreshAccountView();
+                    if (!change.isCurrent(current, tuneWeave.defaultPlatform())) return;
+                    current = new SessionChange(platform, RestoreState.FAILED);
+                    if (!(error instanceof java.util.concurrent.CancellationException)) {
+                        MusicService.getInstance().invalidateUserCollections();
+                        logger.warn("Failed to restore the client-owned TuneWeave session");
+                    }
+                    Profile.setCurrent(Profile.ANONYMOUS);
+                    notifyLoginStateChanged();
+                    refreshAccountView(false);
                 }
             }
         });
@@ -234,13 +254,13 @@ public class LoginService implements IClientLoginService {
         return null;
     }
 
-    private static void refreshAccountView() {
+    private void refreshAccountView(boolean finishAccountFlow) {
+        SessionChange change = current;
         AccountBaseView accountBaseView = AccountBaseView.getInstance();
         if (accountBaseView != null) {
             MuiModApi.postToUiThread(() -> {
-                var account = indi.mopelotus.musichud.client.ui.pages.account.AccountView.getInstance();
-                if (account != null) account.finishAccountFlow();
-                accountBaseView.refresh();
+                if (change.isCurrent(current, tuneWeave.defaultPlatform()) && AccountBaseView.getInstance() == accountBaseView)
+                    accountBaseView.refreshFromSession(finishAccountFlow);
             });
         }
     }
@@ -293,12 +313,6 @@ public class LoginService implements IClientLoginService {
 
     public synchronized void completeTuneWeaveLogin(
             indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginAttempt attempt, TuneWeaveSession profile) {
-        tuneWeave.publishLogin(attempt, () -> completeTuneWeaveLogin(profile));
-    }
-
-    private synchronized void completeSessionIfCurrent(int version, TuneWeavePlatform platform, TuneWeaveSession profile) {
-        if (version == platformSessionVersion.get() && tuneWeave.defaultPlatform() == platform) {
-            completeTuneWeaveLogin(profile);
-        }
+        tuneWeave.publishLogin(attempt, () -> completeTuneWeaveLogin(profile, true));
     }
 }

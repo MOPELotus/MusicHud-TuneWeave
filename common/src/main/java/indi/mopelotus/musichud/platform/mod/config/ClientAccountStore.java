@@ -150,6 +150,9 @@ final class ClientAccountStore {
         mutate(next -> {
             JsonObject account = active(next, platform);
             if (account == null) return;
+            String selectedUser = text(account, "userId");
+            if (!selectedUser.isBlank() && !selectedUser.equals(identity))
+                throw new IllegalArgumentException("Profile does not match the selected account");
             JsonObject state = platform(next, platform, false);
             JsonObject previous = null;
             for (var value : state.getAsJsonArray("accounts")) {
