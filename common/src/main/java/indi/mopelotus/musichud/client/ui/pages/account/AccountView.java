@@ -30,10 +30,13 @@ import indi.mopelotus.musichud.beans.music.Artist;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.music.UserCategoryPlaylists;
 import indi.mopelotus.musichud.client.services.LoginService;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSession;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.ToastUtil;
+import indi.mopelotus.musichud.client.ui.pages.account.AccountBaseView.Status;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.components.ArtistCard;
 import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
@@ -91,21 +94,13 @@ public class AccountView extends LinearLayout {
     private Unregister artistAddRegister;
     private Unregister artistRemoveRegister;
     private final FrameLayout platformHeader;
-    private final boolean guest;
+    private TuneWeavePlatform loginFormPlatform;
+    private Object accountGeneration;
 
-    AccountView(Context context, FrameLayout platformHeader, boolean guest) {
+    AccountView(Context context, FrameLayout platformHeader) {
         super(context);
         this.platformHeader = platformHeader;
-        this.guest = guest;
         setOrientation(LinearLayout.VERTICAL);
-        if (!guest && !tuneWeave.hasCredential(tuneWeave.defaultPlatform())) {
-            for (TuneWeavePlatform platform : TuneWeavePlatform.values()) {
-                if (tuneWeave.hasCredential(platform)) {
-                    tuneWeave.setDefaultPlatform(platform);
-                    break;
-                }
-            }
-        }
         instance = this;
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override
@@ -167,12 +162,30 @@ public class AccountView extends LinearLayout {
         }
     }
 
+    void refreshFromSession(boolean finishFlow) {
+        if (finishFlow) finishAccountFlow();
+        if (!isAttachedToWindow()) return;
+        if (showingUniPlaylists) {
+            // Uni's tasks are scoped to the collection cache, even for a local list.
+            if (accountGeneration != MusicEntityCache.captureGeneration()) refresh(false);
+            return;
+        }
+        if (choosingAccount || addingAccount) return;
+        // Connection changes must not discard an SMS challenge or password form.
+        if (loginFormPlatform == tuneWeave.defaultPlatform() && !tuneWeave.hasCredential(loginFormPlatform)) return;
+        refresh(false);
+    }
+
     public void refresh(boolean ignoreCache) {
         long generation = callbacks.next();
+        accountGeneration = MusicEntityCache.captureGeneration();
+        loginFormPlatform = null;
         elementMap.clear();
         pendingReveal.clear();
         unregisterCollectionListeners();
         removeAllViews();
+        var login = LoginService.getInstance();
+        boolean guest = !login.hasAnyTuneWeaveLogin() && !login.hasAnySavedAccounts();
         setGravity(guest && !showingUniPlaylists ? Gravity.CENTER : Gravity.TOP);
         Context context = getContext();
 
@@ -184,8 +197,7 @@ public class AccountView extends LinearLayout {
             if (!callbacks.isCurrent(generation)) return;
             showingUniPlaylists = false;
             finishAccountFlow();
-            if (guest) tuneWeave.setDefaultPlatform(platform);
-            else LoginService.getInstance().switchTuneWeavePlatform(platform);
+            login.switchTuneWeavePlatform(platform);
             refresh(false);
         });
         Image uniIcon = ImageUtils.getImageFromResource(
@@ -200,7 +212,9 @@ public class AccountView extends LinearLayout {
         platformHeader.addView(AccountChrome.platformRail(platformSelector),
                 new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
-        if (showingUniPlaylists) {
+        Status status = Status.resolve(showingUniPlaylists, tuneWeave.hasCredential(selectedPlatform),
+                login.restoreState(selectedPlatform));
+        if (status == Status.UNI) {
             addView(new UniPlaylistView(context), new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             return;
         }
@@ -208,12 +222,13 @@ public class AccountView extends LinearLayout {
             buildAccountPicker(context, selectedPlatform, generation);
             return;
         }
-        if (guest || addingAccount || !tuneWeave.hasCredential(selectedPlatform)) {
+        if (addingAccount || status == Status.UNLOGGED) {
             if (!guest && (!tuneWeave.savedAccounts(selectedPlatform).isEmpty() || addingAccount)) {
                 Button accounts = new Button(context);
                 accounts.setText(I18n.get(MusicHud.MOD_ID + ".button.switchAccount"));
                 AccountChrome.styleButton(accounts, false);
                 accounts.setOnClickListener(v -> {
+                    if (!callbacks.isCurrent(generation)) return;
                     tuneWeave.cancelLogins();
                     addingAccount = false;
                     choosingAccount = true;
@@ -221,6 +236,7 @@ public class AccountView extends LinearLayout {
                 });
                 addView(accounts, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             }
+            loginFormPlatform = selectedPlatform;
             LoginView loginView = new LoginView(context, false);
             LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             loginParams.gravity = Gravity.CENTER_HORIZONTAL;
@@ -229,17 +245,26 @@ public class AccountView extends LinearLayout {
             return;
         }
 
-        // Keep platform and Uni navigation usable while the login service restores this store.
-        // Starting library or membership requests now would perform a second session lookup.
-        if (LoginService.getInstance().isRestoringSession()) {
-            ProgressBar loading = new ProgressBar(context);
-            loading.setIndeterminate(true);
-            LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            params.gravity = Gravity.CENTER_HORIZONTAL;
-            addView(loading, params);
+        // A cold account page can open before the connection handshake restores the profile.
+        TuneWeaveSession sessionProfile = tuneWeave.cachedSession(selectedPlatform);
+        if (status == Status.LOGGED && sessionProfile == null) {
+            login.restoreSession();
+            // Completion will refresh this view, even if the worker has already returned.
+            status = Status.LOADING;
+        }
+        // Keep platform and Uni navigation usable during restoration. Do not start
+        // membership or library requests until the selected session has been verified.
+        if (status == Status.LOADING || status == Status.FAILED) {
+            AccountBaseView.buildLoadingView(this, status == Status.FAILED,
+                    () -> { if (callbacks.isCurrent(generation)) login.restoreSession(); },
+                    () -> { if (callbacks.isCurrent(generation)) login.logout(); },
+                    () -> {
+                        if (!callbacks.isCurrent(generation)) return;
+                        choosingAccount = true;
+                        refresh(false);
+                    });
             return;
         }
-        TuneWeaveSession sessionProfile = tuneWeave.cachedSession(selectedPlatform);
         String avatarUrl = sessionProfile != null && sessionProfile.avatarUrl() != null
                 && !sessionProfile.avatarUrl().isBlank()
                 ? sessionProfile.avatarUrl() : MusicHud.ICON_BASE64;
@@ -313,11 +338,9 @@ public class AccountView extends LinearLayout {
         id.setVisibility(displayId.isBlank() && displayName.equals(platformName) ? GONE : VISIBLE);
         line2.addView(id, idLayoutParams);
         TuneWeavePlatform membershipPlatform = selectedPlatform;
-        Object membershipAccount = indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration();
         try {
             CompletableFuture.supplyAsync(tuneWeave.prepareAccountRequest(membershipPlatform,
                     () -> tuneWeave.loadMembership(membershipPlatform)), MusicHud.EXECUTOR).thenAccept(value -> post(generation, () -> {
-                if (membershipAccount != indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration()) return;
                 if (value.level() == null && value.active() == null && value.iconUrl().isBlank()) return;
                 if (!value.iconUrl().isBlank()) {
                     UrlImageView icon = new UrlImageView(context);
@@ -363,7 +386,10 @@ public class AccountView extends LinearLayout {
                 .backgroundColor(Theme.GHOST_BUTTON_STATES).inset(dp(1)).cornerRadius(dp(4))
                 .padding(new InsetBackgroundFactory.Padding(dp(6), dp(6), dp(6), dp(6))).build();
         buildHeaderIcon(context, iconBackground, primaryButtons, "rotate_cw.png", ".button.refresh", () -> refresh(true));
-        buildHeaderIcon(context, iconBackground, primaryButtons, "log_out.png", ".button.logout", () -> clientLoginService.logout());
+        buildHeaderIcon(context, iconBackground, primaryButtons, "log_out.png", ".button.logout", () -> {
+            if (callbacks.isCurrent(generation) && accountGeneration == MusicEntityCache.captureGeneration()
+                    && tuneWeave.defaultPlatform() == selectedPlatform) clientLoginService.logout();
+        });
 
         // Fork-only actions extend the upstream header instead of replacing its common toolbar.
         FlexWrapLayout buttons = new FlexWrapLayout(context);
@@ -499,13 +525,16 @@ public class AccountView extends LinearLayout {
             }
             MusicService musicService = MusicService.getInstance();
             if (AccountCapabilities.hasPlaylists(platform, capabilities))
-                this.<UserCategoryPlaylists>loadModule(musicService::loadAccountPlaylists, myPlaylistsContent,
+                this.<UserCategoryPlaylists>loadModule((refresh, partial) ->
+                                musicService.loadAccountPlaylists(platform, refresh, partial), myPlaylistsContent,
                         category -> renderPlaylists(category, generation), generation, ignoreCache);
             if (capabilities.contains("account_albums"))
-                this.<ObservableSequencedSet<Album>>loadModule(musicService::loadAccountAlbums, mySubscribedAlbumsContent,
+                this.<ObservableSequencedSet<Album>>loadModule((refresh, partial) ->
+                                musicService.loadAccountAlbums(platform, refresh, partial), mySubscribedAlbumsContent,
                         albums -> renderAlbums(albums, generation), generation, ignoreCache);
             if (capabilities.contains("account_following_artists"))
-                this.<ObservableSequencedSet<Artist>>loadModule(musicService::loadAccountArtists, mySubscribedArtistsContent,
+                this.<ObservableSequencedSet<Artist>>loadModule((refresh, partial) ->
+                                musicService.loadAccountArtists(platform, refresh, partial), mySubscribedArtistsContent,
                         artists -> renderArtists(artists, generation), generation, ignoreCache);
         }, generation, ignoreCache);
     }
@@ -523,7 +552,7 @@ public class AccountView extends LinearLayout {
         target.addView(button, new LayoutParams(WRAP_CONTENT, MATCH_PARENT));
     }
 
-    public void finishAccountFlow() {
+    private void finishAccountFlow() {
         choosingAccount = false;
         addingAccount = false;
     }
@@ -632,8 +661,14 @@ public class AccountView extends LinearLayout {
             }
             card.setOnClickListener(v -> {
                 if (!callbacks.isCurrent(generation)) return;
+                try {
+                    LoginService.getInstance().switchSavedAccount(platform, account.id());
+                } catch (IllegalStateException | IllegalArgumentException unavailable) {
+                    ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".config.credentials.failed"));
+                    return;
+                }
                 finishAccountFlow();
-                LoginService.getInstance().switchSavedAccount(platform, account.id());
+                refresh(false);
             });
             LayoutParams cardParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             cardParams.setMargins(0, 0, 0, dp(12));
@@ -664,7 +699,7 @@ public class AccountView extends LinearLayout {
 
     private void post(long generation, Runnable callback) {
         callbacks.post(MuiModApi::postToUiThread, generation, () -> {
-            if (isAttachedToWindow()) callback.run();
+            if (isAttachedToWindow() && accountGeneration == MusicEntityCache.captureGeneration()) callback.run();
         });
     }
 

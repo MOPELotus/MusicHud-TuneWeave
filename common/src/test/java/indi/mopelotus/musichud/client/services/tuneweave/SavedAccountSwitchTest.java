@@ -20,6 +20,10 @@ class SavedAccountSwitchTest {
     private static final class Fixture {
         final Map<String, String> saved = new HashMap<>(Map.of("a", "twc1_a", "b", "twc1_b"));
         String selected = "a";
+        String returnedUser;
+        boolean authenticated = true;
+        boolean rotate = true;
+        boolean expired;
         Runnable duringResponse = () -> {};
         boolean shared;
         boolean failSwitch;
@@ -34,6 +38,8 @@ class SavedAccountSwitchTest {
                         case "getTuneWeaveBaseUrl" -> "http://127.0.0.1:7832";
                         case "getDefaultMusicPlatform" -> "netease";
                         case "getTuneWeaveCredential" -> "netease".equals(args[0]) ? saved.getOrDefault(selected, "") : "";
+                        case "getSavedAccounts" -> saved.keySet().stream().map(id ->
+                                new indi.mopelotus.musichud.beans.user.SavedAccount(id, id, "Name", "", id.equals(selected))).toList();
                         case "setUseGlobalCredentials" -> {
                             if (failSwitch) throw new IllegalStateException("Storage unavailable");
                             shared = (boolean) args[0];
@@ -54,16 +60,86 @@ class SavedAccountSwitchTest {
             gateway = new TuneWeaveGateway(config, (base, method, path, query, body, credentials) -> {
                 requests++;
                 var response = new TuneWeaveApiClient.TuneWeaveResponse(200, JsonParser.parseString(
-                        "{\"platform\":\"netease\",\"user_id\":\"" + selected
-                                + "\",\"nickname\":\"Name\",\"avatar_url\":\"https://example.com/a\",\"authenticated\":true}"),
-                        new JsonObject(), Map.of("netease", "twc1_rotated"));
+                        "{\"platform\":\"netease\",\"user_id\":\"" + (returnedUser == null ? selected : returnedUser)
+                                + "\",\"nickname\":\"Name\",\"avatar_url\":\"https://example.com/a\",\"authenticated\":" + authenticated + "}"),
+                        new JsonObject(), rotate ? Map.of("netease", "twc1_rotated") : Map.of());
                 var action = duringResponse;
                 duringResponse = () -> {};
                 action.run();
+                if (expired) throw new TuneWeaveApiClient.TuneWeaveException("expired", 401,
+                        "authentication_required", false, com.google.gson.JsonNull.INSTANCE);
                 return response;
             });
             auth = new TuneWeaveAuthenticationService(gateway, sessions);
         }
+    }
+
+    @Test void restoredProfileCannotReplaceAnotherSavedUserEvenWhenTheResponseRotatesCredentials() {
+        for (boolean rotated : new boolean[]{false, true}) {
+            var f = new Fixture();
+            var before = Map.copyOf(f.saved);
+            f.returnedUser = "b";
+            f.rotate = rotated;
+            assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(PLATFORM));
+            assertEquals(before, f.saved);
+            assertEquals("a", f.selected);
+            assertEquals(0, f.profiles);
+            assertNull(f.auth.cachedSession(PLATFORM));
+        }
+    }
+
+    @Test void unauthenticatedResponseCannotBeCachedOrRotateSavedCredentialsAndCanBeRetried() {
+        var f = new Fixture();
+        f.sessions.put(PLATFORM, new TuneWeaveSession(PLATFORM, "a", "A", "", true));
+        f.authenticated = false;
+        assertNull(f.auth.loadSession(PLATFORM));
+        assertNull(f.auth.cachedSession(PLATFORM));
+        assertEquals("twc1_a", f.saved.get("a"));
+        f.authenticated = true;
+        assertTrue(f.auth.loadSession(PLATFORM).authenticated());
+        assertEquals("twc1_rotated", f.saved.get("a"));
+        assertEquals(1, f.profiles);
+    }
+
+    @Test void lateRestoreCannotOverwriteNewerRotationOrClearItOnFailure() {
+        for (boolean expired : new boolean[]{false, true}) {
+            var f = new Fixture();
+            f.expired = expired;
+            f.duringResponse = () -> f.saved.put("a", "twc1_newer");
+            assertThrows(CancellationException.class, () -> f.auth.loadSession(PLATFORM));
+            assertEquals("twc1_newer", f.saved.get("a"));
+            assertEquals(0, f.profiles);
+        }
+    }
+
+    @Test void supersededAuthenticationRejectsInFlightCredentialUpdatesAndExpiry() {
+        for (boolean expired : new boolean[]{false, true}) {
+            var f = new Fixture();
+            f.expired = expired;
+            f.duringResponse = () -> f.auth.beginLogin(PLATFORM);
+            assertThrows(CancellationException.class, () -> f.auth.loadSession(PLATFORM));
+            assertEquals("twc1_a", f.saved.get("a"));
+            assertEquals(0, f.profiles);
+        }
+    }
+
+    @Test void delayedRestoreCannotAdoptALaterLoginEpochWithIdenticalCredentials() {
+        var f = new Fixture();
+        var queued = f.auth.prepareSessionLoad(PLATFORM);
+        var attempt = f.auth.beginLogin(PLATFORM);
+        f.auth.cancelLogin(attempt);
+        assertThrows(CancellationException.class, queued::get);
+        assertEquals(0, f.requests);
+        assertTrue(f.auth.prepareSessionLoad(PLATFORM).get().authenticated());
+        assertEquals(1, f.requests);
+    }
+
+    @Test void explicitExpiryOnlyClearsTheCurrentSession() {
+        var f = new Fixture();
+        f.expired = true;
+        assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(PLATFORM));
+        assertEquals(Map.of("b", "twc1_b"), f.saved);
+        assertEquals("", f.selected);
     }
 
     @Test void switchingStoresRetiresEvenIdenticalCredentialsAcrossAllPlatforms() {
