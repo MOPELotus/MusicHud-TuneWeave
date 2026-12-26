@@ -375,17 +375,35 @@ final class TuneWeaveAuthenticationService {
             JsonObject user = detail.has("user") && detail.get("user").isJsonObject()
                     ? detail.getAsJsonObject("user") : new JsonObject();
             validateSupplementalUser(session, user);
-            return new TuneWeaveSession(session.platform(),
-                    session.userId(),
-                    prefer(session.nickname(), string(user, "name")),
-                    prefer(session.avatarUrl(), string(user, "avatar_url")),
-                    session.authenticated());
+            return withDisplayFields(session, string(user, "name"), string(user, "avatar_url"));
         } catch (TuneWeaveApiClient.TuneWeaveException error) {
-            if (!"capability_not_supported".equals(error.getCode())) {
+            if (!error.getCredentialUpdates().isEmpty()
+                    || (error.getPlatform() != null && error.getPlatform() != session.platform())
+                    || !displayServiceUnavailable(error)) {
                 throw error;
+            }
+            // /auth/session has already verified this account. Never borrow another user's display data.
+            for (var saved : gateway.savedAccounts(session.platform())) {
+                if (session.userId().equals(saved.userId()))
+                    return withDisplayFields(session, saved.nickname(), saved.avatarUrl());
             }
             return session;
         }
+    }
+
+    private static boolean displayServiceUnavailable(TuneWeaveApiClient.TuneWeaveException error) {
+        return switch (error.getCode()) {
+            case "capability_not_supported" -> true;
+            case "upstream_timeout", "rate_limited", "platform_unavailable", "upstream_error" -> error.isRetryable();
+            case "client_error" -> error.isRetryable() && (error.getCause() instanceof java.net.ConnectException
+                    || error.getCause() instanceof java.net.http.HttpTimeoutException);
+            default -> false;
+        };
+    }
+
+    private static TuneWeaveSession withDisplayFields(TuneWeaveSession session, String nickname, String avatarUrl) {
+        return new TuneWeaveSession(session.platform(), session.userId(),
+                prefer(session.nickname(), nickname), prefer(session.avatarUrl(), avatarUrl), session.authenticated());
     }
 
     private static void validateSupplementalUser(TuneWeaveSession session, JsonObject user) {
