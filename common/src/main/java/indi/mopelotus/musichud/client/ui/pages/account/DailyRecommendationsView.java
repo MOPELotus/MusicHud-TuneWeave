@@ -16,6 +16,7 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.TrackQueueBatch;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
+import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout;
 import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import icyllis.modernui.view.MeasureSpec;
@@ -32,7 +33,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** A recommendation is an ordered set of occurrences, never a writable playlist. */
-final class DailyRecommendationsView extends LinearLayout {
+final class DailyRecommendationsView extends LinearLayout implements RouterContainer.RefreshesOnLogin {
     private record Row(long occurrence, MusicDetail track) {}
 
     private final TuneWeaveClientService service = TuneWeaveClientService.getInstance();
