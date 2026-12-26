@@ -67,6 +67,24 @@ class VirtualizedListLayoutTest {
         assertEquals(3, ((Cell) list.getChildAt(0)).row.id());
     }
 
+    @Test void sameIdUpdatesKeepMeasuredOffsetsAboveTheViewport() {
+        var list = new TestList(new Rows());
+        list.updateWindow(0, 200);
+        list.resetItems(IntStream.range(0, 100).mapToObj(i -> new Row(i, i == 0 ? 60 : 20)).toList());
+        measure(list);
+        list.updateWindow(600, 200);
+        measure(list);
+        Cell anchor = IntStream.range(0, list.getChildCount()).mapToObj(i -> (Cell) list.getChildAt(i))
+                .filter(cell -> cell.row != null && cell.row.id() == 28).findFirst().orElseThrow();
+        assertEquals(600, anchor.getTop());
+
+        list.updateItems(IntStream.range(0, 100).mapToObj(i -> new Row(i, i == 0 ? 60 : 20)).toList());
+        measure(list);
+        assertEquals(28, anchor.row.id());
+        assertEquals(600, anchor.getTop());
+        assertEquals(2040, list.getMeasuredHeight());
+    }
+
     @Test void cachedRouteDetachAndReattachKeepRowsAndNegativeIdsHaveMeasuredHeights() {
         var list = new TestList(new Rows());
         list.updateWindow(0, 200);

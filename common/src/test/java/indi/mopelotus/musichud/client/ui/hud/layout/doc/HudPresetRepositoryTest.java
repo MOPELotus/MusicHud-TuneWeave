@@ -66,6 +66,11 @@ class HudPresetRepositoryTest {
         }
     }
 
+    @Test void migrationTemplateStaysOutsideTheLivePresetDirectory() {
+        assertNull(getClass().getResource("/assets/musichud_tuneweave/hud/layout/default.json"));
+        assertTrue(HudPresetFixtures.legacyDefault().ok());
+    }
+
     @Test void legacyDefaultAcquiresItsOwnIdentityAndRetainsThePlatformElement() throws IOException {
         Path directory = Files.createDirectories(root.resolve("layout"));
         Path file = directory.resolve("default.json");

@@ -5,3 +5,7 @@ Source: https://github.com/Selemba1000/JavaMediaTransportControls
 MusicHud TuneWeave retains adapted io.github.selemba1000 Java integration
 and the Windows SMTCAdapter libraries inherited from MusicHud.
 The project-level LGPL license does not replace this component's MIT notice.
+
+The experimental macOS bridge (MacJMTC.java and darwin/libjmtc.dylib)
+is included from Ephern/MusicHud at 7cd9e2fb under the same MIT license.
+macOS bridge source: https://github.com/Ephern/JMTC-MacOS/tree/343abe2

@@ -69,6 +69,11 @@ public final class RenderRuntime {
         logRenderStatsIfEnabled();
     }
 
+    static SceneRenderContext activeContext() {
+        RenderRuntime runtime = instance;
+        return runtime == null ? null : runtime.context;
+    }
+
     public SceneRenderContext context() {
         return context;
     }

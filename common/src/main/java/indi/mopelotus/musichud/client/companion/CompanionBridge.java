@@ -78,6 +78,9 @@ public final class CompanionBridge {
     private CompanionBridge() {}
 
     public static boolean enabled() { return publisher != null; }
+    public static boolean ownsDrawState(GuiRenderState state) {
+        return drawingDesktop && state == STATE;
+    }
     public static boolean connected() {
         var current = publisher;
         return current != null && current.connected();
