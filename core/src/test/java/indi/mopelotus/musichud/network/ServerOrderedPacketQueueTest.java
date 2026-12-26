@@ -1,6 +1,11 @@
 package indi.mopelotus.musichud.network;
 
+import indi.mopelotus.musichud.beans.api.IdlePlaySource;
+import indi.mopelotus.musichud.beans.music.Playlist;
+import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.network.payloads.IPayload;
+import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.AddToIdlePlaySourceMessage;
+import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.RemoveFromIdlePlaySourceMessage;
 import indi.mopelotus.musichud.server.ServerPlayerRegistry;
 import indi.mopelotus.musichud.utils.ServerDataPacketVThreadExecutor;
 import indi.mopelotus.musichud.utils.ServerOrderedPacketQueue;
@@ -21,6 +26,29 @@ class ServerOrderedPacketQueueTest {
         public ClientType getClientType() { return ClientType.REMOTE; }
         public Object controlConnectionIdentity() { return transport; }
         public boolean isConnected() { return connected; }
+    }
+
+    @Test void accountSwitchWithdrawsTheOldSourceBeforeRestoringTheSamePlaylistId() {
+        List<Runnable> workers = new ArrayList<>();
+        var queue = new ServerOrderedPacketQueue(workers::add);
+        var peer = new Peer(UUID.randomUUID(), new Object());
+        var registry = ServerPlayerRegistry.getInstance();
+        Map<Long, String> sources = new HashMap<>();
+        NetworkReceiver<RemoveFromIdlePlaySourceMessage> withdraw = ServerDataPacketVThreadExecutor.orderedReceiver(
+                queue, (packet, player) -> sources.remove(packet.idlePlaySource().getId()));
+        NetworkReceiver<AddToIdlePlaySourceMessage> restore = ServerDataPacketVThreadExecutor.orderedReceiver(
+                queue, (packet, player) -> sources.put(packet.idlePlaySource().getId(), packet.collection().getName()));
+        var source = new IdlePlaySource(42, Playlist.class);
+        var replacement = Playlist.fromTuneWeave(42, "netease:playlist:42", "New", "", 1, 0, Profile.ANONYMOUS);
+        registry.join(peer);
+        try {
+            sources.put(42L, "Old");
+            withdraw.receive(new RemoveFromIdlePlaySourceMessage(source), peer);
+            restore.receive(new AddToIdlePlaySourceMessage(source, replacement), peer);
+            assertEquals(1, workers.size());
+            workers.removeLast().run();
+            assertEquals(Map.of(42L, "New"), sources);
+        } finally { registry.leave(peer); }
     }
 
     @Test void batchOrderSurvivesReversedWorkerSchedulingAndOneBadPacket() {
