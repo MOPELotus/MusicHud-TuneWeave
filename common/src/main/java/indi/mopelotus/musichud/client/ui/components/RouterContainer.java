@@ -32,7 +32,6 @@ public class RouterContainer extends FrameLayout {
     private int animationDuration = 300;
     private AnimationStyle animationStyle = AnimationStyle.FADE;
     private TransitionType transitionType = TransitionType.CROSS;
-    private AnimatorSet currentAnimation = null;
     private OnPageChangeListener pageChangeListener;
 
     private final Stack<String> routeStack = new Stack<>();
@@ -42,9 +41,9 @@ public class RouterContainer extends FrameLayout {
     private final Map<String, View> dynamicViews = new HashMap<>();
 
     private boolean isTransitioning = false;
-    private String pendingNavigationKey = null;
+    private final Deque<Runnable> pendingDetails = new ArrayDeque<>();
+    private boolean drainingDetails;
     private long transitionGeneration;
-    private long navigationGeneration;
     private Object detailGeneration;
     private final List<Animator> activeAnimations = new ArrayList<>();
     private String transitionTargetKey = null;
@@ -398,19 +397,30 @@ public class RouterContainer extends FrameLayout {
 
     public RouterContainer(Context context) {
         super(context);
-        RouterContainer thisInstance = this;
-        addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View v) {
-                instance = thisInstance;
-            }
+    }
 
-            @Override
-            public void onViewDetachedFromWindow(View v) {
-                if (instance == thisInstance) instance = null;
-                cancelTransition(true);
-            }
-        });
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        instance = this;
+        discardStaleDetails();
+        if (!isTransitioning && currentPageKey == null && !routeStack.empty()) {
+            // A temporary detach interrupted a swap. The stack already owns the selected page.
+            isTransitioning = true;
+            driveTransition(null, getCurrentViewFromStack(), routeStack.peek(), AnimationStyle.NONE, null);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (instance == this) instance = null;
+        // The children have already detached. Adding a pending page now would attach it on close.
+        if (isTransitioning) {
+            cancelTransitionExcept(null);
+            removeUnusedDetails(null);
+            currentPageKey = null;
+        }
+        super.onDetachedFromWindow();
     }
 
     public void registerPage(@NonNull String key, @NonNull Function<Context, View> factory) {
@@ -427,62 +437,38 @@ public class RouterContainer extends FrameLayout {
         }
 
         // A tab click supersedes queued detail actions, even when reselecting the incoming tab.
-        navigationGeneration++;
-        applyRootNavigation(key, animationStyle);
-    }
+        pendingDetails.clear();
+        if (key.equals(getEffectivePageKey())) return;
 
-    private void applyRootNavigation(@NonNull String key, @Nullable AnimationStyle animationStyle) {
-        if (key.equals(currentPageKey) && !isTransitioning) {
-            return;
-        }
-
-        // Ignore a duplicate navigation while the same target is transitioning or already pending,
-        // so the page cannot interrupt itself and flicker.
-        if (isTransitioning && (key.equals(transitionTargetKey) || key.equals(pendingNavigationKey))) {
-            return;
-        }
-
-        // Keep the visible sub-page as the exit page so the outgoing animation has something to
-        // animate; the deeper ones are not visible and can go right away. finishTransition removes it.
-        boolean animateExit = !isTransitioning;
-        View exitPage = null;
-        while (!routeStack.empty()) {
-            String popKey = routeStack.pop();
-            View view = dynamicViews.get(popKey);
-            if (view != null) {
-                notifyRoutePopped(view);
-                if (animateExit && exitPage == null) {
-                    exitPage = view;
-                } else {
-                    removeView(view);
-                }
-            }
-        }
-
+        View exitPage = getCurrentPage();
         if (isTransitioning) {
-            pendingNavigationKey = key;
-            transitionTargetKey = key;
-            if (currentAnimation != null && currentAnimation.isRunning()) {
-                currentAnimation.end();
+            // Retarget from the more visible page of a crossfade. Never mount an unshown target
+            // just to animate it out, or let its deferred callback complete the new transition.
+            View incoming = getEffectivePage();
+            if (incoming != null && incoming.getVisibility() == VISIBLE
+                    && (exitPage == null || incoming.getAlpha() > exitPage.getAlpha())) {
+                currentPageKey = transitionTargetKey;
+                exitPage = incoming;
             }
-            return;
+            if (exitPage != null && exitPage.getVisibility() != VISIBLE) exitPage = null;
+            cancelTransitionExcept(exitPage);
         }
 
+        while (!routeStack.empty()) notifyRoutePopped(dynamicViews.get(routeStack.pop()));
+        removeUnusedDetails(exitPage);
         isTransitioning = true;
         transitionTargetKey = key;
 
-        if (pageChangeListener != null) {
-            pageChangeListener.onPageChangeStart(currentPageKey, key);
-        }
-
         View targetPage = getOrCreatePage(key);
-        View currentPage = exitPage != null ? exitPage
-                : currentPageKey != null ? pageCache.get(currentPageKey) : null;
         routeStack.push(key);
 
         AnimationStyle effectiveStyle = animationStyle != null ? animationStyle : this.animationStyle;
-
-        driveTransition(currentPage, targetPage, key, effectiveStyle, null);
+        if (exitPage == targetPage) {
+            // Reversing an unfinished exit still needs the swap hooks to restore the sidebar.
+            driveTransition(null, targetPage, key, AnimationStyle.NONE, null);
+        } else {
+            driveTransition(exitPage, targetPage, key, effectiveStyle, null);
+        }
     }
 
     public void pushNavigate(@NonNull View view) {
@@ -492,11 +478,8 @@ public class RouterContainer extends FrameLayout {
     public void pushNavigate(@NonNull View view, @Nullable AnimationStyle animationStyle) {
         Object account = MusicEntityCache.captureGeneration();
         if (isTransitioning) {
-            long generation = navigationGeneration;
-            deferEnter(() -> {
-                if (generation == navigationGeneration && account == MusicEntityCache.captureGeneration()) {
-                    pushNavigate(view, animationStyle);
-                }
+            pendingDetails.addLast(() -> {
+                if (account == MusicEntityCache.captureGeneration()) pushNavigate(view, animationStyle);
             });
             return;
         }
@@ -512,10 +495,6 @@ public class RouterContainer extends FrameLayout {
 
         View currentPage = getCurrentViewFromStack();
 
-        if (pageChangeListener != null) {
-            pageChangeListener.onPageChangeStart(currentPageKey, dynamicKey);
-        }
-
         routeStack.push(dynamicKey);
         notifyRoutePushed(view);
 
@@ -529,17 +508,11 @@ public class RouterContainer extends FrameLayout {
     }
 
     public void popNavigate(@Nullable AnimationStyle animationStyle) {
-        if (routeStack.size() <= 1) {
-            return;
-        }
-
         if (isTransitioning) {
-            long generation = navigationGeneration;
-            deferEnter(() -> {
-                if (generation == navigationGeneration) popNavigate(animationStyle);
-            });
+            pendingDetails.addLast(() -> popNavigate(animationStyle));
             return;
         }
+        if (routeStack.size() <= 1) return;
 
         isTransitioning = true;
 
@@ -556,9 +529,6 @@ public class RouterContainer extends FrameLayout {
         }
 
         notifyRoutePopped(currentPage);
-        if (pageChangeListener != null) {
-            pageChangeListener.onPageChangeStart(currentKey, parentKey);
-        }
 
         AnimationStyle effectiveStyle = animationStyle != null ? animationStyle : AnimationStyle.SCALE_FADE_POP;
 
@@ -612,13 +582,18 @@ public class RouterContainer extends FrameLayout {
                                  @Nullable AnimationStyle customStyle, @Nullable Easing customEasing) {
         AnimationStyle style = customStyle != null ? customStyle : animationStyle;
         Easing easing = customEasing != null ? customEasing : defaultEasing;
-        TransitionType type = transitionType;
         final String fromKey = currentPageKey;
         final long generation = ++transitionGeneration;
         transitionTargetKey = toKey;
 
         if (pageChangeListener != null) {
+            pageChangeListener.onPageChangeStart(fromKey, toKey);
+            if (generation != transitionGeneration) return;
+        }
+        TransitionType type = transitionType;
+        if (pageChangeListener != null) {
             pageChangeListener.onTransitionStart(fromKey, toKey, type);
+            if (generation != transitionGeneration) return;
         }
 
         List<Animator> all = style.createAnimators(fromPage, toPage, animationDuration, easing);
@@ -640,21 +615,20 @@ public class RouterContainer extends FrameLayout {
                     if (generation != transitionGeneration) return;
                     // SERIAL：钩子须在删除旧视图、添加新视图的前一帧触发（旧页离场结束后）
                     fireBeforeSwap(fromKey, toKey, type);
+                    if (generation != transitionGeneration) return;
                     hideView(finalFromPage);
                     deferEnter(() -> runEnter(finalFromPage, toPage, toKey, enterAnims, generation));
                 }
             });
-            currentAnimation = exitSet;
-            activeAnimations.add(exitSet);
-            exitSet.start();
+            startTransitionAnimation(exitSet);
         } else {
             // CROSS：第一帧触发钩子并让旧视图开始淡出，addView 推迟到下一帧
             fireBeforeSwap(fromKey, toKey, type);
+            if (generation != transitionGeneration) return;
             if (!exitAnims.isEmpty()) {
                 AnimatorSet exitSet = new AnimatorSet();
                 exitSet.playTogether(exitAnims);
-                activeAnimations.add(exitSet);
-                exitSet.start();
+                startTransitionAnimation(exitSet);
             }
             deferEnter(() -> runEnter(fromPage, toPage, toKey, enterAnims, generation));
         }
@@ -662,6 +636,11 @@ public class RouterContainer extends FrameLayout {
 
     void deferEnter(Runnable enter) {
         post(enter);
+    }
+
+    void startTransitionAnimation(AnimatorSet animation) {
+        activeAnimations.add(animation);
+        animation.start();
     }
 
     private void fireBeforeSwap(@Nullable String fromKey, @NonNull String toKey, @NonNull TransitionType type) {
@@ -696,7 +675,11 @@ public class RouterContainer extends FrameLayout {
     private void runEnter(@Nullable View fromPage, @NonNull View toPage, String toKey,
                           List<Animator> enterAnims, long generation) {
         if (generation != transitionGeneration) return;
+        // A login change can precede its posted UI notification.
+        discardStaleDetails();
+        if (generation != transitionGeneration) return;
         addViewIfNeeded(toPage);
+        if (generation != transitionGeneration) return;
         if (enterAnims.isEmpty()) {
             toPage.setAlpha(1f);
             toPage.setVisibility(VISIBLE);
@@ -715,9 +698,7 @@ public class RouterContainer extends FrameLayout {
                 if (generation == transitionGeneration) finishTransition(finalFromPage, toPage, toKey);
             }
         });
-        currentAnimation = enterSet;
-        activeAnimations.add(enterSet);
-        enterSet.start();
+        startTransitionAnimation(enterSet);
     }
 
     private void addViewIfNeeded(View view) {
@@ -737,11 +718,7 @@ public class RouterContainer extends FrameLayout {
 
     private void finishTransition(@Nullable View fromPage, @NonNull View toPage, String toKey) {
         hideView(fromPage);
-        String fromKey = fromPage != null ? findKeyForView(fromPage) : null;
-        if (fromKey != null && fromKey.startsWith("dynamic_") && !routeStack.contains(fromKey)) {
-            dynamicViews.remove(fromKey);
-            removeView(fromPage);
-        }
+        removeUnusedDetails(null);
 
         toPage.setVisibility(VISIBLE);
         toPage.setTranslationX(0f);
@@ -749,7 +726,6 @@ public class RouterContainer extends FrameLayout {
         toPage.setScaleY(1f);
         toPage.setAlpha(1f);
 
-        currentAnimation = null;
         activeAnimations.clear();
         isTransitioning = false;
         transitionTargetKey = null;
@@ -758,32 +734,22 @@ public class RouterContainer extends FrameLayout {
             pageChangeListener.onPageChangeEnd(toKey);
         }
 
-        for (String key : new ArrayList<>(dynamicViews.keySet())) {
-            if (!routeStack.contains(key)) removeView(dynamicViews.remove(key));
-        }
-        // An interrupted root transition may have cleared the stack before its deferred entry.
-        // Retain the settled root even if the pending target is this same page.
-        if (routeStack.empty()) routeStack.push(toKey);
-        if (pendingNavigationKey != null) {
-            String pendingKey = pendingNavigationKey;
-            pendingNavigationKey = null;
-            // Keep detail actions requested after the pending tab was selected.
-            applyRootNavigation(pendingKey, null);
+        // A synchronous transition may finish inside this loop. Keep draining in the outer call.
+        if (drainingDetails) return;
+        drainingDetails = true;
+        try {
+            while (!isTransitioning && !pendingDetails.isEmpty()) pendingDetails.removeFirst().run();
+        } finally {
+            drainingDetails = false;
         }
     }
 
-    private String findKeyForView(View view) {
-        for (Map.Entry<String, View> entry : pageCache.entrySet()) {
-            if (entry.getValue() == view) {
-                return entry.getKey();
+    private void removeUnusedDetails(@Nullable View exitPage) {
+        for (String key : new ArrayList<>(dynamicViews.keySet())) {
+            if (dynamicViews.get(key) != exitPage && !routeStack.contains(key)) {
+                removeView(dynamicViews.remove(key));
             }
         }
-        for (Map.Entry<String, View> entry : dynamicViews.entrySet()) {
-            if (entry.getValue() == view) {
-                return entry.getKey();
-            }
-        }
-        return null;
     }
 
     @Nullable
@@ -832,28 +798,22 @@ public class RouterContainer extends FrameLayout {
         pageChangeListener = listener;
     }
 
-    private void cancelTransition(boolean keepCurrent) {
+    private void cancelTransitionExcept(@Nullable View exitPage) {
         transitionGeneration++;
-        navigationGeneration++;
+        pendingDetails.clear();
         List<Animator> cancelled = new ArrayList<>(activeAnimations);
         activeAnimations.clear();
-        currentAnimation = null;
-        pendingNavigationKey = null;
         transitionTargetKey = null;
         isTransitioning = false;
         for (Animator animation : cancelled) animation.cancel();
-        View current = keepCurrent ? getCurrentViewFromStack() : null;
-        for (int i = 0; i < getChildCount(); i++) hideView(getChildAt(i));
-        if (current != null) {
-            currentPageKey = routeStack.peek();
-            addViewIfNeeded(current);
-            current.setVisibility(VISIBLE);
-            current.setAlpha(1f);
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child != exitPage) hideView(child);
         }
     }
 
     private void clearRoutes() {
-        cancelTransition(false);
+        cancelTransitionExcept(null);
         for (int i = routeStack.size() - 1; i >= 0; i--) {
             notifyRoutePopped(dynamicViews.get(routeStack.get(i)));
         }
