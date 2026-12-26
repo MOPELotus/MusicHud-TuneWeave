@@ -108,7 +108,8 @@ public final class HudPresenter {
 
     private void onLyricLine(LyricLine lyricLine) {
         var source = nowPlayingInfo.snapshot();
-        if (closed || lyricLine != null && (lyricLine.getType() != LyricLine.Type.NORMAL
+        if (closed || lyricLine != null && (!LyricLine.isTimedLine(lyricLine)
+                || !LyricLine.hasTimedBodyLines(source.lyrics())
                 || source.lyrics().stream().noneMatch(line -> line == lyricLine))) return;
         String text = lyricLine == null ? "" : lyricLine.getText();
         String translatedText = lyricLine == null ? "" : lyricLine.getTranslatedText();

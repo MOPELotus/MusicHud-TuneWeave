@@ -15,6 +15,30 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LyricLineTest {
+    @Test void rhythmGapsAdvanceTheHudTimelineWithoutCountingAsBodyLines() {
+        var first = LyricLine.builder().text("A").build();
+        var gap = LyricLine.builder().type(LyricLine.Type.RHYTHM).text("").build();
+        var next = LyricLine.builder().text("B").build();
+        var credit = LyricLine.builder().type(LyricLine.Type.META_DATA).text("artist").build();
+        assertTrue(LyricLine.isTimedLine(first));
+        assertTrue(LyricLine.isTimedLine(gap));
+        assertFalse(LyricLine.isTimedLine(credit));
+        assertFalse(LyricLine.isTimedLine(null));
+        assertFalse(LyricLine.hasTimedBodyLines(List.of(credit, first, gap)));
+        assertTrue(LyricLine.hasTimedBodyLines(List.of(first, gap, next)));
+    }
+
+    @Test void staticLyricsCannotEnableTimedHudEvenAfterTwoNormalLines() {
+        var first = LyricLine.builder().text("A").build();
+        var next = LyricLine.builder().text("B").build();
+        var plain = LyricLine.builder().type(LyricLine.Type.UNSYNCED).text("plain").build();
+        assertFalse(LyricLine.isTimedLine(plain));
+        assertFalse(LyricLine.hasTimedBodyLines(null));
+        assertFalse(LyricLine.hasTimedBodyLines(List.of()));
+        assertFalse(LyricLine.hasTimedBodyLines(List.of(first)));
+        assertFalse(LyricLine.hasTimedBodyLines(List.of(first, next, plain)));
+    }
+
     @Test void durableEnglishPhrasesKeepWordsTogetherAndLeaveSpacesBreakable() {
         var line = line("hello world", Map.of(Duration.ofSeconds(2), 11));
         line.parsePhrases();
