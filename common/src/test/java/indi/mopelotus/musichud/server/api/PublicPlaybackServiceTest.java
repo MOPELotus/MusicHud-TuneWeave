@@ -1,6 +1,8 @@
 package indi.mopelotus.musichud.server.api;
 
+import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.*;
+import indi.mopelotus.musichud.platform.Environment;
 import indi.mopelotus.musichud.interfaces.ServerConfig;
 import indi.mopelotus.musichud.network.IPlayerClient;
 import indi.mopelotus.musichud.network.IServerNetworkService;
@@ -22,6 +24,33 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PublicPlaybackServiceTest {
+    @Test void onlyAnAcceptedVoteAnnouncesAndAdvancesOnePublicTrack() throws Exception {
+        var previous = MusicHud.getCurrentEnvironment();
+        MusicHud.setCurrentEnvironment(Environment.of(Environment.Side.SERVER, Environment.Platform.PAPER));
+        try (Harness h = new Harness()) {
+            h.start();
+            assertEquals("", h.messages.remove());
+            for (long id : List.of(2L, 3L)) {
+                var next = MusicDetail.fromTuneWeave(id, "qq:track:" + id, "track", "Next", 60_000, Album.NONE, List.of());
+                h.service.pushMusicToQueue(next, new PusherInfo(h.owner.uuid(), h.owner.name()));
+            }
+            h.pusher.interrupt();
+            h.service.voteSkipCurrent(99, h.listener.uuid());
+            assertNull(h.sessions.poll(100, TimeUnit.MILLISECONDS), "An unrelated wake-up must not switch tracks");
+            synchronized (h.service) {
+                h.service.voteSkipCurrent(1, h.listener.uuid());
+                h.service.voteSkipCurrent(1, h.listener.uuid());
+            }
+            var second = h.sessions.poll(2, TimeUnit.SECONDS);
+            assertNotNull(second);
+            assertEquals(2, second.musicDetail().getId());
+            assertEquals(MusicHud.MOD_ID + ".text.votePassed", h.messages.remove());
+            assertEquals(3, h.service.getMusicQueue().element().musicDetail().getId());
+        } finally {
+            MusicHud.setCurrentEnvironment(previous);
+        }
+    }
+
     @Test void queueResultsDistinguishInvalidMissingNonOwnerAndSuccessfulRemoval() {
         try (Harness h = new Harness()) {
             var invalid = h.service.pushMusicToQueue(MusicDetail.NONE, new PusherInfo(h.owner.uuid(), h.owner.name()));
@@ -261,6 +290,8 @@ class PublicPlaybackServiceTest {
         final Player listener = new Player(UUID.randomUUID(), "listener");
         final BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
         final BlockingQueue<PlaybackSession> sessions = new LinkedBlockingQueue<>();
+        final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        volatile Thread pusher;
         final BlockingQueue<PlaybackSession> listenerSessions = new LinkedBlockingQueue<>();
         final List<IdlePreview> previews = new CopyOnWriteArrayList<>();
         final List<UUID> resolvers = new CopyOnWriteArrayList<>();
@@ -329,7 +360,11 @@ class PublicPlaybackServiceTest {
             } else if (payload instanceof UpdateNextToPlayMessage update) {
                 previews.add(update.preview());
             } else if (payload instanceof SwitchMusicMessage update) {
-                if (player.getUUID().equals(owner.uuid())) sessions.add(update.playbackSession());
+                if (player.getUUID().equals(owner.uuid())) {
+                    pusher = Thread.currentThread();
+                    messages.add(update.message());
+                    sessions.add(update.playbackSession());
+                }
                 if (player.getUUID().equals(listener.uuid())) listenerSessions.add(update.playbackSession());
             }
         }
