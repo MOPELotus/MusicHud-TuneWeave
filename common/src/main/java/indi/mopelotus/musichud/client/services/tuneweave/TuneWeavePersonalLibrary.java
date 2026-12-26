@@ -4,6 +4,7 @@ import indi.mopelotus.musichud.utils.collections.ItemMapping;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import java.util.List;
@@ -95,9 +96,9 @@ public final class TuneWeavePersonalLibrary {
         if (TuneWeaveReference.platform(reference) != platform) throw new IllegalArgumentException("Personal library platform mismatch");
         if (resourceKind.equals("track")) mapped = entities.toTrack(platform, resource);
         else if (resourceKind.equals("album")) mapped = entities.toAlbum(platform, resource);
-        String cover = imageUrl(resource, "cover_url");
+        String cover = TuneWeaveEntityMapper.coverUrl(resource);
         if (cover.isBlank() && mapped instanceof MusicDetail track) cover = track.getAlbum().getPicUrl();
-        if (cover.isBlank()) cover = imageUrl(raw, "cover_url");
+        if (cover.isBlank() || MusicHud.ICON_BASE64.equals(cover)) cover = TuneWeaveEntityMapper.coverUrl(raw);
         return new Entry(occurrence, reference, resourceKind, string(resource, "name"), cover, status, mapped);
     }
 }

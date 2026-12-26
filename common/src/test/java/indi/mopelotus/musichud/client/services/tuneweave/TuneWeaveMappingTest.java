@@ -3,6 +3,9 @@ package indi.mopelotus.musichud.client.services.tuneweave;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.beans.music.Playlist;
@@ -14,12 +17,91 @@ import java.util.concurrent.atomic.AtomicReference;
 import indi.mopelotus.musichud.client.services.music.AccountScope;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TuneWeaveMappingTest {
+    @Test
+    void albumSummaryWithoutReferenceKeepsItsOwnNameAndCover() {
+        var mapper = new TuneWeaveEntityMapper(platform -> null);
+        var track = JsonParser.parseString("""
+                {"ref":"netease:1","name":"Track","artists":["Artist"],"cover_url":"https://example.test/track",
+                 "album":{"ref":null,"name":"Album","cover_url":" http://example.test/album "}}
+                """).getAsJsonObject();
+        var album = mapper.toTrack(TuneWeavePlatform.NETEASE, track).getAlbum();
+        assertEquals("Album", album.getName());
+        assertEquals("Artist", album.getArtists().getFirst().getName());
+        assertEquals("https://example.test/album", album.getPicUrl());
+        assertEquals("", album.getSourceRef());
+        assertFalse(mapper.hasAlbum(album.getId()));
+        assertEquals("", Album.NONE.getPicUrl());
+
+        var summary = track.getAsJsonObject("album");
+        summary.remove("ref");
+        summary.addProperty("name", " ");
+        summary.addProperty("cover_url", MusicHud.ICON_BASE64);
+        album = mapper.toTrack(TuneWeavePlatform.NETEASE, track).getAlbum();
+        assertEquals("Track", album.getName());
+        assertEquals("https://example.test/track", album.getPicUrl());
+    }
+
+    @Test
+    void trackArtworkStaysLocalToTheTrackAndPreservesReferencedAlbumMetadata() {
+        var mapper = new TuneWeaveEntityMapper(platform -> null);
+        var track = JsonParser.parseString("""
+                {"ref":"qq:1","snapshot":{"cover_url":"http://example.test/one"},
+                 "album":{"ref":"qq:42","name":"Album","kind":"EP","track_count":3,"company":"Label",
+                          "aliases":["Alias"],"description":"Description","artists":[{"name":"Singer"}],
+                          "cover_url":" "}}
+                """).getAsJsonObject();
+        var first = mapper.toTrack(TuneWeavePlatform.QQ, track).getAlbum();
+        assertEquals("https://example.test/one", first.getPicUrl());
+        assertEquals("qq:42", first.getSourceRef());
+        assertEquals("Album", first.getName());
+        assertEquals("EP", first.getType());
+        assertEquals("Label", first.getCompany());
+        assertEquals(3, first.getMusicTrackCount());
+        assertEquals(List.of("Alias"), first.getAlias());
+        assertEquals("Description", first.getDescription());
+        assertEquals("Singer", first.getArtists().getFirst().getName());
+        assertEquals(" ", track.getAsJsonObject("album").get("cover_url").getAsString());
+        assertEquals("", mapper.album(first.getId()).getPicUrl());
+
+        var detail = mapper.toAlbum(TuneWeavePlatform.QQ, JsonParser.parseString("""
+                {"ref":"qq:42","cover_url":"https://example.test/detail","description":"Full album"}
+                """).getAsJsonObject());
+        track.addProperty("ref", "qq:2");
+        track.addProperty("cover_url", "https://example.test/two");
+        var second = mapper.toTrack(TuneWeavePlatform.QQ, track).getAlbum();
+        assertEquals(first.getId(), second.getId());
+        assertEquals("https://example.test/two", second.getPicUrl());
+        assertEquals("https://example.test/one", first.getPicUrl());
+        assertSame(detail, mapper.album(first.getId()));
+        assertEquals("https://example.test/detail", detail.getPicUrl());
+    }
+
+    @Test
+    void missingAndMalformedArtworkDoesNotOverridePlatformChecks() {
+        var mapper = new TuneWeaveEntityMapper(platform -> null);
+        var track = JsonParser.parseString("""
+                {"ref":"qq:1","album":{"ref":"qq:7","cover_url":{},"pic_url":null,"pic":"   "}}
+                """).getAsJsonObject();
+        assertEquals("", mapper.toTrack(TuneWeavePlatform.QQ, track).getAlbum().getPicUrl());
+        track.addProperty("cover_pic_url", "http://example.test/cover");
+        assertEquals("https://example.test/cover", mapper.toTrack(TuneWeavePlatform.QQ, track).getAlbum().getPicUrl());
+        for (String invalid : List.of("netease:7", "qq:", "qq:" + "x".repeat(510))) {
+            track.getAsJsonObject("album").addProperty("ref", invalid);
+            assertThrows(IllegalArgumentException.class, () -> mapper.toTrack(TuneWeavePlatform.QQ, track));
+        }
+        var artist = JsonParser.parseString("""
+                {"ref":"qq:1","avatar_url":" ","cover_url":"http://example.test/portrait"}
+                """).getAsJsonObject();
+        assertEquals("https://example.test/portrait", mapper.toArtist(TuneWeavePlatform.QQ, artist).getAvatarUrl());
+    }
+
     @Test
     void collectionDescriptionsAndAliasesAreClientDisplayMetadata() {
         var mapper = new TuneWeaveEntityMapper(platform -> null);
