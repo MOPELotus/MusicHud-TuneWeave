@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -61,6 +62,8 @@ public class MusicPlayerServerService {
     private final Map<SessionRevision, Set<UUID>> playbackFailureReports = new ConcurrentHashMap<>();
     private final Set<SessionRevision> playbackRefreshes = ConcurrentHashMap.newKeySet();
     private volatile int runningPusherGeneration = -1;
+    /** Null means no request. A silent skip deliberately carries an empty message. */
+    private String pendingSwitchMessage;
 
     private Runnable createMusicPusher(int generation) {
         return new Runnable() {
@@ -81,6 +84,7 @@ public class MusicPlayerServerService {
                     synchronized (MusicPlayerServerService.this) {
                         if (!continuable || generation != pusherGeneration.get()) break;
                         transitioningGeneration = generation;
+                        pendingSwitchMessage = null;
                         if (musicQueue.isEmpty()) {
                             switchedToPlay = eligiblePreload() ? preloadMusicDetail
                                     : selectIdleMusic(null, null).orElse(MusicDetail.NONE);
@@ -136,16 +140,7 @@ public class MusicPlayerServerService {
                     }
                     message = "";
                     logger.info("Switched to music: {} (ID: {})", switchedToPlay.getName(), switchedToPlay.getId());
-                    int musicIntervalMillis = 1000;
-                    //noinspection BusyWait
-                    Thread.sleep(switchedToPlay.getDurationMillis() + musicIntervalMillis);
-                } catch (InterruptedException ignored) {//When force switch
-                    if (generation != pusherGeneration.get() || !continuable) break;
-                    logger.info("Skip current, switch to nextIdle");
-                    if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT
-                            && !IClientDistUtil.getInstance().inSinglePlayer()) {
-                        message = MusicHud.MOD_ID + ".text.votePassed";
-                    }
+                    message = awaitCurrentTrack(generation, switchedToPlay.getDurationMillis() + 1000L);
                 } catch (Exception e) {
                     if (!continuable || generation != pusherGeneration.get()) break;
                     String message1;
@@ -175,6 +170,42 @@ public class MusicPlayerServerService {
         }
 
         };
+    }
+
+    /** Beta 1 skip handoff (Ephern/MusicHud 7cd9e2fb), serialized with public session changes. */
+    private synchronized void requestSkip(String message) {
+        if (!continuable || !currentPlaybackSession.isActive() || pendingSwitchMessage != null
+                || transitioningGeneration == pusherGeneration.get()) return;
+        pendingSwitchMessage = message;
+        notifyAll();
+    }
+
+    /** Only an explicit skip or the deadline can advance a live session. */
+    private synchronized String awaitCurrentTrack(int generation, long millis) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        while (continuable && generation == pusherGeneration.get()) {
+            long remaining = deadline - System.nanoTime();
+            if (pendingSwitchMessage != null || remaining <= 0) {
+                transitioningGeneration = generation;
+                String message = pendingSwitchMessage;
+                pendingSwitchMessage = null;
+                return Objects.requireNonNullElse(message, "");
+            }
+            try {
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+            } catch (InterruptedException ignored) {
+                // Shutdown retires the generation. A stray interrupt cannot consume a second track.
+            }
+        }
+        return "";
+    }
+
+    private String votePassedMessage() {
+        if (MusicHud.getCurrentEnvironment().getSide() != Environment.Side.CLIENT
+                || (IClientDistUtil.getInstance().inIntegratedServer() && !IClientDistUtil.getInstance().inSinglePlayer())) {
+            return MusicHud.MOD_ID + ".text.votePassed";
+        }
+        return "";
     }
 
     private boolean eligiblePreload() {
@@ -285,7 +316,7 @@ public class MusicPlayerServerService {
     public java.util.Queue<QueueItem> getMusicQueue() { return musicQueue; }
     /** Administrator-only server control; never resolves provider media itself. */
     public synchronized void forceSkipCurrent() {
-        if (pusherThread != null) pusherThread.interrupt();
+        requestSkip("");
     }
 
     private void startMusicPusher() {
@@ -309,6 +340,7 @@ public class MusicPlayerServerService {
     }
 
     private synchronized void stopSendingMusic() {
+        pendingSwitchMessage = null;
         pusherGeneration.incrementAndGet();
         this.continuable = false;
         if (pusherThread != null) {
@@ -486,7 +518,8 @@ public class MusicPlayerServerService {
         debouncedUpdateAllIdlePlaySources();
     }
 
-    public void voteSkipCurrent(long id, UUID playerUUID) {
+    public synchronized void voteSkipCurrent(long id, UUID playerUUID) {
+        if (transitioningGeneration == pusherGeneration.get() || pendingSwitchMessage != null) return;
         currentVoteInfo.vote(id, playerUUID);
     }
 
@@ -629,14 +662,14 @@ public class MusicPlayerServerService {
         float voteRate;
 
         public synchronized void vote(long id, UUID playerUUID) {
+            if (musicDetail == null || musicDetail == MusicDetail.NONE || musicDetail.getId() != id) {
+                return;
+            }
             // Unpublished integrated-server worlds skip immediately. A published LAN world
             // still runs inside the host client process, so Side.CLIENT must not bypass voting.
             if (unpublishedIntegratedWorld()) {
-                if (pusherThread != null) pusherThread.interrupt();
+                requestSkip("");
                 logger.info("Skip current music in unpublished singleplayer");
-                return;
-            }
-            if (musicDetail == null || musicDetail == MusicDetail.NONE || musicDetail.getId() != id) {
                 return;
             }
             if (!votedPlayers.add(playerUUID)) {
@@ -653,9 +686,7 @@ public class MusicPlayerServerService {
             voteRate = Math.clamp(voteRate, 0.0f, 1.0f);
             if (voteRate >= 0.5f) {
                 logger.info("Try to skip current music as voting rate reach: {} >= 0.5", voteRate);
-                if (pusherThread != null) {
-                    pusherThread.interrupt();
-                }
+                requestSkip(votePassedMessage());
                 resetTo(MusicDetail.NONE);
             }
         }
