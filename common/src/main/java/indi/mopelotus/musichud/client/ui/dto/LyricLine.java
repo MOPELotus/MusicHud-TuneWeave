@@ -81,6 +81,37 @@ public class LyricLine implements Comparable<LyricLine> {
         return Objects.requireNonNullElse(startTime, Duration.ZERO);
     }
 
+    /** A line with a timeline the HUD can highlight and scroll. */
+    public static boolean isBodyLine(@Nullable LyricLine line) {
+        return line != null && line.getType() == Type.NORMAL;
+    }
+
+    /** Lines that advance the HUD timeline: body text plus the empty rhythm gaps. */
+    public static boolean isTimedLine(@Nullable LyricLine line) {
+        return line != null
+                && (line.getType() == Type.NORMAL || line.getType() == Type.RHYTHM);
+    }
+
+    /**
+     * HUD/scroll surfaces need timed body lines. Static ({@link Type#UNSYNCED}) text has no
+     * timeline, so it must never keep the lyrics area visible or enter the scroll queue.
+     */
+    public static boolean hasTimedBodyLines(@Nullable Collection<LyricLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return false;
+        }
+        int bodyLines = 0;
+        for (LyricLine line : lines) {
+            if (line.getType() == Type.UNSYNCED) {
+                return false;
+            }
+            if (isBodyLine(line)) {
+                bodyLines++;
+            }
+        }
+        return bodyLines > 1;
+    }
+
     public void parsePhrases() {
         if (!phraseParsed) {
             forceParsePhrases();
