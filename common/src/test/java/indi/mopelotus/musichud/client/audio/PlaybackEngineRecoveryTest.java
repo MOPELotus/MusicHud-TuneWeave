@@ -11,6 +11,43 @@ import java.util.function.BiConsumer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlaybackEngineRecoveryTest {
+    @Test void delayedStarterCannotRollBackAnAppliedRevisionOrARecoveryCheckpoint() throws Exception {
+        var original = engine();
+        PlaybackSession first = session();
+        PlaybackSession latest = new PlaybackSession(first.sessionId(), first.sequence(), 2,
+                first.musicDetail(), first.resourceInfo(), first.startTime());
+        set(original, "currentPlaybackSession", latest);
+        var ledger = (PlaybackListeningLedger) get(original, "listeningLedger");
+        ledger.begin(0, latest.sessionId(), "");
+        ledger.queue(0, 1, 60_000, 1000, true);
+        ledger.observe(0, 12, true);
+        assertThrows(CancellationException.class, () -> original.playSessionAsync(first).join());
+        assertSame(latest, original.session());
+        assertEquals(12_000, ledger.playedMillis(0));
+        var recovery = original.replaceForRecovery(latest);
+        Object checkpoint = get(recovery, "recovery");
+        assertThrows(CancellationException.class, () -> recovery.playSessionAsync(first).join());
+        assertSame(checkpoint, get(recovery, "recovery"));
+        assertSame(latest, recovery.session());
+        recovery.stop();
+    }
+
+    @Test void repeatingTheSameSongCannotReuseThePreviousDecodersQuality() throws Exception {
+        var engine = engine();
+        var previous = session();
+        var replay = session();
+        assertEquals(previous.musicDetail(), replay.musicDetail());
+        assertNotSame(previous.musicDetail(), replay.musicDetail());
+        set(engine, "currentPlaybackSession", previous);
+        var info = new AudioPlaybackInfo(previous.musicDetail().getId(), Quality.HIRES, Quality.LOSSLESS,
+                Quality.LOSSLESS, Quality.LOSSLESS, false, "netease", FormatType.FLAC, 0, 0, 0, "FLAC", null, null);
+        set(engine, "audioInfo", info);
+        assertSame(info, engine.audioInfo(previous.musicDetail()));
+        assertNull(engine.audioInfo(replay.musicDetail()));
+        engine.discard();
+        assertNull(engine.audioInfo(previous.musicDetail()));
+    }
+
     @Test void repeatedRecoveryBeforeStarterRunsPreservesOriginalBookkeeping() throws Exception {
         var original = engine();
         PlaybackSession session = session();
