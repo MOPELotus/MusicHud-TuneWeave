@@ -1,18 +1,15 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
-import indi.mopelotus.musichud.client.ui.QueueSubmissionFeedback;
-
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ui.ClampingScrollView;
+import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.text.TextUtils;
-import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.*;
-import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.tuneweave.*;
 import indi.mopelotus.musichud.client.ui.*;
 import indi.mopelotus.musichud.client.ui.components.*;
@@ -29,6 +26,7 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
     private final TuneWeavePersonalLibrary.Kind kind;
     private final TuneWeavePersonalLibrary.Entry collection;
     private final LinearLayout content;
+    private FlexWrapLayout pendingCardReveal;
     private boolean submissionDeletionSupported;
     private List<TuneWeavePersonalLibrary.Entry> currentEntries = List.of();
     private record LibraryPage(java.util.Set<String> capabilities, List<TuneWeavePersonalLibrary.Entry> entries) {}
@@ -89,7 +87,7 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
             title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
             title.setMaxLines(3);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setTooltipText(collection.name());
+            Tooltip.attach(title, collection.name());
             LayoutParams titleParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
             titleParams.leftMargin = dp(16);
             identity.addView(title, titleParams);
@@ -131,10 +129,12 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
 
     @Override protected void onDetachedFromWindow() {
         tasks.detach();
+        pendingCardReveal = null;
         MinecraftBackgroundView.clearArtworkOverride(this);
         super.onDetachedFromWindow();
     }
     private void load() {
+        pendingCardReveal = null;
         content.removeAllViews(); status.setVisibility(VISIBLE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.loading"));
         if (collection == null) tasks.<LibraryPage>load(partial -> new LibraryPage(service.capabilities(platform), service.loadPersonalLibrary(platform, kind)), page -> {
             submissionDeletionSupported = page.capabilities().contains("playlist_submission_record_delete");
@@ -147,63 +147,84 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
         status.setText(I18n.get(MusicHud.MOD_ID + ".button.loadingError") + " · " + I18n.get(MusicHud.MOD_ID + ".button.retry"));
     }
     private void ready(boolean empty) { status.setVisibility(empty ? VISIBLE : GONE); status.setText(I18n.get(MusicHud.MOD_ID + ".text.programs.empty")); }
+    public static MusicCollectionCard digitalAlbumCard(Context context, TuneWeavePersonalLibrary.Entry entry, int size) {
+        String label = entry.status().isBlank() ? ".library.digital_albums" : ".library.status." + entry.status();
+        return MusicCollectionCard.preview(context, size, entry.coverUrl(), entry.name(),
+                I18n.get(MusicHud.MOD_ID + label), "/assets/" + MusicHud.MOD_ID + "/textures/gui/icons/disc_album.png");
+    }
+
+    private MusicCollectionCard submissionCard(TuneWeavePersonalLibrary.Entry entry) {
+        String detail = I18n.get(MusicHud.MOD_ID + ".library.status." + entry.status());
+        var card = MusicCollectionCard.preview(getContext(), dp(200), entry.coverUrl(), entry.name(),
+                I18n.get(MusicHud.MOD_ID + ".library.submissions"), AccountChrome.ICONS + "list_music.png");
+        Tooltip.attach(card, entry.name() + "\n" + detail);
+        TextView label = new TextView(getContext());
+        label.setText(detail);
+        label.setTextSize(Theme.TEXT_SIZE_SMALL);
+        label.setTextColor(switch (entry.status()) {
+            case "pending" -> Theme.WARN_TEXT_COLOR;
+            case "rejected" -> Theme.ERROR_TEXT_COLOR;
+            case "approved" -> Theme.PRIMARY_COLOR;
+            default -> Theme.SECONDARY_TEXT_COLOR;
+        });
+        card.getButtons().addView(label);
+        if (submissionDeletionSupported) {
+            var binding = tasks.capture();
+            Button delete = new Button(getContext());
+            delete.setText(I18n.get(MusicHud.MOD_ID + ".button.deleteSubmissionRecords"));
+            delete.setOnClickListener(v -> {
+                if (v.isAttachedToWindow() && tasks.isCurrent(binding)) confirmDeleteRecords(entry);
+            });
+            AccountChrome.styleButton(delete, false);
+            delete.setTextColor(Theme.ERROR_TEXT_COLOR);
+            card.addView(delete, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        }
+        return card;
+    }
+
+    private void renderCards(List<TuneWeavePersonalLibrary.Entry> entries) {
+        var binding = tasks.capture();
+        FlexWrapLayout cards = new FlexWrapLayout(getContext());
+        for (var entry : entries) {
+            MusicCollectionCard card;
+            if (kind == TuneWeavePersonalLibrary.Kind.SUBMISSIONS) card = submissionCard(entry);
+            else if (entry.resource() instanceof Album album)
+                card = new MusicCollectionCard(getContext(), album, PusherInfo.EMPTY, dp(200));
+            else card = digitalAlbumCard(getContext(), entry, dp(200));
+            if (!entry.reference().isBlank()) card.setOnClickListener(view -> {
+                if (!view.isAttachedToWindow() || !tasks.isCurrent(binding)) return;
+                var router = RouterContainer.getInstance();
+                if (router == null) return;
+                if (entry.resource() instanceof Album album) router.pushNavigate(new MusicCollectionDetailView(getContext(), album));
+                else router.pushNavigate(new PersonalLibraryView(getContext(), platform, kind, entry));
+            });
+            cards.addView(card);
+        }
+        content.addView(cards, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        pendingCardReveal = cards;
+        cards.post(() -> { if (cards == pendingCardReveal) revealCards(); });
+    }
+
+    private void revealCards() {
+        if (pendingCardReveal != null && pendingCardReveal.isShown()) {
+            pendingCardReveal.staggerReveal();
+            pendingCardReveal = null;
+        }
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) revealCards();
+    }
+
     private void renderEntries(List<TuneWeavePersonalLibrary.Entry> entries) {
         currentEntries = List.copyOf(entries);
         content.removeAllViews(); ready(entries.isEmpty());
-        Object account = MusicEntityCache.captureGeneration();
-        VirtualizedCardGrid<TuneWeavePersonalLibrary.Entry> grid = new VirtualizedCardGrid<>(getContext(), 174, 280, entry -> {
-            String detail = entry.status().isBlank() ? "" : I18n.get(MusicHud.MOD_ID + ".library.status." + entry.status());
-            LinearLayout card = new LinearLayout(getContext());
-            card.setOrientation(VERTICAL);
-            InsetBackgroundFactory.builder().cornerRadius(dp(12)).inset(dp(1))
-                    .padding(new InsetBackgroundFactory.Padding(dp(6), dp(6), dp(6), dp(6)))
-                    .build().applyBackgroundTo(card);
-            UrlImageView artwork = new UrlImageView(getContext());
-            artwork.setCornerRadius(dp(10));
-            artwork.loadUrl(entry.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : entry.coverUrl());
-            card.addView(artwork, new LayoutParams(dp(160), dp(160)));
-            TextView title = new TextView(getContext());
-            title.setText(entry.name());
-            title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            title.setTextSize(Theme.TEXT_SIZE_NORMAL);
-            title.setTextStyle(TextPaint.BOLD);
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setPadding(dp(2), dp(8), dp(2), dp(4));
-            card.addView(title, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            card.setTooltipText(detail.isBlank() ? entry.name() : entry.name() + "\n" + detail);
-            if (!detail.isBlank()) {
-                TextView label = new TextView(getContext());
-                label.setText(detail);
-                label.setMaxLines(3);
-                label.setTextSize(Theme.TEXT_SIZE_SMALL);
-                label.setTextColor(switch (entry.status()) {
-                    case "pending" -> Theme.WARN_TEXT_COLOR;
-                    case "rejected" -> Theme.ERROR_TEXT_COLOR;
-                    case "approved" -> Theme.PRIMARY_COLOR;
-                    default -> Theme.SECONDARY_TEXT_COLOR;
-                });
-                label.setPadding(dp(2), 0, dp(2), dp(6));
-                card.addView(label, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            }
-            if (!entry.reference().isBlank()) card.setOnClickListener(v -> {
-                if (!tasks.isCurrent() || account != MusicEntityCache.captureGeneration()) return;
-                var router = RouterContainer.getInstance(); if (router == null) return;
-                if (entry.resource() instanceof MusicDetail track) QueueSubmissionFeedback.submit(v, track);
-                else if (entry.resource() instanceof Album album) router.pushNavigate(new MusicCollectionDetailView(getContext(), album));
-                else router.pushNavigate(new PersonalLibraryView(getContext(), platform, kind, entry));
-            });
-            if (kind == TuneWeavePersonalLibrary.Kind.SUBMISSIONS && submissionDeletionSupported) {
-                Button delete = new Button(getContext());
-                delete.setText(I18n.get(MusicHud.MOD_ID + ".button.deleteSubmissionRecords"));
-                delete.setOnClickListener(v -> confirmDeleteRecords(entry));
-                AccountChrome.styleButton(delete, false);
-                delete.setTextColor(Theme.ERROR_TEXT_COLOR);
-                card.addView(delete, new LayoutParams(dp(156), LayoutParams.WRAP_CONTENT));
-            }
-            return card;
-        });
-        grid.setItems(entries); content.addView(grid, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        if (kind == TuneWeavePersonalLibrary.Kind.PURCHASED_TRACKS) {
+            renderTrackRows(entries.stream().map(TrackRow::purchase).toList());
+        } else {
+            renderCards(entries);
+        }
     }
     private void confirmDeleteRecords(TuneWeavePersonalLibrary.Entry entry) {
         var binding = tasks.capture();
@@ -230,18 +251,56 @@ public final class PersonalLibraryView extends LinearLayout implements RouterCon
         if (outcome.ownedPlaylistPresent() != null) message += " · " + I18n.get(prefix + (outcome.ownedPlaylistPresent() ? "playlistRetained" : "playlistAbsent"));
         return message + " · " + I18n.get(prefix + (outcome.published() == null ? "publicationUnknown" : outcome.published() ? "published" : "notPublished"));
     }
-    private record TrackRow(long occurrence, MusicDetail track) {}
+    record TrackRow(long occurrence, MusicDetail track, String name, String coverUrl) {
+        static TrackRow purchase(TuneWeavePersonalLibrary.Entry entry) {
+            return new TrackRow(entry.occurrence(), entry.resource() instanceof MusicDetail track ? track : null,
+                    entry.name(), entry.coverUrl());
+        }
+    }
+
     private void renderTracks(List<MusicDetail> tracks) {
-        content.removeAllViews(); ready(tracks.isEmpty());
+        content.removeAllViews();
+        ready(tracks.isEmpty());
+        renderTrackRows(java.util.stream.IntStream.range(0, tracks.size())
+                .mapToObj(i -> new TrackRow(i, tracks.get(i), "", "")).toList());
+    }
+
+    private void renderTrackRows(List<TrackRow> tracks) {
+        var binding = tasks.capture();
         var list = new ViewportListLayout<TrackRow, MusicListItem>(getContext(), new VirtualizedListLayout.Adapter<>() {
             public long idOf(TrackRow row) { return row.occurrence(); }
-            public MusicListItem createItem(ViewGroup parent) { return MusicListFactory.createItem(parent, view -> !tasks.isCurrent()); }
-            public void clearItem(MusicListItem view) { view.clearData(); view.setTag(null); }
+            public MusicListItem createItem(ViewGroup parent) {
+                var view = MusicListFactory.createItem(parent, ignored -> !tasks.isCurrent(binding));
+                TextView unavailable = new TextView(getContext());
+                unavailable.setTextSize(Theme.TEXT_SIZE_NORMAL);
+                unavailable.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+                unavailable.setSingleLine(true);
+                unavailable.setEllipsize(TextUtils.TruncateAt.END);
+                view.getInfoRow().addView(unavailable);
+                return view;
+            }
+            public void clearItem(MusicListItem view) { view.clearData(); }
             public long boundIdOf(MusicListItem view) { return view.getTag() instanceof Long id ? id : -1; }
-            public void bindItem(MusicListItem view, TrackRow row) { view.setTag(row.occurrence()); view.bindData(row.track()); }
+            public void bindItem(MusicListItem view, TrackRow row) {
+                view.bindData(row.track());
+                view.setTag(row.occurrence());
+                boolean playable = row.track() != null && row.track() != MusicDetail.NONE;
+                view.setActionButtonsVisible(playable);
+                view.setClickable(playable);
+                var info = view.getInfoRow();
+                TextView unavailable = (TextView) info.getChildAt(info.getChildCount() - 1);
+                unavailable.setVisibility(playable ? GONE : VISIBLE);
+                if (!playable) {
+                    unavailable.setText(row.name() + " · " + I18n.get(MusicHud.MOD_ID + ".library.status.unresolved"));
+                }
+                if (!row.coverUrl().isBlank() && (!playable || row.track().getAlbum().getPicUrl().isBlank())) {
+                    view.getAlbumImageView().loadUrl(row.coverUrl());
+                }
+            }
         });
-        list.setDefaultItemHeight(dp(72)); list.setAnimationsEnabled(false);
-        list.resetItems(java.util.stream.IntStream.range(0, tracks.size()).mapToObj(i -> new TrackRow(i, tracks.get(i))).toList());
+        list.setDefaultItemHeight(dp(MusicListItem.imageSize));
+        list.setStaggerNewViews(true);
+        list.resetItems(tracks);
         content.addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     }
 }

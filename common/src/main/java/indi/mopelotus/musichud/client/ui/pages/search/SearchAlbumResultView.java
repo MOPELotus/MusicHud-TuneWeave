@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.ui.pages.search;
 import icyllis.modernui.core.Context;
 import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.client.ui.components.MusicCollectionCard;
-import indi.mopelotus.musichud.client.ui.components.CollectionPreviewCard;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.pages.account.PersonalLibraryView;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePersonalLibrary;
@@ -30,17 +30,18 @@ public class SearchAlbumResultView extends WaterfallLayout {
     }
 
     private View addItem(Object item) {
-                    Context context = getContext();
-                    if (item instanceof Album album) return new MusicCollectionCard(context, album, PusherInfo.EMPTY, dp(200));
-                    var entry = (TuneWeavePersonalLibrary.Entry) item;
-                    var card = new CollectionPreviewCard(context, entry.coverUrl(), entry.name(), "", net.minecraft.client.resources.language.I18n.get(indi.mopelotus.musichud.MusicHud.MOD_ID + ".library.digital_albums"));
-                    card.setOnClickListener(view -> {
-                        if (!view.isAttachedToWindow()) return;
-                        var router = RouterContainer.getInstance();
-                        if (router != null) router.pushNavigate(new PersonalLibraryView(context,
-                                entry.platform(), TuneWeavePersonalLibrary.Kind.DIGITAL_ALBUMS, entry));
-                    });
-                    return card;
+        Context context = getContext();
+        if (item instanceof Album album) return new MusicCollectionCard(context, album, PusherInfo.EMPTY, dp(200));
+        var entry = (TuneWeavePersonalLibrary.Entry) item;
+        var card = PersonalLibraryView.digitalAlbumCard(context, entry, dp(200));
+        Object account = MusicEntityCache.captureGeneration();
+        card.setOnClickListener(view -> {
+            if (!view.isAttachedToWindow() || account != MusicEntityCache.captureGeneration()) return;
+            var router = RouterContainer.getInstance();
+            if (router != null) router.pushNavigate(new PersonalLibraryView(context,
+                    entry.platform(), TuneWeavePersonalLibrary.Kind.DIGITAL_ALBUMS, entry));
+        });
+        return card;
     }
 
     private void appendCards() {

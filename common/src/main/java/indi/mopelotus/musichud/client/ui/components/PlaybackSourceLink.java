@@ -7,9 +7,9 @@ import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
 import icyllis.modernui.widget.ImageButton;
 import icyllis.modernui.widget.ImageView;
-import icyllis.modernui.widget.Toast;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicCollection;
+import indi.mopelotus.musichud.beans.music.MusicCollections;
 import indi.mopelotus.musichud.beans.music.PlaybackSource;
 import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
@@ -44,7 +44,8 @@ public final class PlaybackSourceLink extends ImageButton {
         callbacks.next();
         source = next;
         setVisibility(source.name().isBlank() ? GONE : VISIBLE);
-        setEnabled(source.navigable());
+        // Private sources still display their redacted tooltip. open() guards navigation.
+        setEnabled(true);
         updateLabel();
     }
 
@@ -92,8 +93,9 @@ public final class PlaybackSourceLink extends ImageButton {
             if (!isAttachedToWindow()) return;
             setEnabled(true);
             if (account != MusicEntityCache.captureGeneration()) return;
-            if (error != null) {
-                ToastUtil.show(Toast.makeText(getContext(), I18n.get(MusicHud.MOD_ID + ".button.loadingError"), Toast.LENGTH_SHORT));
+            if (error != null || !MusicCollections.isUsable(collection)) {
+                ToastUtil.show(I18n.get(MusicHud.MOD_ID
+                        + (selected.kind().equals("album") ? ".text.albumLoadFailed" : ".text.playlistLoadFailed")));
                 return;
             }
             RouterContainer router = RouterContainer.getInstance();
@@ -103,7 +105,7 @@ public final class PlaybackSourceLink extends ImageButton {
 
     @Override protected void onDetachedFromWindow() {
         callbacks.next();
-        setEnabled(source.navigable());
+        setEnabled(true);
         super.onDetachedFromWindow();
     }
 }
