@@ -38,6 +38,7 @@ class MusicListItemLayoutTest {
             View action = (View) row.getClass().getMethod("addActionButton", String.class, CharSequence.class, View.OnClickListener.class)
                     .invoke(row, "unused.png", "extra", (View.OnClickListener) ignored -> clicked.incrementAndGet());
             measure(row, 400);
+            assertEquals(row.dp(16), field(row, "feeLabel").getLayoutParams().height);
             assertSame(row, actions.getParent());
             assertEquals(row.dp(40), action.getLayoutParams().width);
             measure(row, 399);
