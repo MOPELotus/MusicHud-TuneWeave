@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class UniPlaylistDirectoryTest {
     private boolean shown, current = true;
     private int loads;
-    private UniPlaylistView.DirectoryUpdates attach() {
-        return new UniPlaylistView.DirectoryUpdates(() -> current, () -> shown, () -> loads++);
+    private PlaylistDirectoryUpdates attach() {
+        return new PlaylistDirectoryUpdates(() -> current, () -> shown, () -> loads++);
     }
 
     @Test void detailEditsCoalesceWhileHiddenAndLateWritesReloadAfterReturn() {

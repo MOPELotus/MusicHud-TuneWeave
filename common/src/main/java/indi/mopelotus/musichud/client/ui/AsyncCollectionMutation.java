@@ -14,6 +14,13 @@ public final class AsyncCollectionMutation {
     public <T> boolean submit(Executor worker, Executor ui, BooleanSupplier current,
                              Supplier<T> preparedRequest, Consumer<T> commit,
                              Consumer<RuntimeException> failure, Runnable settled) {
+        return submit(worker, ui, current, preparedRequest, commit, failure, succeeded -> settled.run());
+    }
+
+    /** A request may succeed after its detail view closes. The owner can still invalidate its own data. */
+    public <T> boolean submit(Executor worker, Executor ui, BooleanSupplier current,
+                             Supplier<T> preparedRequest, Consumer<T> commit,
+                             Consumer<RuntimeException> failure, Consumer<Boolean> settled) {
         if (!busy.compareAndSet(false, true)) return false;
         try {
             worker.execute(() -> {
@@ -34,7 +41,10 @@ public final class AsyncCollectionMutation {
                             }
                         } catch (java.util.concurrent.CancellationException ignored) {
                             // Scope may expire between the validity check and atomic publication.
-                        } finally { busy.set(false); settled.run(); }
+                        } finally {
+                            busy.set(false);
+                            settled.accept(ran && problem == null);
+                        }
                     });
                 } catch (RuntimeException rejected) { busy.set(false); }
             });
