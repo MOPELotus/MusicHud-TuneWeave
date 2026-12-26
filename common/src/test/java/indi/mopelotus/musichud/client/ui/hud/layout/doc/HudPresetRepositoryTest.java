@@ -1,13 +1,16 @@
 package indi.mopelotus.musichud.client.ui.hud.layout.doc;
 
 import com.google.gson.JsonParser;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static indi.mopelotus.musichud.client.ui.hud.layout.doc.HudPresetRepository.Creation.COPY;
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,6 +21,45 @@ class HudPresetRepositoryTest {
 
     private HudPresetRepository open() {
         return new HudPresetRepository(root.resolve("layout"), HudPresetFixtures.bundled("horizontal"));
+    }
+
+    @Test void localHorizontalRemainsSelectableButCannotReplaceTheFallbackOrReceiveDefaultWrites() throws IOException {
+        Path file = Files.createDirectories(root.resolve("layout")).resolve("horizontal.json");
+        var local = HudPresetFixtures.bundled("horizontal");
+        String id = "c0000000-0000-4000-8000-000000000001";
+        local.addProperty("uuid", id);
+        Files.writeString(file, local.toString());
+        var repo = open();
+        assertEquals(id, repo.resolve("horizontal").uuid());
+        assertEquals(HudPresetResources.DEFAULT_UUID, repo.effective("missing").uuid());
+        var builtin = repo.defaultPreset();
+        assertTrue(repo.save(builtin.uuid(), builtin.document().withScale(2)));
+        assertEquals(local.toString(), Files.readString(file));
+
+        local.addProperty("parent", "c0000000-0000-4000-8000-000000000002");
+        Files.writeString(file, local.toString());
+        var broken = open();
+        assertThrows(IllegalArgumentException.class, () -> broken.resolve("horizontal"));
+        assertEquals(HudPresetResources.DEFAULT_UUID, broken.effective("horizontal").uuid());
+        assertTrue(broken.isFallback("horizontal", broken.effective("horizontal").uuid()));
+        assertEquals(2f, broken.load("missing").document().scale());
+        assertEquals(local.toString(), Files.readString(file));
+    }
+
+    @Test void exactFilenameWinsOverAnOlderAliasAndExplicitQuickControlsSurviveMigration() throws IOException {
+        var dir = Files.createDirectories(root.resolve("layout"));
+        var old = HudPresetFixtures.bundled("horizontal");
+        old.addProperty("uuid", "c0000000-0000-4000-8000-000000000001");
+        old.addProperty("legacyFilename", "target");
+        Files.writeString(dir.resolve("a.json"), old.toString());
+        var current = HudPresetFixtures.bundled("default");
+        current.add("quick", JsonParser.parseString("[]"));
+        Files.writeString(dir.resolve("target.json"), current.toString());
+        var repo = open();
+        assertNotEquals(repo.info("a").uuid(), repo.info("target").uuid());
+        assertTrue(repo.resolve("target").quick().isEmpty());
+        Files.delete(dir.resolve("target.json"));
+        assertEquals(repo.info("a").uuid(), open().info("target").uuid());
     }
 
     @Test void overridesResetWithoutChangingBundledIdentityAndCopiesRemainIndependent() {
@@ -83,8 +125,39 @@ class HudPresetRepositoryTest {
         var platform = assertInstanceOf(NodeDoc.LeafDoc.class,
                 HudLayoutEdits.findNode(repo.resolve(info.uuid()).document().root(), "platform"));
         assertEquals(HudElementKind.PLATFORM, platform.kind());
+        assertLegacyQuickControls(repo.resolve(info.uuid()));
         assertEquals(info.uuid(), JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("uuid").getAsString());
         assertNotEquals(repo.info("horizontal").uuid(), info.uuid());
+    }
+
+    @Test void failedMigrationRetainsTheLegacySelectionAndRetryCreatesWorkingQuickControls() throws IOException {
+        Path file = Files.createDirectories(root.resolve("layout")).resolve("default.json");
+        Files.writeString(file, "{");
+        AtomicReference<String> selected = new AtomicReference<>("default");
+        ClientConfig config = (ClientConfig) Proxy.newProxyInstance(ClientConfig.class.getClassLoader(),
+                new Class<?>[]{ClientConfig.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getActiveLayout" -> selected.get();
+                    case "setActiveLayout" -> { selected.set((String) args[0]); yield null; }
+                    case "isHudLayoutMigrated" -> true;
+                    case "setHudLayoutMigrated", "save" -> null;
+                    default -> throw new AssertionError(method);
+                });
+        var repo = open();
+        assertFalse(repo.migrateLegacyDefault(config));
+        assertTrue(repo.isFallback(selected.get(), repo.effective(selected.get()).uuid()));
+        assertEquals("default", selected.get());
+        assertEquals("{", Files.readString(file));
+        Files.delete(file);
+        assertTrue(repo.migrateLegacyDefault(config));
+        assertFalse(repo.isFallback(selected.get(), repo.effective(selected.get()).uuid()));
+        assertLegacyQuickControls(open().resolve(selected.get()));
+    }
+
+    private static void assertLegacyQuickControls(PresetDraft draft) {
+        assertEquals(List.of(new PresetDraft.Key("", "scale"), new PresetDraft.Key("root", "width"),
+                new PresetDraft.Key("root", "radius"), new PresetDraft.Key("lyrics", "visible"),
+                new PresetDraft.Key("lyrics", "visibleWhen")),
+                draft.quick().asList().stream().map(item -> PresetDraft.Key.of(item.getAsJsonObject())).toList());
     }
 
     @Test void symlinksCannotRedirectExistingPresetWritesOrDeletes() throws IOException {

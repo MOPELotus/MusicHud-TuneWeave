@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -128,9 +127,8 @@ public final class PresetBrowser {
         flushPendingSave();
         repo = repository;
         String requested = config.getActiveLayout();
-        var info = repo.info(requested);
         active = repo.effective(requested).uuid();
-        fallback = info == null || !active.equals(info.uuid());
+        fallback = repo.isFallback(requested, active);
         if (!fallback && !active.equals(requested)) {
             config.setActiveLayout(active);
             config.save();
@@ -487,7 +485,7 @@ public final class PresetBrowser {
             return;
         }
         activate(repo.info(active) != null ? active : info.parent() != null ? info.parent() :
-                Objects.requireNonNull(repo.info(HudPresetRepository.DEFAULT_ID)).uuid(), true);
+                repo.defaultPreset().uuid(), true);
     }
 
     private void error() {
