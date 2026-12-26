@@ -151,4 +151,16 @@ class VerifiedLoginCommitTest {
         assertEquals(1, f.newLoginWrites);
         assertEquals(0, f.rotationWrites);
     }
+
+    @Test void supplementalProfileMustBelongToTheAuthenticatedUser() {
+        var f = new Fixture();
+        f.profileUser = "user-1";
+        f.rotateCandidate = true;
+        f.enrichProfile = true;
+        var before = Map.copyOf(f.accounts);
+        assertThrows(TuneWeaveApiClient.TuneWeaveException.class, f::login);
+        assertEquals(before, f.accounts);
+        assertEquals(0, f.newLoginWrites + f.rotationWrites);
+        assertNull(f.auth.cachedSession(PLATFORM));
+    }
 }
