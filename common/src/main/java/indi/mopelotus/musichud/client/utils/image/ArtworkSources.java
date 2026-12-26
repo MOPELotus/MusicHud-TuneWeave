@@ -14,7 +14,7 @@ final class ArtworkSources {
     private static final Pattern QQ = Pattern.compile(
             "(/music/photo_new/T00[12]R)([1-9][0-9]{1,3})x\\2(M000[a-zA-Z0-9]{14}(?:_[0-9]+)?\\.jpg)");
     private static final Pattern BILI = Pattern.compile(
-            "(/bfs/archive/[0-9a-fA-F]{32,64}\\.(?:jpg|jpeg|png|webp))(?:@[1-9][0-9]{0,3}w_[1-9][0-9]{0,3}h(?:_1c)?(?:\\.webp)?)?");
+            "(/bfs/archive/[0-9a-fA-F]{32,64}\\.(?:jpg|jpeg|png|webp))(?:@([1-9][0-9]{0,3})w_([1-9][0-9]{0,3})h(?:_1c)?(?:\\.webp)?)?");
     private static final Pattern KUGOU = Pattern.compile(
             "(/(?:stdmusic|soft/collection|custom|uploadpic/softhead)/)([1-9][0-9]{1,3})(/[0-9]{8}/[a-zA-Z0-9_-]+\\.(?:jpg|jpeg|png|webp))");
     private static final Pattern KUWO = Pattern.compile(
@@ -42,9 +42,11 @@ final class ArtworkSources {
         String path = uri.getRawPath();
         String origin = uri.getScheme() + "://" + uri.getRawAuthority();
         String query = uri.getRawQuery();
-        if (NETEASE.matcher(host).matches() && (query == null || PARAM.matcher(query).matches())) {
+        if (NETEASE.matcher(host).matches()) {
+            var param = query == null ? null : PARAM.matcher(query);
+            if (param != null && !param.matches()) return List.of(source);
             String base = origin + path;
-            return sizes(source, null, n -> base + "?param=" + n + "y" + n, 2048, 1600, 1024, 640, 320);
+            return sizes(source, param == null ? null : param.group(1), n -> base + "?param=" + n + "y" + n, 2048, 1600, 1024, 640, 320);
         }
         if (query != null) return List.of(source);
         if (host.equals("y.gtimg.cn")) {
@@ -57,8 +59,10 @@ final class ArtworkSources {
                 String full = origin + m.group(1);
                 var urls = new LinkedHashSet<String>();
                 urls.add(full);
-                for (int n : new int[]{2048, 1600, 1024, 640, 320}) urls.add(full + "@" + n + "w_" + n + "h");
-                urls.add(source);
+                // The square fallback boxes constrain the longest edge, including portrait covers.
+                int edge = m.group(2) == null ? 0 : Math.max(Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
+                urls.addAll(sizes(source, edge, n -> full + "@" + n + "w_" + n + "h",
+                        2048, 1600, 1024, 640, 320));
                 return List.copyOf(urls);
             }
         } else if (host.equals("imge.kugou.com") || host.equals("imgessl.kugou.com")
@@ -82,8 +86,11 @@ final class ArtworkSources {
     }
 
     private static List<String> sizes(String source, String supplied, IntFunction<String> format, int... sizes) {
+        return sizes(source, supplied == null ? 0 : Integer.parseInt(supplied), format, sizes);
+    }
+
+    private static List<String> sizes(String source, int suppliedSize, IntFunction<String> format, int... sizes) {
         var urls = new LinkedHashSet<String>();
-        int suppliedSize = supplied == null ? 0 : Integer.parseInt(supplied);
         for (int size : sizes) {
             if (suppliedSize >= size && suppliedSize <= 2048) urls.add(source);
             urls.add(format.apply(size));
