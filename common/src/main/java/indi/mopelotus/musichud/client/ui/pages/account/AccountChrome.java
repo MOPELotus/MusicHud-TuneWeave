@@ -69,6 +69,11 @@ public final class AccountChrome {
                 .build().applyBackgroundTo(button);
     }
 
+    static String trackCount(int count) {
+        String key = count == 1 ? ".text.platformPlaylist.singleTrack" : ".text.platformPlaylist.trackCount";
+        return I18n.get(MusicHud.MOD_ID + key).replace("{}", Integer.toString(count));
+    }
+
     static LinearLayout toolbar(Context context, String title, Runnable onRefresh) {
         TextView label = new TextView(context);
         label.setText(title);
