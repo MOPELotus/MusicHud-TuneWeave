@@ -112,21 +112,20 @@ public class LyricLine implements Comparable<LyricLine> {
         return bodyLines > 1;
     }
 
-    public void parsePhrases() {
+    // The HUD and the ModernUI panel can construct their sweeps concurrently from the same snapshot.
+    public synchronized void parsePhrases() {
         if (!phraseParsed) {
             forceParsePhrases();
         }
     }
 
-    public void forceParsePhrases() {
-        phraseParsed = true;
+    public synchronized void forceParsePhrases() {
+        phraseParsed = false;
         spannableString = new SpannableString(getText());
-        phrases = new ArrayList<>();
-        phraseEndDurationMap = new LinkedHashMap<>();
+        int size = wordByWord && phraseEndingOffsetMap != null ? phraseEndingOffsetMap.size() : 0;
+        phrases = new ArrayList<>(size);
+        phraseEndDurationMap = new LinkedHashMap<>(size);
         if (wordByWord && phraseEndingOffsetMap != null) {
-            int size = phraseEndingOffsetMap.size();
-            phraseEndDurationMap = new LinkedHashMap<>(size);
-            phrases = new ArrayList<>(size);
             int lastPhraseEnd = 0;
             Duration lastEndTime = getStartTime();
             int textLength = spannableString.length();
@@ -177,6 +176,7 @@ public class LyricLine implements Comparable<LyricLine> {
             }
         }
         if (phrases.isEmpty()) wordByWord = false;
+        phraseParsed = true;
     }
 
     // 二分查找第一个结束时间 > playedDuration 的短语索引
