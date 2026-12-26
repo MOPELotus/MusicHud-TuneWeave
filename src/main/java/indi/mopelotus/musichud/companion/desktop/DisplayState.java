@@ -12,10 +12,11 @@ record DisplayState(long generation, long sequence, long receivedNanos, boolean 
         var nextFrame = switch (message.kind()) {
             case FRAME -> message;
             case CLEAR -> null;
-            case STATUS -> frame;
+            // A delayed heartbeat carries no pixels. Once hidden, wait for a fresh frame.
+            case STATUS -> expired(now) ? null : frame;
         };
         return new DisplayState(message.generation(), message.sequence(), now, message.locked(), nextFrame);
     }
 
-    boolean expired(long now) { return receivedNanos == 0 || now - receivedNanos > 2_000_000_000L; }
+    boolean expired(long now) { return generation < 0 || now - receivedNanos > 2_000_000_000L; }
 }

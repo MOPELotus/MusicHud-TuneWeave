@@ -20,6 +20,27 @@ class DisplayStateTest {
         assertSame(state, state.accept(frame, 4));
         assertSame(state, state.accept(message(CompanionWire.Kind.FRAME, 2, 4, false), 5));
     }
+    @Test void aLateHeartbeatCannotBringBackAnExpiredFrame() {
+        var first = message(CompanionWire.Kind.FRAME, 1, 1, false);
+        var current = DisplayState.empty().accept(first, 10);
+        long resumed = 2_000_000_011L;
+        assertTrue(current.expired(resumed));
+        var heartbeat = current.accept(message(CompanionWire.Kind.STATUS, 1, 2, true), resumed);
+        assertTrue(heartbeat.locked());
+        assertNull(heartbeat.frame());
+        assertSame(heartbeat, heartbeat.accept(first, resumed + 1));
+        var next = message(CompanionWire.Kind.FRAME, 1, 3, false);
+        assertSame(next, heartbeat.accept(next, resumed + 2).frame());
+    }
+
+    @Test void aValidFrameCanArriveAtTheMonotonicClockOrigin() {
+        var first = message(CompanionWire.Kind.FRAME, 1, 1, false);
+        var state = DisplayState.empty().accept(first, 0);
+        assertFalse(state.expired(0));
+        assertSame(first, state.accept(message(CompanionWire.Kind.STATUS, 1, 2, true), 2_000_000_000L).frame());
+        assertTrue(DisplayState.empty().expired(0));
+    }
+
     @Test void disconnectedAndExpiredStatesAreLockedOrHidden() {
         assertTrue(DisplayState.empty().locked());
         var state = DisplayState.empty().accept(message(CompanionWire.Kind.FRAME, 1, 1, false), 10);
