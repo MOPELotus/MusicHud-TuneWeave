@@ -213,6 +213,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         } else {
             typeText.setText(typeLabel);
         }
+        platformIcon.bindCollection(collection);
         nameView.setText(collection.getName());
 
         musicTrackCountView.setVisibility(GONE);

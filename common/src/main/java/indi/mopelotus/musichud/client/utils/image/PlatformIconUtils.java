@@ -49,10 +49,19 @@ public final class PlatformIconUtils {
         return "video".equals(detail.getSourceKind()) ? TuneWeavePlatform.BILIBILI : null;
     }
 
-    private static TuneWeavePlatform fromReference(String reference) {
+    public static TuneWeavePlatform fromReference(String reference) {
         if (reference == null) return null;
+        if (reference.equals("account:favorites:bilibili")) return TuneWeavePlatform.BILIBILI;
+        String favorites = "account:favorite_tracks:";
+        if (reference.startsWith(favorites)) {
+            String name = reference.substring(favorites.length());
+            for (TuneWeavePlatform platform : TuneWeavePlatform.values()) {
+                if (platform.apiName().equals(name)) return platform;
+            }
+            return null;
+        }
         int separator = reference.indexOf(':');
-        if (separator <= 0) return null;
+        if (separator <= 0 || reference.substring(separator + 1).isBlank()) return null;
         String prefix = reference.substring(0, separator).trim().toLowerCase(java.util.Locale.ROOT);
         return switch (prefix) {
             case "netease", "163" -> TuneWeavePlatform.NETEASE;

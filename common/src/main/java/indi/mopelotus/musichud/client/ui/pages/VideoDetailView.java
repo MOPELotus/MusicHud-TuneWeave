@@ -21,6 +21,7 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.List;
@@ -52,7 +53,8 @@ public final class VideoDetailView extends LinearLayout implements RouterContain
             if (tasks.isCurrent()) playAll();
         });
         playAllButton.setEnabled(false);
-        header = new PodcastMediaHeader(context, ".uniPlaylist.item.video", true, playAllButton, this::refresh);
+        header = new PodcastMediaHeader(context, ".uniPlaylist.item.video", PlatformIconUtils.platform(source),
+                true, playAllButton, this::refresh);
         header.bind(source.getName(), source.getAlbum().getThumbnailPicUrl(dp(160)), "", "");
         addView(header, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         status = PodcastMediaHeader.status(context);
