@@ -8,6 +8,25 @@ import java.util.concurrent.CompletableFuture;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PublicPlaybackStateTest {
+    @Test void queuedSwitchMessageSurvivesARefreshButNotAReplayOrDisconnect() {
+        Fixture f = new Fixture();
+        PlaybackSession first = session(1);
+        f.state.accept(first, MusicDetail.NONE);
+        var refreshed = new PlaybackSession(first.sessionId(), first.sequence(), 1, first.musicDetail(),
+                first.resourceInfo(), first.startTime());
+        f.state.accept(refreshed, MusicDetail.NONE);
+        assertTrue(f.state.isCurrentTrack(first));
+        var replay = new PlaybackSession(UUID.randomUUID(), 2, 0, first.musicDetail(), first.resourceInfo(),
+                first.startTime().plusMinutes(3));
+        f.state.accept(replay, MusicDetail.NONE);
+        assertFalse(f.state.isCurrentTrack(first));
+        assertTrue(f.state.isCurrentTrack(replay));
+        f.state.reset();
+        assertFalse(f.state.isCurrentTrack(replay));
+        f.state.accept(session(1), MusicDetail.NONE);
+        assertFalse(f.state.isCurrentTrack(first));
+    }
+
     @Test void currentWrappedTimeoutIsLoggedWithoutSecretsAndRetiredFailureIsSilent() {
         var logger = (org.apache.logging.log4j.core.Logger) indi.mopelotus.musichud.MusicHud.getLogger(PublicPlaybackState.class);
         var messages = new ArrayList<String>();
