@@ -7,6 +7,7 @@ import indi.mopelotus.musichud.utils.LegacyDataMigration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
+import java.util.ArrayDeque;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,6 +20,76 @@ class LocalUniFailureIsolationTest {
     private JsonObject track(int id) {
         return TuneWeaveUniPlaylistService.materializeLocalTrack(MusicDetail.fromTuneWeave(id, "qq:" + id,
                 "track", "Track " + id, 1000, Album.NONE, List.of()), 0);
+    }
+
+    @Test void failedEditsNeverPublishOrLeakIntoTheNextSuccessfulWrite() throws Exception {
+        var store = new LocalUniPlaylistStore();
+        String ref = "local:" + store.create("Saved", "").get("id").getAsString();
+        var posted = new ArrayDeque<Runnable>();
+        store.onDirectoryChanged(posted::add, () -> {});
+        assertThrows(IllegalArgumentException.class, () -> store.update(ref, "Invalid", "x".repeat(4001)));
+        assertEquals("Saved", store.list().getFirst().get("name").getAsString());
+        Path block = Files.createDirectory(file().resolveSibling(file().getFileName() + ".tmp"));
+        assertThrows(IllegalStateException.class, () -> store.update(ref, "Rejected", ""));
+        assertTrue(Files.isDirectory(block));
+        assertTrue(posted.isEmpty());
+        assertEquals("Saved", store.list().getFirst().get("name").getAsString());
+        Files.delete(block);
+        store.create("Next", "");
+        assertEquals("Saved", new LocalUniPlaylistStore().list().getFirst().get("name").getAsString());
+    }
+
+    @Test void unreadableNewDirectoryCannotReuseTheLastLoadedDatabase() throws Exception {
+        var store = new LocalUniPlaylistStore();
+        store.create("Previous", "");
+        Path other = Files.createDirectory(directory.resolve("other"));
+        Path target = LegacyDataMigration.uniPlaylists(other);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, "{broken");
+        MusicHud.setConfigDirectory(other);
+        assertThrows(IllegalStateException.class, store::list);
+        assertThrows(IllegalStateException.class, () -> store.create("Next", ""));
+        assertEquals("{broken", Files.readString(target));
+        MusicHud.setConfigDirectory(directory);
+        assertEquals("Previous", store.list().getFirst().get("name").getAsString());
+    }
+
+    @Test void directoryChangesAreQueuedOnlyAfterSuccessfulEditsThatAffectCards() {
+        var store = new LocalUniPlaylistStore();
+        var posted = new ArrayDeque<Runnable>();
+        var cards = new java.util.ArrayList<String>();
+        var subscription = store.onDirectoryChanged(posted::add, () -> {
+            assertFalse(Thread.holdsLock(store));
+            for (var row : store.list()) cards.add(row.get("name").getAsString() + ":" + row.get("item_count").getAsInt());
+        });
+        var doc = store.create("Old", "");
+        String ref = "local:" + doc.get("id").getAsString();
+        assertTrue(cards.isEmpty());
+        posted.remove().run();
+        store.update(ref, "New", "Updated");
+        posted.remove().run();
+        store.append(ref, List.of(track(1), track(2)));
+        posted.remove().run();
+        var ids = store.items(ref).stream().map(item -> item.get("id").getAsString()).toList();
+        store.reorder(ref, ids.reversed());
+        assertThrows(IllegalArgumentException.class, () -> store.removeItem(ref, "missing"));
+        assertTrue(posted.isEmpty());
+        store.removeItem(ref, ids.getFirst());
+        posted.remove().run();
+        assertEquals(List.of("Old:0", "New:0", "New:2", "New:1"), cards);
+        subscription.unregister();
+        store.delete(ref);
+        assertTrue(posted.isEmpty());
+    }
+
+    @Test void rejectedListenerDoesNotUndoOrMaskASuccessfulWrite() {
+        var store = new LocalUniPlaylistStore();
+        store.onDirectoryChanged(command -> { throw new java.util.concurrent.RejectedExecutionException(); }, () -> {});
+        var posted = new ArrayDeque<Runnable>();
+        store.onDirectoryChanged(posted::add, () -> {});
+        store.create("Saved", "");
+        assertEquals(1, posted.size());
+        assertEquals("Saved", new LocalUniPlaylistStore().list().getFirst().get("name").getAsString());
     }
 
     @Test void corruptSiblingsAreHiddenButSurviveUnrelatedEditsAndVisibleItemReordering() throws Exception {
