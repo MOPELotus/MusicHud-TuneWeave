@@ -4,9 +4,19 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import indi.mopelotus.musichud.beans.music.Album;
 import indi.mopelotus.musichud.beans.music.Artist;
+import indi.mopelotus.musichud.beans.music.MusicCollections;
 import indi.mopelotus.musichud.beans.music.Playlist;
+import indi.mopelotus.musichud.utils.collections.ListenerDispatch;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Shared client-side cache for materialized TuneWeave entities. */
 public final class MusicEntityCache {
@@ -18,6 +28,7 @@ public final class MusicEntityCache {
     private static final Cache<ScopedReferenceKey, Playlist> SCOPED_REFERENCE_PLAYLISTS = cache();
     private static final Cache<ScopedKey, CollectionEntry<Album>> SCOPED_ALBUMS = cache();
     private static final Cache<ScopedKey, Artist> SCOPED_ARTISTS = cache();
+    private static final Map<ScopedKey, PlaylistRead> PLAYLIST_READS = new HashMap<>();
     private static Object generation = new Object();
 
     public static synchronized Object captureGeneration() {
@@ -80,10 +91,88 @@ public final class MusicEntityCache {
                 ? entry.value() : null;
     }
 
+    /** The heart buttons, their listeners and an open detail page can all request the same playlist. */
+    static CompletableFuture<Playlist> loadPlaylist(Object expected, AccountScope scope, long id, boolean refresh,
+            Consumer<Playlist> progress, Function<Consumer<Playlist>, CompletableFuture<Playlist>> start) {
+        ScopedKey key = new ScopedKey(scope, id);
+        PlaylistRead read;
+        CompletableFuture<Playlist> subscription;
+        synchronized (MusicEntityCache.class) {
+            if (generation != expected) return CompletableFuture.failedFuture(new CancellationException());
+            if (refresh) refreshPlaylist(expected, scope, id);
+            Playlist complete = getCompletePlaylist(scope, id);
+            if (complete != null) return CompletableFuture.completedFuture(complete);
+            var active = PLAYLIST_READS.get(key);
+            if (active != null) return active.follow(progress);
+            read = new PlaylistRead(key);
+            PLAYLIST_READS.put(key, read);
+            subscription = read.follow(progress);
+        }
+        // Account preparation and provider IO must never run under the entity cache lock.
+        try {
+            start.apply(read::publishPage).whenComplete(read::finish);
+        } catch (RuntimeException failure) {
+            read.finish(null, failure);
+        }
+        return subscription;
+    }
+
+    private static final class PlaylistRead {
+        final ScopedKey key;
+        final CompletableFuture<Playlist> result = new CompletableFuture<>();
+        final List<Consumer<Playlist>> listeners = new ArrayList<>();
+        Playlist partial;
+
+        PlaylistRead(ScopedKey key) { this.key = key; }
+
+        CompletableFuture<Playlist> follow(Consumer<Playlist> listener) {
+            // Closing one view must not cancel the request used by other consumers.
+            var subscription = result.copy();
+            listeners.add(page -> {
+                if (!subscription.isDone()) listener.accept(page);
+            });
+            if (partial != null) ListenerDispatch.notifyEach(List.of(listener), next -> next.accept(partial));
+            return subscription;
+        }
+
+        void publishPage(Playlist page) {
+            synchronized (MusicEntityCache.class) {
+                if (PLAYLIST_READS.get(key) != this) throw new CancellationException("Playlist read superseded");
+                partial = page;
+                ListenerDispatch.notifyEach(List.copyOf(listeners), next -> {
+                    if (PLAYLIST_READS.get(key) == this) next.accept(page);
+                });
+            }
+        }
+
+        void finish(Playlist playlist, Throwable error) {
+            synchronized (MusicEntityCache.class) {
+                if (!PLAYLIST_READS.remove(key, this)) {
+                    error = new CancellationException("Playlist read superseded");
+                } else if (error == null) {
+                    try {
+                        MusicCollections.requireUsable(key.entityId(), Playlist.class, playlist);
+                        putPlaylist(key.scope(), playlist.getSourceRef(), playlist);
+                        putPlaylist(key.scope(), key.entityId(), playlist);
+                        putPlaylist(key.entityId(), playlist);
+                    } catch (RuntimeException invalid) {
+                        error = invalid;
+                    }
+                }
+                listeners.clear();
+                partial = null;
+            }
+            if (error == null) result.complete(playlist);
+            else result.completeExceptionally(error);
+        }
+    }
+
     /** A retry may resume an incomplete page, but must not hit the previous completed detail. */
     static synchronized void refreshPlaylist(Object expected, AccountScope scope, long id) {
         if (generation != expected) return;
-        var old = SCOPED_PLAYLISTS.asMap().remove(new ScopedKey(scope, id));
+        var key = new ScopedKey(scope, id);
+        PLAYLIST_READS.remove(key);
+        var old = SCOPED_PLAYLISTS.asMap().remove(key);
         if (old != null && !old.value().getSourceRef().isBlank()) {
             SCOPED_REFERENCE_PLAYLISTS.invalidate(new ScopedReferenceKey(scope, old.value().getSourceRef()));
         }
@@ -93,8 +182,10 @@ public final class MusicEntityCache {
         if (generation == expected) SCOPED_ALBUMS.invalidate(new ScopedKey(scope, id));
     }
 
-    public static void invalidatePlaylist(AccountScope scope, Playlist playlist) {
-        SCOPED_PLAYLISTS.invalidate(new ScopedKey(scope, playlist.getId()));
+    public static synchronized void invalidatePlaylist(AccountScope scope, Playlist playlist) {
+        var key = new ScopedKey(scope, playlist.getId());
+        PLAYLIST_READS.remove(key);
+        SCOPED_PLAYLISTS.invalidate(key);
         SCOPED_REFERENCE_PLAYLISTS.invalidate(new ScopedReferenceKey(scope, playlist.getSourceRef()));
     }
 
@@ -163,6 +254,7 @@ public final class MusicEntityCache {
     /** Drops materialized entities when the TuneWeave account scope changes. */
     public static synchronized void clear() {
         generation = new Object();
+        PLAYLIST_READS.clear();
         PLAYLISTS.invalidateAll();
         SCOPED_PLAYLISTS.invalidateAll();
         SCOPED_REFERENCE_PLAYLISTS.invalidateAll();

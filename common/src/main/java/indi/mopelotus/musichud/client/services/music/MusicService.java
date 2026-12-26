@@ -374,33 +374,28 @@ public class MusicService implements IClientMusicService {
         return loadPlaylistDetail(id, ignoreCache, ignored -> {});
     }
 
-    public CompletableFuture<Playlist> loadPlaylistDetail(long id, boolean ignoreCache, java.util.function.Consumer<Playlist> progress) {
-        Object cacheGeneration = MusicEntityCache.captureGeneration();
-        AccountScope accountScope = tuneWeave.collectionAccountScope(id, false);
-        if (ignoreCache) {
-            MusicEntityCache.refreshPlaylist(cacheGeneration, accountScope, id);
-        } else {
-            Playlist scoped = MusicEntityCache.getCompletePlaylist(accountScope, id);
-            if (scoped != null) return CompletableFuture.completedFuture(scoped);
-        }
-        if (tuneWeave.isAvailable()) {
-            if (!tuneWeave.hasPlaylist(id)) {
-                return CompletableFuture.failedFuture(new IllegalArgumentException(
-                        "Unknown TuneWeave playlist reference: " + id));
-            }
-            return CompletableFuture.supplyAsync(tuneWeave.prepareRequest(() -> tuneWeave.loadPlaylistDetail(id, ignoreCache,
-                            partial -> MusicEntityCache.publish(cacheGeneration, () -> progress.accept(partial)))), MusicHud.EXECUTOR)
-                    .thenApply(playlist -> {
-                        MusicEntityCache.publish(cacheGeneration, () -> {
-                            MusicCollections.requireUsable(id, Playlist.class, playlist);
-                            MusicEntityCache.putPlaylist(id, playlist);
-                            MusicEntityCache.putPlaylist(accountScope, id, playlist);
-                            MusicEntityCache.putPlaylist(accountScope, playlist.getSourceRef(), playlist);
-                        });
-                        return playlist;
-                    });
-        }
-        return CompletableFuture.failedFuture(new IllegalStateException("TuneWeave is unavailable"));
+    public CompletableFuture<Playlist> loadFavoritePlaylist(MusicDetail track) {
+        Object generation = MusicEntityCache.captureGeneration();
+        var platform = tuneWeave.trackPlatform(track);
+        return loadAccountPlaylists(platform, false, ignored -> {}).thenCompose(library ->
+                loadPlaylistDetail(generation, library.getLikeList().getId(), false, ignored -> {}));
+    }
+
+    public CompletableFuture<Playlist> loadPlaylistDetail(long id, boolean ignoreCache, Consumer<Playlist> progress) {
+        return loadPlaylistDetail(MusicEntityCache.captureGeneration(), id, ignoreCache, progress);
+    }
+
+    private CompletableFuture<Playlist> loadPlaylistDetail(Object generation, long id, boolean ignoreCache,
+                                                           Consumer<Playlist> progress) {
+        AccountScope scope = tuneWeave.collectionAccountScope(id, false);
+        return MusicEntityCache.loadPlaylist(generation, scope, id, ignoreCache, progress, publish -> {
+            if (!tuneWeave.isAvailable()) return CompletableFuture.failedFuture(
+                    new IllegalStateException("TuneWeave is unavailable"));
+            if (!tuneWeave.hasPlaylist(id)) return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("Unknown TuneWeave playlist reference: " + id));
+            return CompletableFuture.supplyAsync(tuneWeave.prepareRequest(() ->
+                    tuneWeave.loadPlaylistDetail(id, ignoreCache, publish)), MusicHud.EXECUTOR);
+        });
     }
 
     @Override
