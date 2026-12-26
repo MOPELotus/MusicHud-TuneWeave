@@ -1,26 +1,24 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
 import indi.mopelotus.musichud.client.ui.pages.account.AccountBaseView.Status;
+import indi.mopelotus.musichud.client.services.LoginService.RestoreState;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AccountNavigationTest {
     @Test void guestsHaveTheSamePlatformAndUniNavigationAsSavedAccounts() {
-        var guest = Status.resolve(false, false);
-        assertEquals(Status.UNLOGGED, guest);
-        assertTrue(guest.hasNavigation());
-
-        var saved = Status.resolve(true, false);
-        assertEquals(Status.LOGGED, saved);
-        assertTrue(saved.hasNavigation());
-        assertEquals(Status.LOGGED, Status.resolve(true, true));
+        for (var state : RestoreState.values()) {
+            assertEquals(Status.UNI, Status.resolve(true, false, state));
+            assertEquals(Status.UNI, Status.resolve(true, true, state));
+            assertEquals(Status.UNLOGGED, Status.resolve(false, false, state));
+        }
     }
 
-    @Test void restorationAndUnavailableScreensKeepTheirDedicatedControls() {
-        var restoring = Status.resolve(false, true);
-        assertEquals(Status.LOADING, restoring);
-        assertFalse(restoring.hasNavigation());
-        assertFalse(Status.UNAVAILABLE.hasNavigation());
+    @Test void savedCredentialsAloneCannotOpenTheLibraryDuringRestoreOrAfterFailure() {
+        assertEquals(Status.LOADING, Status.resolve(false, true, RestoreState.LOADING));
+        assertEquals(Status.FAILED, Status.resolve(false, true, RestoreState.FAILED));
+        assertEquals(Status.LOADING, Status.resolve(false, true, RestoreState.LOGGING_OUT));
+        assertEquals(Status.LOGGED, Status.resolve(false, true, RestoreState.IDLE));
     }
 }

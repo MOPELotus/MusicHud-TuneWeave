@@ -231,8 +231,6 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         if (sending || verifying) return;
         String code;
         try {
-            var current = new SmsLoginInput(phoneTextInput.getText().toString().trim(), phoneRegionInput.getText().toString().trim());
-            if (!current.equals(submittedInput)) throw new IllegalArgumentException("Phone changed");
             code = SmsLoginInput.code(codeTextInput.getText().toString());
         } catch (IllegalArgumentException error) { errorText(I18n.get(MusicHud.MOD_ID + ".text.codeFormatError")); return; }
         var body = new com.google.gson.JsonObject(); body.addProperty("code", code);
@@ -243,7 +241,10 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         if (sending || verifying) return;
         var session = challengeSession;
         var token = attempt;
-        if (session == null || session.platform() != platform || !tuneWeave.isLoginCurrent(token)) {
+        // Account selection and browser receipts must match the same phone as a direct code submission.
+        if (session == null || session.platform() != platform || !tuneWeave.isLoginCurrent(token)
+                || submittedInput == null || !submittedInput.matches(phoneTextInput.getText().toString(),
+                        phoneRegionInput.getText().toString())) {
             errorText(I18n.get(MusicHud.MOD_ID + ".text.sendCodeFirst")); return;
         }
         String action = body.has("action") ? body.get("action").getAsString() : "submit_code";
@@ -337,6 +338,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         generation = callbacks.next();
         if (browser != null) { var previous = browser; browser = null; previous.close(); }
         tuneWeave.cancelLogin(attempt); attempt = null;
+        codeTextInput.setText("");
         challengeSession = null; submittedInput = null; progress = null;
         if (verificationView != null) verificationView.clear();
         if (scheduledRefreshTask != null) { scheduledRefreshTask.stop(); scheduledRefreshTask = null; }
