@@ -75,6 +75,5 @@ public final class GuiBackground {
         setArtwork(null, false);
         RENDERER.release();
         MinecraftBackgroundTexture.clear();
-        indi.mopelotus.musichud.client.ui.hud.presentation.TrackArtworkStore.getInstance().removeHolder(RENDERER);
     }
 }
