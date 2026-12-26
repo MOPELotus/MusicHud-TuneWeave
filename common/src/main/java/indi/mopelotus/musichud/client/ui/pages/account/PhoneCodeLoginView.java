@@ -34,6 +34,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
     private final TextView messageTextView;
     private final EditText phoneRegionInput;
     private final Button sendCodeButton;
+    private final CheckBox allowAccountCreation;
     private final TuneWeavePlatform platform;
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private ZonedDateTime lastSentCodeTime;
@@ -150,6 +151,22 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         codeTextInput.setSingleLine();
         layout2.addView(codeTextInput, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
+        if (platform == TuneWeavePlatform.KUWO || platform == TuneWeavePlatform.KUGOU) {
+            allowAccountCreation = new CheckBox(context);
+            allowAccountCreation.setText(I18n.get(MusicHud.MOD_ID + ".text.login.allowAccountCreation"));
+            allowAccountCreation.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            allowAccountCreation.setTextColor(Theme.NORMAL_TEXT_COLOR);
+            allowAccountCreation.setGravity(Gravity.CENTER_VERTICAL);
+            allowAccountCreation.setMaxLines(2);
+            allowAccountCreation.setChecked(false);
+            allowAccountCreation.setOnCheckedChangeListener((button, checked) -> onCreationChoiceChanged());
+            LayoutParams creationParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            creationParams.topMargin = dp(8);
+            content.addView(allowAccountCreation, creationParams);
+        } else {
+            allowAccountCreation = null;
+        }
+
         loginButton = new Button(context);
         loginButton.setText(I18n.get(MusicHud.MOD_ID + ".button.login"));
         loginButton.setTextSize(Theme.TEXT_SIZE_LARGE);
@@ -200,17 +217,42 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         sendCodeButton.setClickable(true);
     }
 
+    private void updateCreationOption() {
+        if (allowAccountCreation != null)
+            allowAccountCreation.setEnabled(!sending && !verifying && browser == null);
+    }
+
+    private void onCreationChoiceChanged() {
+        if (attempt == null) {
+            messageTextView.setVisibility(GONE);
+            return;
+        }
+        // The provider binds consent to the SMS challenge. Keep the original resend deadline.
+        boolean countingDown = scheduledRefreshTask != null;
+        invalidateLogin();
+        if (countingDown) startCountdown(generation);
+        else setSendingButtonEnable();
+        loginButton.setClickable(true);
+        loginButton.setVisibility(VISIBLE);
+        errorText(I18n.get(MusicHud.MOD_ID + ".text.sendCodeFirst"));
+    }
+
     private void sendCode() {
         if (sending || verifying || scheduledRefreshTask != null) return;
+        boolean allowCreation = allowAccountCreation != null && allowAccountCreation.isChecked();
+        if (platform == TuneWeavePlatform.KUWO && !allowCreation) {
+            errorText(I18n.get(MusicHud.MOD_ID + ".text.login.kuwoCreationRequired"));
+            return;
+        }
         SmsLoginInput input;
         try { input = new SmsLoginInput(phoneTextInput.getText().toString().trim(), phoneRegionInput.getText().toString().trim()); }
         catch (IllegalArgumentException error) { errorText(I18n.get(MusicHud.MOD_ID + ".text.phoneFormatError")); return; }
-        boolean allowCreation = platform == TuneWeavePlatform.KUWO || platform == TuneWeavePlatform.KUGOU;
         invalidateLogin();
         submittedInput = input;
         TuneWeaveLoginAttempt token = attempt = tuneWeave.beginLogin(platform);
         long ticket = generation;
         sending = true;
+        updateCreationOption();
         setSendingButtonDisable();
         MusicHud.EXECUTOR.execute(() -> {
             try {
@@ -218,6 +260,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
                 var challenge = tuneWeave.startSmsLogin(token, input.phone(), input.countryCode(), allowCreation);
                 callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
                     sending = false;
+                    updateCreationOption();
                     if (!tuneWeave.isLoginCurrent(token)) { reset(); return; }
                     challengeSession = challenge;
                     showProgress(challenge.progress(), ticket);
@@ -255,12 +298,14 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         }
         long ticket = generation;
         verifying = true;
+        updateCreationOption();
         loginButton.setClickable(false);
         MusicHud.EXECUTOR.execute(() -> {
             try {
                 var result = tuneWeave.advanceSmsLogin(session, body);
                 callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
                     verifying = false;
+                    updateCreationOption();
                     loginButton.setClickable(true);
                     if (!tuneWeave.isLoginCurrent(token)) { reset(); return; }
                     if ("confirmed".equals(result.state())) {
@@ -278,7 +323,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         verificationView.render(value);
         loginButton.setVisibility("waiting".equals(value.state()) ? VISIBLE : GONE);
         if ("waiting".equals(value.state())) {
-            if (scheduledRefreshTask == null) { lastSentCodeTime = ZonedDateTime.now(); startCountdown(60, ticket); }
+            if (scheduledRefreshTask == null) { lastSentCodeTime = ZonedDateTime.now(); startCountdown(ticket); }
             messageTextView.setText(I18n.get(MusicHud.MOD_ID + ".text.login.smsSent"));
             messageTextView.setTextColor(Theme.SECONDARY_TEXT_COLOR); messageTextView.setVisibility(VISIBLE);
         }
@@ -290,6 +335,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         try {
             var bridge = new indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveBrowserVerification(progress.verification());
             browser = bridge;
+            updateCreationOption();
             MusicHud.EXECUTOR.execute(() -> {
                 try { bridge.openBrowser(); }
                 catch (Exception error) { bridge.close(); failed(ticket, new IllegalStateException("Cannot open verification browser")); }
@@ -297,13 +343,22 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
             bridge.receipt().whenComplete((response, error) -> callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
                 if (browser != bridge) return;
                 browser = null;
+                updateCreationOption();
                 if (error == null) {
                     var body = LoginVerificationView.action("submit_browser");
                     body.addProperty("verification_id", bridge.verificationId()); body.addProperty("response", response);
                     bridge.close(); advanceChallenge(body);
                 } else { bridge.close(); errorText(I18n.get(MusicHud.MOD_ID + ".text.login.failed")); }
             }));
-        } catch (Exception error) { errorText(I18n.get(MusicHud.MOD_ID + ".text.login.failed")); }
+        } catch (Exception error) {
+            closeBrowser();
+            updateCreationOption();
+            errorText(I18n.get(MusicHud.MOD_ID + ".text.login.failed"));
+        }
+    }
+
+    private void closeBrowser() {
+        if (browser != null) { var previous = browser; browser = null; previous.close(); }
     }
 
     private void failed(long ticket, RuntimeException error) {
@@ -312,6 +367,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
                     && LoginContinuationPolicy.canContinue(failure) && challengeSession != null && tuneWeave.isLoginCurrent(attempt);
             if (retry) {
                 sending = false; verifying = false; loginButton.setClickable(true);
+                updateCreationOption();
                 if (progress != null && "browser_verification_required".equals(progress.state())) {
                     progress = new indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginProgress("waiting", null, java.util.List.of(), null);
                     showProgress(progress, ticket);
@@ -323,9 +379,9 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         });
     }
 
-    private void startCountdown(int timeout, long ticket) {
+    private void startCountdown(long ticket) {
         scheduledRefreshTask = MusicHud.scheduleWithFixedDelay(() -> callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
-            long seconds = timeout - Duration.between(lastSentCodeTime, ZonedDateTime.now()).getSeconds();
+            long seconds = 60 - Duration.between(lastSentCodeTime, ZonedDateTime.now()).getSeconds();
             if (seconds <= 0) {
                 setSendingButtonEnable();
                 sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
@@ -336,17 +392,19 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
     private void invalidateLogin() {
         generation = callbacks.next();
-        if (browser != null) { var previous = browser; browser = null; previous.close(); }
+        closeBrowser();
         tuneWeave.cancelLogin(attempt); attempt = null;
         codeTextInput.setText("");
         challengeSession = null; submittedInput = null; progress = null;
         if (verificationView != null) verificationView.clear();
         if (scheduledRefreshTask != null) { scheduledRefreshTask.stop(); scheduledRefreshTask = null; }
         sending = false; verifying = false;
+        updateCreationOption();
     }
 
     @Override public void reset() {
         invalidateLogin();
+        if (allowAccountCreation != null) allowAccountCreation.setChecked(false);
         setSendingButtonEnable();
         sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
         loginButton.setClickable(true);
