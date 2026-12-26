@@ -139,9 +139,11 @@ public class IdlePlaySourceWidget extends LinearLayout {
                     if (expected != lifecycleGeneration || !isAttachedToWindow()) return;
                     changingMode = false;
                     syncCycleState();
-                    if (!Boolean.TRUE.equals(success)) indi.mopelotus.musichud.client.ui.ToastUtil.show(
+                    if (!Boolean.TRUE.equals(success) && layer.isInLoadError(collection.getClass(), collection.getId()))
+                        indi.mopelotus.musichud.client.ui.ToastUtil.showOnUiThread(
                             icyllis.modernui.widget.Toast.makeText(getContext(),
-                                    I18n.get(MusicHud.MOD_ID + ".text.idleSourceRecoveryFailed"), icyllis.modernui.widget.Toast.LENGTH_SHORT));
+                                    I18n.get(MusicHud.MOD_ID + ".text.idleSourceRecoveryFailed").replace("{}", collection.getName()),
+                                    icyllis.modernui.widget.Toast.LENGTH_SHORT));
                 }));
     }
 
@@ -158,7 +160,8 @@ public class IdlePlaySourceWidget extends LinearLayout {
                     if (expected != lifecycleGeneration || !isAttachedToWindow()) return;
                     changingMode = false;
                     syncCycleState();
-                    if (error != null) indi.mopelotus.musichud.client.ui.ToastUtil.show(
+                    if (error != null && scope == indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration())
+                        indi.mopelotus.musichud.client.ui.ToastUtil.showOnUiThread(
                             icyllis.modernui.widget.Toast.makeText(getContext(),
                                     I18n.get(MusicHud.MOD_ID + ".button.loadingError"), icyllis.modernui.widget.Toast.LENGTH_SHORT));
                 }));
