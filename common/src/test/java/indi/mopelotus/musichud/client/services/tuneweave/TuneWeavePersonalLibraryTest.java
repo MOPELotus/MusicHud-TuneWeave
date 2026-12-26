@@ -1,5 +1,7 @@
 package indi.mopelotus.musichud.client.services.tuneweave;
 import com.google.gson.*;
+import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,6 +50,21 @@ class TuneWeavePersonalLibraryTest {
         entry = TuneWeavePersonalLibrary.parse(new TuneWeaveEntityMapper(p -> null), TuneWeavePlatform.KUGOU,
                 TuneWeavePersonalLibrary.Kind.PURCHASED_TRACKS, 1, raw);
         assertEquals("https://example.com/purchase.png", entry.coverUrl());
+    }
+    @Test void purchaseCoverIsUsedOnlyForTheEntryWhenTrackHasAPlaceholder() {
+        var raw = JsonParser.parseString("""
+                {"track":{"ref":"kugou:7","name":"Song","duration_ms":60000},"cover_url":"http://example.test/purchase"}
+                """).getAsJsonObject();
+        var platform = TuneWeavePlatform.KUGOU;
+        var kind = TuneWeavePersonalLibrary.Kind.PURCHASED_TRACKS;
+        var entry = TuneWeavePersonalLibrary.parse(entities, platform, kind, 0, raw);
+        assertEquals("https://example.test/purchase", entry.coverUrl());
+        var mapped = (MusicDetail) entry.resource();
+        assertSame(mapped, entities.track(entities.accountScope(platform), "kugou:7"));
+        assertEquals(MusicHud.ICON_BASE64, mapped.getAlbum().getPicUrl());
+        raw.getAsJsonObject("track").addProperty("cover_url", MusicHud.ICON_BASE64);
+        raw.addProperty("cover_url", "  ");
+        assertEquals("", TuneWeavePersonalLibrary.parse(entities, platform, kind, 1, raw).coverUrl());
     }
     @Test void foreignReferencesAndInvalidNestedResourcesAreRejected() {
         var foreign = JsonParser.parseString("{\"ref\":\"netease:123\",\"name\":\"wrong\"}").getAsJsonObject();
