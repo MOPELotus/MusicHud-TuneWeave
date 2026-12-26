@@ -41,7 +41,12 @@ public final class ImageSampling {
     }
 
     public static boolean useFilter(boolean pixelArt, int width, int height, int viewWidth, int viewHeight) {
-        if (pixelArt) return !(width < viewWidth || height < viewHeight);
+        return !pixelArt || (width >= viewWidth && height >= viewHeight);
+    }
+
+    /** Preserve the existing sampling of plain images such as verification challenges. */
+    public static boolean usePlainFilter(boolean pixelArt, int width, int height, int viewWidth, int viewHeight) {
+        if (pixelArt) return useFilter(true, width, height, viewWidth, viewHeight);
         return (long) width * height >= 0.25 * viewWidth * viewHeight;
     }
 }
