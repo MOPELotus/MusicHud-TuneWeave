@@ -7,16 +7,50 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /** Loads the small branded SVGs as ModernUI textures once per client session. */
 public final class PlatformIconUtils {
     private static final Map<IconKey, Image> CACHE = new HashMap<>();
 
+    private static final Map<IconKey, CompletableFuture<byte[]>> PREPARED = new HashMap<>();
+
     private PlatformIconUtils() {
+    }
+
+    /** Decode the bundled icons during the opening animation. Only image() owns GPU resources. */
+    public static void prepare(int pixelSize) {
+        prepare(pixelSize, MusicHud.EXECUTOR);
+    }
+
+    static synchronized void prepare(int pixelSize, Executor executor) {
+        int size = Math.clamp(pixelSize, 16, 128);
+        PREPARED.keySet().removeIf(key -> key.pixelSize != size);
+        for (var platform : TuneWeavePlatform.values()) {
+            var key = new IconKey(platform, size);
+            if (CACHE.containsKey(key) || PREPARED.containsKey(key)) continue;
+            try {
+                PREPARED.put(key, CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return PlatformIconData.png(platform, size);
+                    } catch (Exception ignored) {
+                        return null; // The regular load path retries and reports failures.
+                    }
+                }, executor));
+            } catch (RejectedExecutionException stopped) {
+                return;
+            }
+        }
+    }
+
+    static synchronized byte[] takePrepared(TuneWeavePlatform platform, int size) {
+        var pending = PREPARED.remove(new IconKey(platform, size));
+        if (pending == null || pending.isCompletedExceptionally()) return null;
+        return pending.getNow(null);
     }
 
     public static synchronized Image image(TuneWeavePlatform platform, int pixelSize) {
@@ -25,7 +59,8 @@ public final class PlatformIconUtils {
         Image cached = CACHE.get(key);
         if (cached != null) return cached;
         try {
-            byte[] png = PlatformIconData.png(platform, rasterSize);
+            byte[] png = takePrepared(platform, rasterSize);
+            if (png == null) png = PlatformIconData.png(platform, rasterSize);
             if (png == null) return null;
             try (Bitmap bitmap = BitmapFactory.decodeByteArray(png, 0, png.length)) {
                 Image result = ClientGraphicsResources.createImage(bitmap);
@@ -39,6 +74,7 @@ public final class PlatformIconUtils {
     }
 
     static synchronized void clearCache() {
+        PREPARED.clear();
         CACHE.clear();
     }
 
