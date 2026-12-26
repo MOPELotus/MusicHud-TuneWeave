@@ -79,6 +79,7 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
     }
     private void begin() {
         if (busy) return;
+        if (session != null) { reset(); return; }
         String account = principal.getText().toString().trim(), secret = password.getText().toString();
         String type = TYPES[Math.clamp(principalType.getSelectedItemPosition(), 0, TYPES.length-1)];
         if (account.isBlank() || account.length()>512 || account.chars().anyMatch(Character::isISOControl)) {
@@ -94,7 +95,7 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
                 if (!service.capabilities(platform).contains("password_login")) throw new IllegalStateException(tr("text.login.noSupportedMethod"));
                 var next = service.startPasswordLogin(token, type, account, secret);
                 callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
-                    if (!service.isLoginCurrent(token)) return;
+                    if (!service.isLoginCurrent(token)) { reset(); return; }
                     session = next; present(token, next.progress());
                 });
             } catch (RuntimeException error) { failed(ticket, error); }
@@ -114,6 +115,7 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
                 var progress = service.advancePasswordLogin(captured, body);
                 callbacks.post(MuiModApi::postToUiThread, ticket, () -> {
                     if (service.isLoginCurrent(token)) present(token, progress);
+                    else reset();
                 });
             } catch (RuntimeException error) { failed(ticket, error); }
         });
@@ -123,7 +125,10 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
         try {
             if ("confirmed".equals(progress.state())) {
                 password.setText(""); LoginService.getInstance().completeTuneWeaveLogin(token, progress.profile()); reset();
-            } else { login.setText(tr("button.restartLogin")); verification.render(progress); }
+            } else {
+                login.setText(tr("button.restartLogin"));
+                verification.render(progress);
+            }
         } catch (java.util.concurrent.CancellationException stale) { reset(); }
         catch (RuntimeException malformed) { reset(); errorText(tr("text.login.failed")); }
     }
@@ -132,11 +137,17 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
             boolean retry = session != null && service.isLoginCurrent(attempt)
                     && error instanceof TuneWeaveException failure && LoginContinuationPolicy.canContinue(failure);
             if (!retry) { cancel(); verification.clear(); password.setText(""); }
-            setBusy(false); errorText(error.getMessage());
+            setBusy(false); errorText(I18n.get(LoginErrorMessages.key(error)));
         });
     }
     private void setBusy(boolean value) {
-        busy = value; login.setEnabled(!value); principalType.setEnabled(!value); principal.setEnabled(!value); password.setEnabled(!value);
+        busy = value;
+        login.setEnabled(!value);
+        // A pending challenge belongs to the submitted principal. Restart before editing it.
+        boolean editable = !value && session == null;
+        principalType.setEnabled(editable);
+        principal.setEnabled(editable);
+        password.setEnabled(editable);
     }
     private void cancel() { login.setText(tr("button.login")); generation = callbacks.next(); service.cancelLogin(attempt); attempt = null; session = null; }
     @Override public void reset() { cancel(); setBusy(false); password.setText(""); verification.clear(); message.setVisibility(GONE); }

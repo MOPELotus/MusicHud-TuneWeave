@@ -265,6 +265,10 @@ public final class TuneWeaveClientService {
         return authentication.loadSession(platform);
     }
 
+    public Supplier<TuneWeaveSession> prepareSessionLoad(TuneWeavePlatform platform) {
+        return prepareViewRequest(authentication.prepareSessionLoad(platform));
+    }
+
     public TuneWeaveSession refreshSession(TuneWeavePlatform platform) {
         return authentication.refreshSession(platform);
     }

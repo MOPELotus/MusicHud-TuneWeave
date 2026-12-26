@@ -174,6 +174,7 @@ class TuneWeaveDailyRecommendationsTest {
                         case "getTuneWeaveBaseUrl" -> "http://127.0.0.1:7832";
                         case "getDefaultMusicPlatform" -> "qq";
                         case "getTuneWeaveCredential" -> "netease".equals(args[0]) ? credential : "other-account";
+                        case "getSavedAccounts" -> List.of();
                         case "storeAccountProfile", "save" -> null;
                         default -> throw new AssertionError(method.getName());
                     });
