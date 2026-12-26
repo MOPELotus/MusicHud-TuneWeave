@@ -32,6 +32,7 @@ class SharedImageBitmapsTest {
                 return null;
             }).join());
             assertEquals(1, calls.get());
+            assertEquals(" | img: urls=1 hit=3 decode=1 promote=0 filter=1 ui=2", cache.describeCache(2));
             assertFalse(source.isClosed());
             cache.stop();
             assertFalse(small.isClosed(), "Eviction/shutdown must not close pixels borrowed by a queued UI upload");
@@ -55,6 +56,7 @@ class SharedImageBitmapsTest {
             try (Bitmap small = first.join(); Bitmap large = second.join()) {
                 assertEquals(16, small.getWidth());
                 assertEquals(32, large.getWidth());
+                assertEquals(" | img: urls=1 hit=0 decode=1 promote=0 filter=2 ui=0", cache.describeCache(0));
                 assertFalse(source.isClosed());
                 var pending = new CompletableFuture<Bitmap>();
                 var stopped = cache.loadBitmap("other", 16, 16, false, (url, box) -> pending);
