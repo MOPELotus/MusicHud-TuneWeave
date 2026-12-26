@@ -15,12 +15,17 @@ import indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
 
+import indi.mopelotus.musichud.interfaces.Unregister;
+import indi.mopelotus.musichud.utils.collections.ListenerDispatch;
+
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.bool;
 import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.elements;
@@ -36,6 +41,7 @@ final class TuneWeaveAccountService {
     private final TuneWeaveAuthenticationService authentication;
     private final TuneWeaveEntityMapper entities;
     private final Map<FavoriteKey, String> favoritePlaylistReferences = new ConcurrentHashMap<>();
+    private final List<Consumer<TuneWeavePlatform>> playlistListeners = new CopyOnWriteArrayList<>();
     private record FavoriteKey(TuneWeavePlatform platform, AccountScope account) {}
     private record PageKey(TuneWeavePlatform platform, AccountScope account, String path) {}
     private final ResumableOffsetCollection<PageKey, JsonElement> pages = new ResumableOffsetCollection<>();
@@ -69,6 +75,23 @@ final class TuneWeaveAccountService {
             if ("capability_not_supported".equals(error.getCode())) return TuneWeaveMembership.NONE;
             throw error;
         }
+    }
+
+    Unregister onPlaylistsChanged(Consumer<TuneWeavePlatform> listener) {
+        playlistListeners.add(listener);
+        return () -> playlistListeners.remove(listener);
+    }
+
+    void playlistsChanged(TuneWeavePlatform platform) {
+        var scope = entities.accountScope(platform);
+        if (platform == TuneWeavePlatform.BILIBILI) {
+            String user = "/v1/users/" + TuneWeaveApiClient.encodePathSegment("bilibili:" + scope.userId());
+            pages.invalidate(new PageKey(platform, scope, user + "/playlists/created"));
+            pages.invalidate(new PageKey(platform, scope, user + "/favorites/playlists"));
+        } else {
+            pages.invalidate(new PageKey(platform, scope, "/v1/account/playlists"));
+        }
+        ListenerDispatch.notifyEach(playlistListeners, listener -> listener.accept(platform));
     }
 
     UserCategoryPlaylists loadPlaylists() {
