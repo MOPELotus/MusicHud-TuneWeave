@@ -13,6 +13,7 @@ import icyllis.modernui.widget.EditText;
 import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
+import icyllis.modernui.widget.Toast;
 
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.api.SearchType;
@@ -23,7 +24,10 @@ import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePodcast;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveSearchPage;
+import indi.mopelotus.musichud.client.ui.ClientViewTasks;
+import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.ToastUtil;
 import indi.mopelotus.musichud.client.ui.components.PlatformDropdown;
 import indi.mopelotus.musichud.client.ui.components.SegmentedBar;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
@@ -32,6 +36,7 @@ import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.interfaces.Unregister;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
 import lombok.Data;
@@ -58,13 +63,14 @@ public class SearchView extends FrameLayout {
     private final Map<SearchType, SearchMeta> searchMetas = new HashMap<>();
     @Getter
     private final HashSet<Consumer<SearchMeta>> searchRefreshListeners = new HashSet<>();
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private LinearLayout topBar;
     private FrameLayout tabSlot;
     private EditText searchTextInput;
     private PlatformDropdown platformSelector;
     private SearchResultTabPage searchResultTabPage;
-    private Object capabilityRequest;
+    private final ScopedViewTasks capabilities = ClientViewTasks.create();
+    private Unregister loginChanges;
+    private SearchType restoreType;
     private TextView capabilityStatus;
     @Getter
     private String searchText;
@@ -77,7 +83,7 @@ public class SearchView extends FrameLayout {
     }
 
     public void refresh() {
-        capabilityRequest = null;
+        if (isAttachedToWindow()) capabilities.attach();
         cancelSearches();
         Context context = getContext();
         removeAllViews();
@@ -88,8 +94,9 @@ public class SearchView extends FrameLayout {
         searchTextInput = null;
         searchResultTabPage = null;
 
+        ClientConfig clientConfig = ClientConfig.getInstance();
         boolean enabled = clientConfig.getEnable();
-        if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
+        if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED && !clientConfig.getEnableIsolatedMode() || !enabled) {
             TextView textView = Theme.getNotificationTextView(context, enabled);
             addView(textView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
             return;
@@ -155,7 +162,10 @@ public class SearchView extends FrameLayout {
             return false;
         });
         searchButton.setOnClickListener((v) -> refreshSearch(true));
-        platformSelector.setOnPlatformSelectedListener(platform -> loadSearchCapabilities());
+        platformSelector.setOnPlatformSelectedListener(platform -> {
+            restoreType = null;
+            loadSearchCapabilities();
+        });
         if (isAttachedToWindow()) loadSearchCapabilities();
 
     }
@@ -182,19 +192,50 @@ public class SearchView extends FrameLayout {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         instance = this;
-        post(() -> { if (instance == this && isAttachedToWindow() && platformSelector != null) loadSearchCapabilities(); });
+        capabilities.attach();
+        loginChanges = ClientViewTasks.refreshOnLogin(capabilities, this::refreshAccountIfShown);
+        var attached = capabilities.capture();
+        post(() -> {
+            if (capabilities.capture() == attached) loadSearchCapabilities();
+        });
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) refreshAccountIfShown();
+    }
+
+    private void refreshAccountIfShown() {
+        // RouterContainer keeps hidden root pages attached, including their old results.
+        if (!needsAccountRefresh(capabilities, isShown())) return;
+        if (searchResultTabPage != null) restoreType = searchResultTabPage.currentSearchType();
+        loadSearchCapabilities();
+    }
+
+    static boolean needsAccountRefresh(ScopedViewTasks tasks, boolean shown) {
+        return shown && tasks != null && tasks.capture() != null && !tasks.isCurrent();
+    }
+
+    static int restoredTab(List<SearchType> types, SearchType previous) {
+        return previous == null ? 0 : Math.max(0, types.indexOf(previous));
     }
 
     @Override protected void onDetachedFromWindow() {
-        capabilityRequest = null;
-        if (instance == this) instance = null;
+        capabilities.detach();
+        if (loginChanges != null) {
+            loginChanges.unregister();
+            loginChanges = null;
+        }
+        if (instance == this) {
+            instance = null;
+            SearchResultTabPage.clearCachedResults();
+        }
         cancelSearches();
         super.onDetachedFromWindow();
     }
 
     private void loadSearchCapabilities() {
         if (instance != this || !isAttachedToWindow() || capabilityStatus == null) return;
-        Object ticket = capabilityRequest = new Object();
         cancelSearches();
         if (searchResultTabPage != null) {
             searchResultTabPage.clearResult();
@@ -211,39 +252,34 @@ public class SearchView extends FrameLayout {
         capabilityStatus.setVisibility(VISIBLE);
         capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".text.loading"));
         TuneWeavePlatform platform = platformSelector.getSelectedPlatform();
-        var service = TuneWeaveClientService.getInstance();
-        var request = service.prepareViewRequest(() -> service.capabilities(platform));
-        MusicHud.EXECUTOR.execute(() -> {
-            try {
-                var capabilities = request.get();
-                var types = SearchPlatformPolicy.types(capabilities, platform);
-                MuiModApi.postToUiThread(() -> {
-                    if (instance != this || !isAttachedToWindow() || capabilityRequest != ticket) return;
-                    capabilityStatus.setVisibility(types.isEmpty() ? VISIBLE : GONE);
-                    capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".text.platformUnavailable"));
-                    if (types.isEmpty()) return;
-                    searchResultTabPage = new SearchResultTabPage(getContext(), this, types);
-                    SegmentedBar tabs = new SegmentedBar(getContext());
-                    tabs.setClickable(true);
-                    styleBar(tabs);
-                    searchResultTabPage.bindBar(tabs, platform == TuneWeavePlatform.BILIBILI);
-                    tabSlot.addView(tabs, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-                    tabSlot.setVisibility(VISIBLE);
-                    // Render results before both floating panels so they can sample the list.
-                    addView(searchResultTabPage, 0, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
-                    refreshSearch(true);
-                });
-            } catch (RuntimeException failure) {
-                MuiModApi.postToUiThread(() -> {
-                    if (instance != this || !isAttachedToWindow() || capabilityRequest != ticket) return;
-                    capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".button.loadingError"));
-                });
-            }
+        capabilities.<List<SearchType>>load(ignored -> SearchPlatformPolicy.types(
+                TuneWeaveClientService.getInstance().capabilities(platform), platform), types -> {
+            if (instance != this) return;
+            capabilityStatus.setVisibility(types.isEmpty() ? VISIBLE : GONE);
+            capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".text.platformUnavailable"));
+            if (types.isEmpty()) return;
+            searchResultTabPage = new SearchResultTabPage(getContext(), this, types);
+            SegmentedBar tabs = new SegmentedBar(getContext());
+            tabs.setClickable(true);
+            styleBar(tabs);
+            int index = restoredTab(types, restoreType);
+            restoreType = null;
+            if (index > 0) searchResultTabPage.getPager().setCurrentItem(index, false);
+            searchResultTabPage.bindBar(tabs, platform == TuneWeavePlatform.BILIBILI);
+            tabs.setSelectedIndex(searchResultTabPage.getPager().getCurrentItem(), false);
+            tabSlot.addView(tabs, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            tabSlot.setVisibility(VISIBLE);
+            // Render results before both floating panels so they can sample the list.
+            addView(searchResultTabPage, 0, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            refreshSearch(true);
+        }, failure -> {
+            if (instance == this) capabilityStatus.setText(I18n.get(MusicHud.MOD_ID + ".button.loadingError"));
         });
     }
 
     public void refreshSearch(boolean force) {
         if (searchResultTabPage == null || searchTextInput == null) return;
+        if (!capabilities.isCurrent()) { refreshAccountIfShown(); return; }
         searchText = searchTextInput.getText().toString().trim();
         if (searchText.isEmpty()) return;
         SearchType searchType = searchResultTabPage.currentSearchType();
@@ -265,6 +301,7 @@ public class SearchView extends FrameLayout {
 
     public void loadMoreSearchResult() {
         if (searchResultTabPage == null) return;
+        if (!capabilities.isCurrent()) { refreshAccountIfShown(); return; }
         SearchType searchType = searchResultTabPage.currentSearchType();
         if (searchType == null) return;
         SearchMeta searchMeta = searchMetas.get(searchType);
@@ -330,31 +367,16 @@ public class SearchView extends FrameLayout {
     private void handleSearchFailure(SearchType searchType, Throwable failure) {
         SearchMeta searchMeta = searchMetas.get(searchType);
         if (searchMeta == null) return;
-        searchMeta.failureMessage = searchFailureMessage(failure);
+        searchMeta.failureMessage = SearchErrors.key(failure);
         CompletableFuture<CompletingType> pendingFuture = searchMeta.pendingFuture;
-        if (pendingFuture != null) {
-            pendingFuture.complete(CompletingType.FAILED);
-        }
-        indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(List.copyOf(searchRefreshListeners), listener -> listener.accept(searchMeta));
         searchMeta.pendingFuture = null;
+        if (pendingFuture != null) pendingFuture.complete(CompletingType.FAILED);
+        ToastUtil.showOnUiThread(Toast.makeText(getContext(), I18n.get(searchMeta.failureMessage), Toast.LENGTH_SHORT));
     }
 
     public String searchFailureMessage(SearchType searchType) {
         SearchMeta meta = searchMetas.get(searchType);
         return meta == null || meta.failureMessage == null ? null : meta.failureMessage;
-    }
-
-    private static String searchFailureMessage(Throwable failure) {
-        Throwable current = failure;
-        while (current != null) {
-            if (current instanceof indi.mopelotus.musichud.server.api.tuneweave.TuneWeaveApiClient.TuneWeaveException error) {
-                if (error.getStatusCode() == 429 || "rate_limited".equals(error.getCode())) return "musichud_tuneweave.text.rateLimited";
-                if (error.getStatusCode() == 401 || "authentication_required".equals(error.getCode())) return "musichud_tuneweave.text.loginRequired";
-                break;
-            }
-            current = current.getCause();
-        }
-        return "musichud_tuneweave.button.loadingError";
     }
 
     public void setSearchMusicResult(int offset, List<MusicDetail> result) {

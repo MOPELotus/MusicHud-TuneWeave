@@ -56,7 +56,7 @@ public class SearchResultTabPage extends FrameLayout {
             });
         }
 
-        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        addView(pager, new LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP));
 
         addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
@@ -68,7 +68,6 @@ public class SearchResultTabPage extends FrameLayout {
                 if (pager.getAdapter() instanceof ResultAdapter adapter) {
                     adapter.unregisterAllListeners();
                 }
-
             }
         });
     }
@@ -96,15 +95,17 @@ public class SearchResultTabPage extends FrameLayout {
         pager.addOnPageChangeListener(new ViewPager.OnPageChangeListener() {
             @Override public void onPageSelected(int position) {
                 bar.setSelectedIndex(position, true);
-                if (isAttachedToWindow() && SearchView.getInstance() == owner) {
+                MuiModApi.postToUiThread(() -> {
+                    if (!isAttachedToWindow() || SearchView.getInstance() != owner
+                            || pager.getCurrentItem() != position) return;
                     owner.showSearchHint(labels.get(position));
                     owner.refreshSearch(false);
-                }
+                });
             }
         });
     }
 
-    void setContentTopInset(int inset) {
+    public void setContentTopInset(int inset) {
         if (inset == contentTopInset) return;
         contentTopInset = inset;
         for (int i = 0; i < pager.getChildCount(); i++) {
@@ -113,8 +114,10 @@ public class SearchResultTabPage extends FrameLayout {
     }
 
     private void applyInsets(ClampingScrollView scroll) {
-        scroll.setPadding(dp(8), contentTopInset, dp(8), dp(12));
-        scroll.setClipToPadding(false);
+        if (scroll.getPaddingTop() != contentTopInset) {
+            scroll.setPadding(scroll.getPaddingLeft(), contentTopInset,
+                    scroll.getPaddingRight(), scroll.getPaddingBottom());
+        }
     }
 
     public SearchType currentSearchType() {
@@ -161,10 +164,11 @@ public class SearchResultTabPage extends FrameLayout {
 
             ClampingScrollView sv = new ClampingScrollView(context);
             sv.setTag(position);
+            sv.setClipToPadding(false);
             applyInsets(sv);
 
             ProgressBar loadingMoreProgressBar = new ProgressBar(context);
-            loadingMoreProgressBar.setVisibility(GONE);
+            loadingMoreProgressBar.setVisibility(INVISIBLE);
             loadingMoreProgressBar.setIndeterminate(true);
 
             TextView noMoreResultText = new TextView(getContext());
@@ -172,15 +176,14 @@ public class SearchResultTabPage extends FrameLayout {
             noMoreResultText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
             noMoreResultText.setTextSize(Theme.TEXT_SIZE_NORMAL);
             noMoreResultText.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            noMoreResultText.setVisibility(GONE);
+            noMoreResultText.setVisibility(INVISIBLE);
             noMoreResultText.setOnClickListener(view -> {
-                if (SearchView.getInstance() == owner) owner.loadMoreSearchResult();
+                if (isAttachedToWindow() && SearchView.getInstance() == owner
+                        && pager.getCurrentItem() == position) owner.loadMoreSearchResult();
             });
 
             sv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-                if (scrollY > oldScrollY) {
-                    checkInfiniteScroll(scrollY, sv);
-                }
+                checkInfiniteScroll(scrollY, sv);
             });
             container.addView(sv);
 
@@ -199,7 +202,7 @@ public class SearchResultTabPage extends FrameLayout {
                     if (pendingFuture == null) {
                         String failure = searchMeta.getFailureMessage();
                         noMoreResultText.setText(I18n.get(failure == null ? endMessage(searchType) : failure));
-                        noMoreResultText.setVisibility(failure != null || !searchMeta.isMayHasMore() ? VISIBLE : GONE);
+                        noMoreResultText.setVisibility(failure != null || !searchMeta.isMayHasMore() ? VISIBLE : INVISIBLE);
                     }
                 }
             };
@@ -242,7 +245,7 @@ public class SearchResultTabPage extends FrameLayout {
                 int maxScroll = Math.max(0, contentHeight - viewHeight);
                 int threshold = sv.dp(100);
 
-                if (maxScroll - scrollY <= threshold) {
+                if (maxScroll - scrollY <= threshold && owner.searchFailureMessage(currentSearchType()) == null) {
                     owner.loadMoreSearchResult();
                 }
             }
@@ -255,16 +258,16 @@ public class SearchResultTabPage extends FrameLayout {
 
         private void checkFuture(TextView noMore, ProgressBar loading, CompletableFuture<SearchView.CompletingType> future, SearchType searchType) {
             loading.setTag(future);
-            if (future == null) { loading.setVisibility(GONE); return; }
-            loading.setVisibility(future.isDone() ? GONE : VISIBLE);
-            noMore.setVisibility(GONE);
+            if (future == null) { loading.setVisibility(INVISIBLE); return; }
+            loading.setVisibility(future.isDone() ? INVISIBLE : VISIBLE);
+            noMore.setVisibility(INVISIBLE);
             future.whenComplete((result, error) -> MuiModApi.postToUiThread(() -> {
                 if (SearchView.getInstance() != owner || !loading.isAttachedToWindow() || loading.getTag() != future) return;
-                loading.setVisibility(GONE);
+                loading.setVisibility(INVISIBLE);
                 boolean failed = error != null || result == SearchView.CompletingType.FAILED;
                 String failureText = failed ? owner.searchFailureMessage(searchType) : null;
                 noMore.setText(I18n.get(failureText == null ? endMessage(searchType) : failureText));
-                noMore.setVisibility(failed || result == SearchView.CompletingType.NO_MORE_RESULT ? VISIBLE : GONE);
+                noMore.setVisibility(failed || result == SearchView.CompletingType.NO_MORE_RESULT ? VISIBLE : INVISIBLE);
             }));
         }
 
