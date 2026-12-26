@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 
@@ -32,37 +33,47 @@ final class SharedImageBitmaps {
     private final AtomicLong cacheDerivations = new AtomicLong();
     private volatile boolean stopped;
     private final Object lifecycle = new Object();
+    private final Executor worker;
+
+    SharedImageBitmaps(Executor worker) {
+        this.worker = worker;
+    }
 
     CompletableFuture<Bitmap> loadBitmap(String url, int minW, int minH, boolean squareCrop,
                                          BiFunction<String, Integer, CompletableFuture<Bitmap>> decode) {
         int requestW = Math.max(1, minW);
         int requestH = Math.max(1, minH);
+        // UrlImageView requests pixels during pre-draw. Even a cache hit may need a full-size
+        // box filter, so never run it or wait for another variant on the UI thread.
+        return source(url, decode).thenApplyAsync(entry -> {
+            synchronized (entry) {
+                if (stopped) throw new CancellationException("Artwork is shutting down");
+                return borrow(url, entry, requestW, requestH, squareCrop);
+            }
+        }, worker);
+    }
+
+    private CompletableFuture<SourceEntry> source(String url,
+            BiFunction<String, Integer, CompletableFuture<Bitmap>> decode) {
         SourceEntry cached;
         synchronized (lifecycle) {
             if (stopped) return CompletableFuture.failedFuture(new CancellationException("Artwork is shutting down"));
             cached = sources.getIfPresent(url);
         }
         if (cached != null) {
-            synchronized (cached) {
-                cacheHits.incrementAndGet();
-                return CompletableFuture.completedFuture(borrow(url, cached, requestW, requestH, squareCrop));
-            }
+            cacheHits.incrementAndGet();
+            return CompletableFuture.completedFuture(cached);
         }
         return decodes.get(url, () -> {
             cacheDecodes.incrementAndGet();
-            return decode.apply(url, CANONICAL_MAX).thenApply(bitmap -> {
+            return decode.apply(url, CANONICAL_MAX).thenApplyAsync(bitmap -> {
                 SourceEntry loaded = new SourceEntry();
                 loaded.pixelArt = ImageSampling.isPixelArt(bitmap);
                 loaded.canonical = ImageDownscale.resize(bitmap, CANONICAL_MAX, CANONICAL_MAX, false);
                 loaded.canonicalBytes = (long) loaded.canonical.getWidth() * loaded.canonical.getHeight() * 4;
                 publish(url, loaded);
                 return loaded;
-            });
-        }).thenApply(entry -> {
-            synchronized (entry) {
-                if (stopped) throw new CancellationException("Artwork is shutting down");
-                return borrow(url, entry, requestW, requestH, squareCrop);
-            }
+            }, worker);
         });
     }
 
@@ -88,7 +99,12 @@ final class SharedImageBitmaps {
         for (Bitmap variant : entry.derived.values()) {
             entry.derivedBytes += (long) variant.getWidth() * variant.getHeight() * 4;
         }
-        publish(url, entry);
+        // A queued filter may finish after eviction and a fresh decode of the same URL.
+        // Refresh the weight only if this is still the cached entry.
+        synchronized (lifecycle) {
+            if (stopped) throw new CancellationException("Artwork is shutting down");
+            sources.asMap().replace(url, entry, entry);
+        }
         return derived;
     }
 
@@ -107,8 +123,8 @@ final class SharedImageBitmaps {
 
     boolean isPixelArt(String url) {
         SourceEntry entry = sources.getIfPresent(url);
-        if (entry == null) return false;
-        synchronized (entry) { return entry.pixelArt; }
+        // Set before publication and never changed by a derived-size filter.
+        return entry != null && entry.pixelArt;
     }
 
     void stop() {
