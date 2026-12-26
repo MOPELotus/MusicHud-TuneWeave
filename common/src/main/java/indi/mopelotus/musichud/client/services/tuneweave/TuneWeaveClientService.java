@@ -109,8 +109,12 @@ public final class TuneWeaveClientService {
         });
     }
 
+    public TuneWeavePlatform trackPlatform(MusicDetail track) {
+        return TuneWeaveReference.platformOrDefault(track.getSourceRef(), gateway.defaultPlatform());
+    }
+
     public Supplier<Playlist> prepareFavoritePlaylist(MusicDetail track) {
-        TuneWeavePlatform platform = TuneWeaveReference.platformOrDefault(track.getSourceRef(), gateway.defaultPlatform());
+        TuneWeavePlatform platform = trackPlatform(track);
         return accountRequests.prepare(platform, () -> {
             var favorites = account.loadPlaylists(platform).getLikeList();
             return catalog.loadPlaylistDetail(favorites.getSourceRef());
