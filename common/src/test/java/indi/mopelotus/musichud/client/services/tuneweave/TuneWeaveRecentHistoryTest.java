@@ -258,6 +258,7 @@ class TuneWeaveRecentHistoryTest {
                         case "getDefaultMusicPlatform" -> "netease";
                         case "getTuneWeaveCredential" -> credentials.getOrDefault(TuneWeavePlatform.fromApiName((String) args[0]), "");
                         case "clearTuneWeaveCredential" -> { credentials.remove(TuneWeavePlatform.requireApiName((String) args[0])); yield null; }
+                        case "getSavedAccounts" -> List.of();
                         case "save", "storeAccountProfile" -> null;
                         default -> throw new AssertionError(method.getName());
                     });
