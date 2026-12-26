@@ -82,9 +82,16 @@ public class Modal {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            // The weighted card has already removed its heading, padding and action row
+            // when it assigns the final viewport. Reserve space only during the initial probe.
+            int mode = MeasureSpec.getMode(heightMeasureSpec);
+            if (mode == MeasureSpec.EXACTLY) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
             int available = MeasureSpec.getSize(heightMeasureSpec);
-            int cap = available > 0
-                    ? Math.max(dp(80), available - dp(RESERVED_HEIGHT_DP))
+            int cap = mode == MeasureSpec.AT_MOST
+                    ? Math.min(available, Math.max(dp(80), available - dp(RESERVED_HEIGHT_DP)))
                     : dp(FALLBACK_HEIGHT_DP);
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
         }
