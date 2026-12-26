@@ -1,6 +1,5 @@
 package indi.mopelotus.musichud.client.ui.components;
 
-import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.text.SpannableString;
@@ -35,7 +34,7 @@ public class CloudTrackItem extends LinearLayout {
 
     private final MusicListItem musicItem;
     private final LinearLayout statusStrip;
-    private final ProgressBar progressBar;
+    private final LinearProgressBar progressBar;
     private final TextView statusText;
     private final ImageButton actionButton;
     private final ImageButton removeButton;
@@ -97,7 +96,7 @@ public class CloudTrackItem extends LinearLayout {
         stripParams.setMargins(dp(16), 0, dp(10), 0);
         musicItem.addView(statusStrip, 2, stripParams);
 
-        progressBar = new ProgressBar(context, null, R.attr.progressBarStyleHorizontal);
+        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
         progressBar.setIndeterminate(false);
         statusStrip.addView(progressBar, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
 
@@ -144,13 +143,13 @@ public class CloudTrackItem extends LinearLayout {
         sizeTextView.setText("");
         sizeTextView.setVisibility(GONE);
         statusText.setText("");
-        statusText.setTooltipText(null);
+        Tooltip.attach(statusText, null);
     }
 
     public void bindData(CloudTrackEntry entry) {
         this.entry = entry;
         CloudEntryState state = entry.getState();
-        statusText.setTooltipText(null);
+        Tooltip.attach(statusText, null);
         TuneWeaveCloudTrack cloudTrackInfo = entry.cloudTrackInfo();
         MusicDetail detail = cloudTrackInfo.track();
         CloudUploadTask task = entry.task();
@@ -166,74 +165,65 @@ public class CloudTrackItem extends LinearLayout {
         switch (state) {
             case UPLOADED, COMPLETED_PRESENTED -> {
                 boolean ready = !cloudTrackInfo.reference().isBlank();
-                musicItem.getButtonsLayout().setVisibility(ready ? VISIBLE : GONE);
+                musicItem.setActionButtonsVisible(ready);
                 statusStrip.setVisibility(ready ? GONE : VISIBLE);
                 if (!ready) {
                     progressBar.setIndeterminate(false);
-                    progressBar.setMax(1);
-                    progressBar.setProgress(1, false);
+                    progressBar.setProgressFraction(1);
                     statusText.setText(I18n.get(MusicHud.MOD_ID + ".text.cloudUploadDone"));
                     actionButton.setVisibility(GONE);
                     removeButton.setVisibility(VISIBLE);
                 }
             }
             case COMPLETED -> {
-                musicItem.getButtonsLayout().setVisibility(GONE);
+                musicItem.setActionButtonsVisible(false);
                 statusStrip.setVisibility(VISIBLE);
-                long total = task == null ? 0 : Math.max(task.getFileSize(), 1);
-                progressBar.setMax((int) Math.min(Integer.MAX_VALUE, total));
-                progressBar.setProgress((int) Math.min(Integer.MAX_VALUE, total), false);
+                progressBar.setProgressFraction(1);
                 progressBar.setIndeterminate(false);
                 statusText.setText(I18n.get(MusicHud.MOD_ID + ".text.cloudUploadDone"));
-                statusText.setTooltipText(null);
+                Tooltip.attach(statusText, null);
                 actionButton.setVisibility(GONE);
                 removeButton.setVisibility(GONE);
             }
             case UPLOADING -> {
-                musicItem.getButtonsLayout().setVisibility(GONE);
+                musicItem.setActionButtonsVisible(false);
                 statusStrip.setVisibility(VISIBLE);
                 long total = task == null ? 0 : task.getFileSize();
                 long done = task == null ? 0 : task.getBytesUploaded();
-                int max = Math.clamp(total, 1, Integer.MAX_VALUE);
-                progressBar.setMax(max);
-                progressBar.setProgress((int) Math.min(max, done), true);
+                progressBar.setProgressFraction(total > 0 ? (float) done / total : 0, true);
                 progressBar.setIndeterminate(false);
-                statusText.setText(total > 0 ? Math.clamp(Math.round((double) done / total * 100), 0, 100) + "%" : "");
-                statusText.setTooltipText(null);
+                statusText.setText(total > 0 ? Math.clamp(done, 0L, total) * 100 / total + "%" : "");
+                Tooltip.attach(statusText, null);
                 applyIcon(actionButton, ICON_CANCEL, I18n.get(MusicHud.MOD_ID + ".button.cancel"));
                 actionButton.setVisibility(VISIBLE);
                 removeButton.setVisibility(GONE);
             }
             case MATCHING -> {
-                musicItem.getButtonsLayout().setVisibility(GONE);
+                musicItem.setActionButtonsVisible(false);
                 statusStrip.setVisibility(VISIBLE);
-                long total = task == null ? 0 : Math.max(task.getFileSize(), 1);
-                progressBar.setMax((int) Math.min(Integer.MAX_VALUE, total));
-                progressBar.setProgress((int) Math.min(Integer.MAX_VALUE, total), false);
+                progressBar.setProgressFraction(1);
                 progressBar.setIndeterminate(true);
                 String hint = task == null ? "" : task.getErrorMessage();
                 boolean uncertain = hint != null && !hint.isBlank();
                 statusText.setText(uncertain ? hint : I18n.get(MusicHud.MOD_ID + ".text.cloudUploadMatching"));
-                statusText.setTooltipText(uncertain ? hint : null);
+                Tooltip.attach(statusText, uncertain ? hint : null);
                 actionButton.setVisibility(GONE);
                 removeButton.setVisibility(GONE);
             }
             case QUEUED -> {
-                musicItem.getButtonsLayout().setVisibility(GONE);
+                musicItem.setActionButtonsVisible(false);
                 statusStrip.setVisibility(VISIBLE);
-                progressBar.setMax(1);
-                progressBar.setProgress(0, false);
+                progressBar.setProgressFraction(0);
                 progressBar.setIndeterminate(false);
                 statusText.setText(I18n.get(MusicHud.MOD_ID + ".text.cloudUploadQueued"));
-                statusText.setTooltipText(null);
+                Tooltip.attach(statusText, null);
                 actionButton.setVisibility(GONE);
                 removeButton.setVisibility(VISIBLE);
             }
             case FAILED, CANCELLED -> {
-                musicItem.getButtonsLayout().setVisibility(GONE);
+                musicItem.setActionButtonsVisible(false);
                 statusStrip.setVisibility(VISIBLE);
-                progressBar.setMax(1);
-                progressBar.setProgress(0, false);
+                progressBar.setProgressFraction(0);
                 progressBar.setIndeterminate(false);
                 String message = task == null ? "" : task.getErrorMessage();
                 SpannableString spannableString = new SpannableString(
@@ -243,15 +233,15 @@ public class CloudTrackItem extends LinearLayout {
                                         : I18n.get(MusicHud.MOD_ID + ".text.cloudUploadFailed") + "  "
                         )
                 );
-                statusText.setText(spannableString);
                 if (state == CloudEntryState.FAILED) {
                     Image icon = ImageUtils.getImageFromResource(ICON_QUESTION);
                     if (icon != null) {
                         int length = spannableString.length();
                         spannableString.setSpan(ImageUtils.getIconSpan(icon), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
-                    statusText.setTooltipText(message);
+                    Tooltip.attach(statusText, message);
                 }
+                statusText.setText(spannableString);
                 applyIcon(actionButton, ICON_RETRY, I18n.get(MusicHud.MOD_ID + ".button.retry"));
                 actionButton.setVisibility(VISIBLE);
                 removeButton.setVisibility(VISIBLE);
@@ -264,7 +254,7 @@ public class CloudTrackItem extends LinearLayout {
     }
 
     private void applyIcon(ImageButton button, String iconPath, String tooltip) {
-        button.setTooltipText(tooltip);
+        Tooltip.attach(button, tooltip);
         button.setContentDescription(tooltip);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         Image icon = ImageUtils.getImageFromResource(iconPath);
