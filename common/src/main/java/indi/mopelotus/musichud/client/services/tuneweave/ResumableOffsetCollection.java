@@ -26,6 +26,7 @@ final class ResumableOffsetCollection<K, T> {
     ResumableOffsetCollection() { this(System::currentTimeMillis); }
     ResumableOffsetCollection(LongSupplier clock) { this.clock = clock; }
     synchronized void clear() { entries.clear(); }
+    synchronized void invalidate(K key) { entries.remove(key); }
 
     synchronized Snapshot<T> peekFresh(K key) {
         Entry<T> entry = entries.get(key);
