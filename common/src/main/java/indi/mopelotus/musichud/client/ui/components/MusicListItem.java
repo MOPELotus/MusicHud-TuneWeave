@@ -34,6 +34,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -81,6 +82,7 @@ public class MusicListItem extends LinearLayout {
     private ToggleTrackLikeStateButton likeButton;
     @Getter
     private LinearLayout buttonsLayout;
+    private final List<ImageButton> extraActions = new ArrayList<>();
     private ModifyPlaylistTrackModalButton addToPlaylistButton;
     private PlaybackSourceLink sourceButton;
     private TextView playRecordTimeText;
@@ -278,7 +280,13 @@ public class MusicListItem extends LinearLayout {
         button.setOnClickListener(listener);
         applyActionButtonStyle(button);
         buttonsLayout.addView(button);
+        extraActions.add(button);
         return button;
+    }
+
+    /** Added playlist controls have their own busy state, independent of likes and navigation. */
+    public void setExtraActionsEnabled(boolean enabled) {
+        for (ImageButton action : extraActions) action.setEnabled(enabled);
     }
 
     public void setActionButtonsVisible(boolean visible) {

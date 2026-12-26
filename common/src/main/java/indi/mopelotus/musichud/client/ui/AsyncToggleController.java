@@ -6,6 +6,9 @@ import java.util.function.*;
 /** Serial optimistic toggle writes, with binding-scoped completion and failure rollback. */
 public final class AsyncToggleController {
     private final Executor ui;
+    private final Executor debounce;
+    private long toggleVersion;
+    private boolean debouncing;
     private long generation;
     private boolean initialized, confirmed, desired, writing;
     private Boolean pendingExternal;
@@ -14,14 +17,20 @@ public final class AsyncToggleController {
     private BiConsumer<Boolean, Boolean> render = (value, enabled) -> {};
     private Consumer<Throwable> error = ignored -> {};
 
-    public AsyncToggleController(Executor ui) { this.ui = ui; }
+    public AsyncToggleController(Executor ui) { this(ui, null); }
+
+    /** The optional debounce executor posts back to the UI thread after the click delay. */
+    public AsyncToggleController(Executor ui, Executor debounce) {
+        this.ui = ui;
+        this.debounce = debounce;
+    }
     public synchronized long binding() { return generation; }
     public synchronized boolean initialized() { return initialized; }
 
     public synchronized void bind(Supplier<CompletableFuture<Boolean>> read, Function<Boolean, CompletableFuture<?>> write,
                                   BiConsumer<Boolean, Boolean> render, Consumer<Throwable> error) {
         long ticket = ++generation; initialized = false; writing = false; pendingExternal = null;
-        confirmed = false; desired = false;
+        confirmed = false; desired = false; debouncing = false;
         this.read = read; this.write = write; this.render = render; this.error = error;
         render.accept(false, false);
         if (generation == ticket) read(ticket);
@@ -51,13 +60,27 @@ public final class AsyncToggleController {
             return;
         }
         desired = target;
+        if (debounce == null) {
+            if (!writing) pump();
+            return;
+        }
+        long version = ++toggleVersion;
+        debouncing = true;
+        render.accept(target, true);
+        if (debouncing && toggleVersion == version) debounce.execute(() -> commitIfCurrent(version));
+    }
+
+    private synchronized void commitIfCurrent(long version) {
+        if (!debouncing || toggleVersion != version) return;
+        debouncing = false;
         if (!writing) pump();
     }
 
     private void pump() {
         if (desired == confirmed) { render.accept(confirmed, true); return; }
-        long ticket = generation; boolean attempted = desired;
-        writing = true; render.accept(desired, false);
+        long ticket = generation, version = toggleVersion;
+        boolean attempted = desired;
+        writing = true; render.accept(desired, debounce != null);
         if (ticket != generation) return;
         CompletableFuture<?> future;
         try { future = write.apply(attempted); } catch (RuntimeException failed) { future = CompletableFuture.failedFuture(failed); }
@@ -67,10 +90,10 @@ public final class AsyncToggleController {
                 writing = false;
                 if (failure == null) confirmed = attempted;
                 else {
-                    if (desired == attempted) desired = confirmed;
+                    if (toggleVersion == version && desired == attempted) desired = confirmed;
                     error.accept(failure);
                 }
-                if (ticket == generation) pump();
+                if (ticket == generation && !debouncing) pump();
             }
         }));
     }
@@ -81,13 +104,15 @@ public final class AsyncToggleController {
                 if (ticket != generation) return;
                 if (!initialized) { pendingExternal = value; return; }
                 if (writing) return;
-                confirmed = desired = value; render.accept(value, true);
+                confirmed = value;
+                if (debouncing) return;
+                desired = value; render.accept(value, true);
             }
         });
     }
 
     public synchronized void unbind() {
-        generation++; initialized = false; writing = false; read = null; write = null;
+        generation++; initialized = false; writing = false; debouncing = false; read = null; write = null;
         render = (value, enabled) -> {}; error = ignored -> {};
     }
 }
