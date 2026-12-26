@@ -55,6 +55,28 @@ class PlayerHeadViewBindingTest {
         }
     }
 
+    @Test void copyHeadRequiresRgbaAndBothCompleteLayers() throws Exception {
+        String view = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
+        String image = "com.mojang.blaze3d.platform.NativeImage";
+        var stubs = Map.of(image, """
+                public record NativeImage(boolean rgba, int getWidth, int getHeight) {
+                    public enum Format { RGB, RGBA }
+                    public Format format() { return rgba ? Format.RGBA : Format.RGB; }
+                    public int getPixel(int x, int y) { return 0; }
+                }
+                """);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, java.util.Set.of(view))) {
+            var type = e.loadClass(image);
+            var create = type.getConstructor(boolean.class, int.class, int.class);
+            var copy = e.loadClass(view).getDeclaredMethod("copyHead", type);
+            copy.setAccessible(true);
+            assertNull(copy.invoke(null, create.newInstance(false, 64, 64)));
+            assertNull(copy.invoke(null, create.newInstance(true, 47, 16)));
+            assertNull(copy.invoke(null, create.newInstance(true, 48, 15)));
+            assertNotNull(copy.invoke(null, create.newInstance(true, 48, 16)));
+        }
+    }
+
     @Test void delayedLookupCoalescesFramesAndIgnoresReplacedOrDetachedRequests() throws Exception {
         String root = "indi.mopelotus.musichud.";
         String view = root + "client.ui.components.PlayerHeadView";
@@ -122,9 +144,16 @@ class PlayerHeadViewBindingTest {
             assertSame(initial, pending.get(head));
             assertEquals(1, requests.getInt(null));
 
-            initial.complete(null);
+            var sidebar = head.getClass().getConstructor(Context.class).newInstance(new LayoutTestContext());
+            bind.invoke(sidebar, (Supplier<Object>) () -> first);
+            assertSame(initial, pending.get(sidebar));
+            assertEquals(1, requests.getInt(null), "Both views must share the same read");
+            sidebar.getClass().getMethod("detach").invoke(sidebar);
+            assertTrue(initial.complete(null), "Detaching one view must not cancel the other's read");
             e.drainHighlights();
             assertNull(pending.get(head));
+            assertNotEquals(0L, failure.getLong(head));
+            assertEquals(0L, failure.getLong(sidebar));
             for (int i = 0; i < 120; i++) update.invoke(head);
             assertEquals(1, requests.getInt(null), "A cache miss must not retry every frame");
             failure.setLong(head, System.nanoTime() - 2_000_000_000L);
@@ -134,17 +163,27 @@ class PlayerHeadViewBindingTest {
             retry.complete(null);
             current.set(id.newInstance("second"));
             update.invoke(head);
+            var second = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
             current.set(first);
             update.invoke(head);
             var latest = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
             e.drainHighlights();
             assertSame(latest, pending.get(head), "Late A must not consume the new A after A-B-A");
             assertEquals(4, requests.getInt(null));
+            bind.invoke(sidebar, supplier);
+            assertSame(latest, pending.get(sidebar), "Stale completion must not evict the replacement read");
+            assertEquals(4, requests.getInt(null));
+            second.complete(null);
             latest.completeExceptionally(new IllegalStateException("late"));
             head.getClass().getMethod("detach").invoke(head);
             e.drainHighlights();
             assertNull(pending.get(head));
             assertEquals(0L, failure.getLong(head));
+            assertNull(pending.get(sidebar));
+            assertNotEquals(0L, failure.getLong(sidebar));
+            var shared = type.getDeclaredField("PENDING");
+            shared.setAccessible(true);
+            assertTrue(((Map<?, ?>) shared.get(null)).isEmpty());
         }
     }
 }

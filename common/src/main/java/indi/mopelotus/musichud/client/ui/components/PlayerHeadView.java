@@ -21,6 +21,8 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -35,6 +37,8 @@ public class PlayerHeadView extends FrameLayout {
     private static final int SKIN_HAT_V = 8;
     private static final float FACE_SCALE = 0.87f;
     private static final Logger logger = MusicHud.getLogger(PlayerHeadView.class);
+    // UI thread only. Share the pixel read, never a view's native images or retry state.
+    private static final Map<ResourceLocation, CompletableFuture<SkinImageResult>> PENDING = new HashMap<>();
     private final ImageView faceView;
     private final ImageView hatView;
     @Getter
@@ -47,6 +51,7 @@ public class PlayerHeadView extends FrameLayout {
     private Image hatImage;
     private Runnable onAvatarStateChanged;
     private long bindingGeneration;
+    private long readGeneration;
     private CompletableFuture<SkinImageResult> pendingSkin;
     private long lastFailureNanos;
 
@@ -134,11 +139,16 @@ public class PlayerHeadView extends FrameLayout {
         if (minecraft.level == null) return;
         ResourceLocation requestedSkin = skin;
         // Minecraft owns dynamic textures. Copy their pixels on its thread without waiting in pre-draw.
-        var request = ClientGraphicsResources.RENDER.submit(minecraft, () -> loadSkinImage(requestedSkin));
+        var request = PENDING.compute(requestedSkin, (id, current) -> {
+            if (current != null && !current.isDone()) return current;
+            return ClientGraphicsResources.RENDER.submit(minecraft, () -> loadSkinImage(id));
+        });
+        long attempt = ++readGeneration;
         pendingSkin = request;
         request.whenComplete((result, failure) -> MuiModApi.postToUiThread(() -> {
-            // Request identity also rejects A -> B -> A, detach and same-skin player changes.
-            if (pendingSkin != request) return;
+            PENDING.remove(requestedSkin, request);
+            // A -> B -> A can subscribe twice to the same in-flight read.
+            if (attempt != readGeneration || pendingSkin != request) return;
             pendingSkin = null;
             if (ClientGraphicsResources.RENDER.isStopped() || !requestedSkin.equals(skin)
                     || requestedSkin.equals(lastRenderedSkin) || !isAttachedToWindow()) return;
@@ -158,7 +168,10 @@ public class PlayerHeadView extends FrameLayout {
 
     // Only the two small ARGB arrays cross threads. A discarded callback owns no native resources.
     private static SkinImageResult copyHead(NativeImage image) {
-        if (image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) return null;
+        if (image.format() != NativeImage.Format.RGBA
+                || image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) {
+            return null;
+        }
         return new SkinImageResult(copyLayer(image, SKIN_FACE_U, SKIN_FACE_V),
                 copyLayer(image, SKIN_HAT_U, SKIN_HAT_V));
     }
