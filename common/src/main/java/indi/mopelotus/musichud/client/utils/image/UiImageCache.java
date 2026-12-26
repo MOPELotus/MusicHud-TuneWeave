@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.utils.image;
 
+import icyllis.modernui.graphics.Bitmap;
 import icyllis.modernui.graphics.Image;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -12,7 +13,6 @@ import java.util.Map;
  */
 public final class UiImageCache {
     private static final long UI_TEXTURE_BUDGET = 64L * 1024 * 1024;
-    private static final int UI_TEXTURE_MIN_ENTRIES = 64;
     private static final Map<Key, Texture> UI_TEXTURES = new LinkedHashMap<>(256, 0.75f, true);
     // Only the UI thread writes these counters. The render thread never reads the mutable LRU.
     private static volatile long uiTextureBytes;
@@ -33,13 +33,28 @@ public final class UiImageCache {
 
     public static Texture reuseTexture(String url, boolean square, int wantW, int wantH) {
         Texture cached = UI_TEXTURES.get(new Key(url, square));
-        // A non-square image is fitted into the requested box, not stretched to fill both axes.
-        if (cached != null && (cached.image.getWidth() * 4L >= wantW * 3L
-                || cached.image.getHeight() * 4L >= wantH * 3L)) {
-            imageCacheHits++;
-            return cached;
-        }
-        return null;
+        if (cached == null || !fitsBox(cached.image.getWidth(), cached.image.getHeight(), wantW, wantH)) return null;
+        imageCacheHits++;
+        return cached;
+    }
+
+    public static Texture reuseTexture(String url, boolean square, Bitmap bitmap) {
+        Texture cached = UI_TEXTURES.get(new Key(url, square));
+        if (cached == null || !coversBitmap(cached.image.getWidth(), cached.image.getHeight(),
+                bitmap.getWidth(), bitmap.getHeight(), square)) return null;
+        imageCacheHits++;
+        return cached;
+    }
+
+    // An aspect-preserving fit reaches one edge of the requested box.
+    static boolean fitsBox(int width, int height, int wantW, int wantH) {
+        return width >= wantW || height >= wantH;
+    }
+
+    // Once decoded, compare both actual dimensions after the same crop as the upload.
+    static boolean coversBitmap(int width, int height, int bitmapW, int bitmapH, boolean square) {
+        if (square) bitmapW = bitmapH = Math.min(bitmapW, bitmapH);
+        return width >= bitmapW && height >= bitmapH;
     }
 
     public static Texture storeTexture(String url, boolean square, Image image) {
@@ -52,8 +67,8 @@ public final class UiImageCache {
         uiTextureBytes += textureBytes(image);
         imageCacheUploads++;
         Iterator<Map.Entry<Key, Texture>> eldest = UI_TEXTURES.entrySet().iterator();
-        while (uiTextureBytes > UI_TEXTURE_BUDGET && UI_TEXTURES.size() > UI_TEXTURE_MIN_ENTRIES
-                && eldest.hasNext()) {
+        // A few large covers can fill the whole budget. Visible drawables keep their own references.
+        while (uiTextureBytes > UI_TEXTURE_BUDGET && eldest.hasNext()) {
             Texture entry = eldest.next().getValue();
             if (entry == texture) continue;
             uiTextureBytes -= textureBytes(entry.image);

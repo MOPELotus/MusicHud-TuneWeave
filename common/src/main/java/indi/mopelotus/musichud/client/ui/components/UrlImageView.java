@@ -21,6 +21,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.utils.image.ImageSampling;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
 import indi.mopelotus.musichud.client.utils.image.UiImageCache;
@@ -156,7 +157,7 @@ public class UrlImageView extends FrameLayout {
 
     private int implicitTargetSize() {
         int side = Math.max(getWidth(), getHeight());
-        return Math.clamp(side > 0 ? side : dp(96), 32, 1024);
+        return Math.clamp(side > 0 ? side : dp(96), 32, ImageUtils.CANONICAL_MAX);
     }
 
     @Override
@@ -315,8 +316,8 @@ public class UrlImageView extends FrameLayout {
             pendingThumbnail = null;
             if (!isAttachedToWindow || ClientGraphicsResources.isUiStopped()) return;
             if (bitmap == null) throw new IllegalStateException("Missing image pixels");
-            // A second view may have completed the same single-flight decode first.
-            UiImageCache.Texture cached = UiImageCache.reuseTexture(source, squareCrop, effectiveLoadW, effectiveLoadH);
+            // Another view may already have uploaded all the pixels available for this source.
+            UiImageCache.Texture cached = UiImageCache.reuseTexture(source, squareCrop, bitmap);
             if (cached == null) {
                 Image image = createTexture(bitmap);
                 if (image == null) return;
@@ -340,7 +341,7 @@ public class UrlImageView extends FrameLayout {
         // rectangular images; its zero-radius path therefore clips wide challenges.
         if (!circular && cornerRadius == 0) {
             var drawable = ClientGraphicsResources.createPlainDrawable(getContext().getResources(), image);
-            drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
+            drawable.setFilter(ImageSampling.usePlainFilter(
                     ImageUtils.isPixelArt(urlString), image.getWidth(), image.getHeight(), getWidth(), getHeight()));
             setImageWithAnimation(drawable, texture);
             return;
@@ -350,7 +351,7 @@ public class UrlImageView extends FrameLayout {
                 getContext().getResources(),
                 image
         );
-        drawable.setFilter(indi.mopelotus.musichud.client.utils.image.ImageSampling.useFilter(
+        drawable.setFilter(ImageSampling.useFilter(
                 ImageUtils.isPixelArt(urlString), image.getWidth(), image.getHeight(), getWidth(), getHeight()));
 
         if (circular) {
