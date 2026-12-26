@@ -380,6 +380,10 @@ public class ImageUtils {
         LOGGER.debug("Cleaned up all cached textures and shutdown download executor");
     }
 
+    public static String describeCache() {
+        return sourceBitmaps.describeCache(UiImageCache.uploadCount());
+    }
+
     public static String getCacheStats() {
         return String.format("Cache size: %d, Pending downloads: %d, Active: %d, Queued: %d",
                 cachedTexturesData.size(),
