@@ -129,6 +129,8 @@ class SharedImageBitmapsTest {
             var old = cache.loadBitmap("cover", 16, 16, false, (url, box) -> decoded);
             decoded.complete(source);
             var current = cache.loadBitmap("cover", 32, 32, false, (url, box) -> fail("Already decoding"));
+            worker.removeFirst().run(); // Publish the shared source and queue both independent filters.
+            assertEquals(2, worker.size());
             assertTrue(old.cancel(false));
             while (!worker.isEmpty()) worker.removeFirst().run();
             assertTrue(old.isCancelled());
