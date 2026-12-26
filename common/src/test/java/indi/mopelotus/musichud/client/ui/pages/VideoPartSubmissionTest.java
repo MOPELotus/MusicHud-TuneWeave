@@ -59,6 +59,18 @@ class VideoPartSubmissionTest {
         assertEquals(List.of(host.track), page.submitted);
     }
 
+    @Test void accountChangeDuringMappingRejectsTheTrackBeforeQueueSubmission() throws Exception {
+        Page page = fixture();
+        Host host = (Host) page.getClass().getField("tuneWeave").get(page);
+        Tasks tasks = (Tasks) page.getClass().getField("tasks").get(page);
+        page.getClass().getField("parts").set(page, List.of(new Part(), new Part()));
+        host.afterMapping = () -> tasks.current = false;
+        page.getClass().getMethod("playAll").invoke(page);
+        assertEquals(1, host.calls);
+        assertTrue(page.submitted.isEmpty());
+        assertNull(page.status);
+    }
+
     public static class Page {
         final List<Track> submitted = new ArrayList<>(); String status; Runnable afterSubmit;
         public void showStatus(String text) { status = text; }
@@ -68,8 +80,12 @@ class VideoPartSubmissionTest {
     public static class Track {}
     public static class Host {
         RuntimeException failure; int calls; final Track track = new Track();
+        Runnable afterMapping;
         public Track videoPartTrack(Video video, Part part) {
-            calls++; if (failure != null) throw failure; return track;
+            calls++;
+            if (failure != null) throw failure;
+            if (afterMapping != null) afterMapping.run();
+            return track;
         }
     }
     public static class Queue {
