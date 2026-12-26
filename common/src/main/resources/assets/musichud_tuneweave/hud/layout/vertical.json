@@ -160,6 +160,26 @@
               },
               {
                 "type": "leaf",
+                "id": "7396e16cfd9a",
+                "name": "platform",
+                "kind": "platform",
+                "visibleWhen": "platform",
+                "height": {
+                  "mode": "match"
+                },
+                "margin": [
+                  2,
+                  0,
+                  0,
+                  0
+                ],
+                "aspectRatio": 1,
+                "width": {
+                  "mode": "wrap"
+                }
+              },
+              {
+                "type": "leaf",
                 "id": "cd6be114c8bf",
                 "name": "head",
                 "kind": "head",

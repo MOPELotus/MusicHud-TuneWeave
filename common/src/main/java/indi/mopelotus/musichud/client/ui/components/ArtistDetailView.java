@@ -53,6 +53,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     private final LinearLayout topBar;
     private final EnumMap<ArtistWorkOrder, ArtistWorkView<MusicDetail>> tracks = new EnumMap<>(ArtistWorkOrder.class);
     private final ArtistWorkView<Album> albums;
+    private final MusicPlatformIcon platformIcon;
     private final TextView nameView;
     private final TextView albumCountView;
     private final TextView musicCountView;
@@ -148,7 +149,8 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
         nameView.setText(artist.getName());
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         nameParams.setMargins(0, dp(12), 0, 0);
-        infoPanel.addView(nameView, nameParams);
+        platformIcon = MusicPlatformIcon.wrapTitle(infoPanel, nameView, nameParams, 16);
+        platformIcon.bindReference(reference);
 
         albumCountView = createStatView(context);
         albumCountView.setVisibility(GONE);
@@ -389,6 +391,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
             }
             if (result.getId() != artist.getId()) return;
             artist = result;
+            platformIcon.bindReference(artist.getSourceRef());
             nameView.setText(artist.getName());
             updateProductionCounts(artist);
             String text = artist.getDescription();
