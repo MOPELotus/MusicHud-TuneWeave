@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.services.tuneweave;
 import com.google.gson.*;
 import indi.mopelotus.musichud.beans.music.*;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.throwable.MusicCollectionLoadException;
 import indi.mopelotus.musichud.server.api.tuneweave.*;
 import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
@@ -11,6 +12,49 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogProgressiveLoadingTest {
+    @Test void malformedRefreshCannotPopulateSentinelsOrReusePreviousCompletedPagesOnRetry() {
+        for (boolean album : List.of(false, true)) {
+            String reference = "netease:collection";
+            var invalid = new AtomicBoolean();
+            var requests = new ArrayList<Integer>();
+            var catalog = catalog((base, method, path, query, body, credentials) -> {
+                if (path.endsWith("/items") || path.endsWith("/tracks")) {
+                    requests.add(Integer.parseInt(query.get("offset")));
+                    return requests.size() == 1 ? ResumableOffsetCollectionTest.page(false, 1, "netease:1")
+                            : ResumableOffsetCollectionTest.page(false, 0);
+                }
+                JsonObject metadata = new JsonObject();
+                if (!invalid.get()) metadata.addProperty("ref", reference);
+                return new TuneWeaveApiClient.TuneWeaveResponse(200, metadata, new JsonObject());
+            });
+            MusicCollection first = album ? catalog.loadAlbumDetail(reference) : catalog.loadPlaylistDetail(reference);
+            assertEquals(1, first.getMusicDetails().size());
+            invalid.set(true);
+            var error = assertThrows(MusicCollectionLoadException.class, () -> {
+                if (album) catalog.loadAlbumDetail(reference, true, ignored -> fail("Invalid album published"));
+                else catalog.loadPlaylistDetail(reference, true, ignored -> fail("Invalid playlist published"));
+            });
+            assertEquals(first.getId(), error.getId());
+            assertEquals(album ? Album.class : Playlist.class, error.getType());
+            assertTrue(error.getMessage().endsWith(album ? ".text.albumLoadFailed" : ".text.playlistLoadFailed"));
+            assertEquals(List.of(0), requests);
+            assertTrue(Album.NONE.getMusicDetails().isEmpty());
+            assertTrue(Playlist.EMPTY.getMusicDetails().isEmpty());
+            invalid.set(false);
+            MusicCollection empty = album ? catalog.loadAlbumDetail(reference) : catalog.loadPlaylistDetail(reference);
+            assertEquals(List.of(0, 0), requests);
+            assertTrue(MusicCollections.isUsable(empty));
+            assertTrue(empty.getMusicDetails().isEmpty());
+        }
+    }
+
+    @Test void collectionUsabilityDistinguishesFreshSentinelsFromEmptyCollections() {
+        assertFalse(MusicCollections.isUsable(null));
+        assertFalse(MusicCollections.isUsable(new Playlist()));
+        assertFalse(MusicCollections.isUsable(new Album()));
+        assertTrue(MusicCollections.isUsable(Playlist.empty(1L)));
+    }
+
     @Test void playlistAndAlbumPublishFirstPageBeforeSecondAndResumeAfterFailure() {
         for (boolean album : List.of(false, true)) {
             List<Integer> offsets = new ArrayList<>();
