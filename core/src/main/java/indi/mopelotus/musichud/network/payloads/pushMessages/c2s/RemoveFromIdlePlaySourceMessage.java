@@ -22,7 +22,7 @@ public record RemoveFromIdlePlaySourceMessage(IdlePlaySource idlePlaySource) imp
         public void register() {
             INetworkRegister.getInstance().autoRegisterPayload(
                     RemoveFromIdlePlaySourceMessage.class, CODEC,
-                    ServerDataPacketVThreadExecutor.execute((message, player) -> {
+                    ServerDataPacketVThreadExecutor.executeOrdered((message, player) -> {
                         IdlePlaySource idlePlaySource = message.idlePlaySource;
                         MusicPlayerServerService.getInstance().removeIdlePlaySource(idlePlaySource.getId(), idlePlaySource.getType(), PusherInfo.ofPlayer(player));
                     })
