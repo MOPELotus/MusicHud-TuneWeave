@@ -137,14 +137,17 @@ public final class VideoDetailView extends LinearLayout implements RouterContain
     }
 
     private boolean play(TuneWeaveVideoPart part) {
-        if (video == null) return false;
+        var binding = tasks.capture();
+        if (video == null || !tasks.isCurrent(binding)) return false;
         try {
-            QueueSubmissionFeedback.submit(this, tuneWeave.videoPartTrack(video, part));
+            MusicDetail track = tuneWeave.videoPartTrack(video, part);
+            if (!tasks.isCurrent(binding)) return false;
+            QueueSubmissionFeedback.submit(this, track);
             return true;
         } catch (java.util.concurrent.CancellationException changedScope) {
             // A concurrent account/cache change rejected this click before submission.
         } catch (RuntimeException error) {
-            showStatus(message(error));
+            if (tasks.isCurrent(binding)) showStatus(message(error));
         }
         return false;
     }
