@@ -43,12 +43,17 @@ public final class StreamAudioPlayer {
         return engine == null ? 0f : engine.energy(band);
     }
 
-    /** Read the active lane only. Preparing and retiring tracks never supply the new UI. */
+    /** Prefer the next decoder during a replay, without exposing the previous track's metadata. */
     public Optional<AudioPlaybackInfo> audioInfo(long musicId) {
-        PlaybackEngine engine = handoff.current();
+        var playing = NowPlayingInfo.getInstance();
+        var expected = playing.snapshot().musicDetail();
+        if (expected == null || expected.getId() != musicId) return Optional.empty();
+        PlaybackEngine engine = handoff.pending();
+        if (engine == null) engine = handoff.current();
         if (engine == null) return Optional.empty();
-        AudioPlaybackInfo info = engine.audioInfo();
-        return info != null && info.musicId() == musicId && engine == handoff.current()
+        AudioPlaybackInfo info = engine.audioInfo(expected);
+        return info != null && info.musicId() == musicId && expected == playing.snapshot().musicDetail()
+                && (engine == handoff.pending() || engine == handoff.current())
                 ? Optional.of(info) : Optional.empty();
     }
 
