@@ -23,13 +23,14 @@ import net.minecraft.resources.ResourceLocation;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -49,6 +50,14 @@ public class PlayerHeadView extends FrameLayout {
     // UI thread only. A pending read owns no native resources. A live texture has one user per view.
     private static final Map<ResourceLocation, CompletableFuture<SkinImageResult>> PENDING = new HashMap<>();
     private static final Map<ResourceLocation, HeadTexture> ACTIVE = new HashMap<>();
+    // ImageUtils keys in-flight processing by URL and function identity. Share the decode across views.
+    private static final Function<InputStream, SkinImageResult> SKIN_DECODER = stream -> {
+        try (NativeImage image = NativeImage.read(stream)) {
+            return copyHead(image);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    };
     private final ImageView faceView;
     private final ImageView hatView;
     @Getter
@@ -278,33 +287,20 @@ public class PlayerHeadView extends FrameLayout {
         }
         if (pendingDownload != null || retryDownload != null) return;
         long generation = ++downloadGeneration;
-        CompletableFuture<byte[]> download;
+        CompletableFuture<SkinImageResult> download;
         try {
-            download = ImageUtils.downloadAsync(url, stream -> {
-                try { return stream.readAllBytes(); }
-                catch (java.io.IOException failure) { throw new UncheckedIOException(failure); }
-            }, false);
+            download = ImageUtils.downloadAsync(url, SKIN_DECODER, true);
         } catch (RuntimeException failure) {
             download = CompletableFuture.failedFuture(failure);
         }
-        // ImageUtils shares the source bytes. Only this view's dependent stage is cancellable here.
-        pendingDownload = download.whenComplete((bytes, failure) -> MuiModApi.postToUiThread(() -> {
+        // ImageUtils shares the packed pixels. Only this view's dependent stage is cancellable here.
+        pendingDownload = download.whenComplete((result, failure) -> MuiModApi.postToUiThread(() -> {
             // Attaching or rebinding the same player refreshes the supplier lookup, not the download.
             if (generation != downloadGeneration || !requestedSkin.equals(skin)
                     || ClientGraphicsResources.RENDER.isStopped() || ClientGraphicsResources.isUiStopped()) return;
             pendingDownload = null;
-            if (tryRenderHead(requestedSkin, null)) return;
-            if (failure != null) {
-                logger.debug("Failed to load player skin", failure);
-            } else {
-                try (NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes))) {
-                    var pixels = copyHead(image);
-                    if (pixels != null) tryRenderHead(requestedSkin, pixels.pixels);
-                } catch (Exception error) {
-                    logger.debug("Failed to decode or display player skin", error);
-                }
-            }
-            // A successful render can synchronously notify a listener that rebinds the view.
+            if (tryRenderHead(requestedSkin, result == null ? null : result.pixels)) return;
+            if (failure != null) logger.debug("Failed to load player skin", failure);
             if (generation != downloadGeneration) return;
             retryDownload = () -> {
                 if (generation != downloadGeneration || retryDownload == null) return;

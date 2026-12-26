@@ -26,7 +26,7 @@ class PlayerHeadViewBindingTest {
                 "indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources", "public class ClientGraphicsResources { public static final indi.mopelotus.musichud.client.utils.OwnedResources RENDER=new indi.mopelotus.musichud.client.utils.OwnedResources(e -> {}); public static boolean isUiStopped() { return false; } public static void releaseUiResource(AutoCloseable r) {} public static void releaseImage(icyllis.modernui.graphics.Image i) {} }");
 
     @Test void temporaryNullPreservesSkinButClearAndDifferentBindingCannotReuseIt() throws Exception {
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), STUBS)) {
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), STUBS, Set.of(VIEW))) {
             Class<?> type = e.productionClass(VIEW);
             Object view = type.getConstructor(Context.class).newInstance(new LayoutTestContext());
             Object first = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class).newInstance("first");
@@ -63,22 +63,32 @@ class PlayerHeadViewBindingTest {
         }
     }
 
+    private static final String SKIN_DOWNLOADS = """
+            import java.io.*;
+            import java.util.concurrent.CompletableFuture;
+            import java.util.function.Function;
+            public class ImageUtils {
+                public static int downloads;
+                public static CompletableFuture<byte[]> response = CompletableFuture.completedFuture(new byte[0]);
+                private record Key(String url, Function<InputStream, ?> processor) {}
+                private static final ImageRequests<Key, Object> pending = new ImageRequests<>();
+                @SuppressWarnings("unchecked")
+                public static <R> CompletableFuture<R> downloadAsync(
+                        String url, Function<InputStream, R> processor, boolean computable) {
+                    if (!computable) throw new AssertionError("The skin decode must be shared");
+                    return (CompletableFuture<R>)(CompletableFuture<?>) pending.get(new Key(url, processor), () -> {
+                        downloads++;
+                        return response.thenApply(bytes -> processor.apply(new ByteArrayInputStream(bytes)));
+                    });
+                }
+            }
+            """;
+
     @Test void queuedSkinSurvivesAttachAndSamePlayerRefreshButNotReplacementOrDetach() throws Exception {
         var extras = new HashMap<>(STUBS);
         String images = "indi.mopelotus.musichud.client.utils.image.ImageUtils";
         String nativeImage = "com.mojang.blaze3d.platform.NativeImage";
-        extras.put(images, """
-                public class ImageUtils {
-                    public static int downloads;
-                    public static java.util.concurrent.CompletableFuture<byte[]> response =
-                            java.util.concurrent.CompletableFuture.completedFuture(new byte[0]);
-                    public static java.util.concurrent.CompletableFuture<byte[]> downloadAsync(
-                            String url, java.util.function.Function<?, ?> processor, boolean computable) {
-                        downloads++;
-                        return response;
-                    }
-                }
-                """);
+        extras.put(images, SKIN_DOWNLOADS);
         extras.put(nativeImage, """
                 public class NativeImage implements AutoCloseable {
                     public static int reads;
@@ -128,8 +138,9 @@ class PlayerHeadViewBindingTest {
             bind.invoke(view, new Object[]{null});
             bind.invoke(view, supplier);
             download.invoke(view, url, other);
+            assertEquals(3, reads.getInt(null), "Decode completes before the queued UI callbacks");
             e.drainHighlights();
-            assertEquals(2, reads.getInt(null), "Only the new binding can decode the same URL");
+            assertEquals(3, reads.getInt(null), "Rebinding must not repeat decoding on the UI thread");
             assertEquals(1, timers.size());
             assertEquals(2_000, timers.getDelay(0));
             stale.run();
@@ -142,7 +153,8 @@ class PlayerHeadViewBindingTest {
             assertEquals(4, downloads.getInt(null));
             detach.invoke(view);
             e.drainHighlights();
-            assertEquals(2, reads.getInt(null), "Detached views ignore queued skin callbacks");
+            assertEquals(4, reads.getInt(null));
+            assertEquals(0, timers.size(), "Detached views must not schedule another retry");
 
             var shared = new CompletableFuture<byte[]>();
             e.loadClass(images).getField("response").set(null, shared);
@@ -154,7 +166,7 @@ class PlayerHeadViewBindingTest {
             detach.invoke(view);
             assertTrue(shared.complete(new byte[0]), "One detach must not cancel another view's read");
             e.drainHighlights();
-            assertEquals(3, reads.getInt(null));
+            assertEquals(5, reads.getInt(null), "One decode for both views");
             assertEquals(1, timers(peer).size());
             assertEquals(0, timers.size());
         }
@@ -321,26 +333,26 @@ class PlayerHeadViewBindingTest {
         var stubs = textureStubs();
         String images = "indi.mopelotus.musichud.client.utils.image.ImageUtils";
         String nativeImage = "com.mojang.blaze3d.platform.NativeImage";
-        stubs.put(images, """
-                import java.util.concurrent.CompletableFuture;
-                public class ImageUtils {
-                    public static final CompletableFuture<byte[]> response = new CompletableFuture<>();
-                    public static CompletableFuture<byte[]> downloadAsync(
-                            String url, java.util.function.Function<?, ?> processor, boolean computable) {
-                        return response;
-                    }
-                }
-                """);
+        stubs.put(images, SKIN_DOWNLOADS);
         stubs.put(nativeImage, """
                 public class NativeImage implements AutoCloseable {
                     public enum Format { RGBA }
-                    public static int reads;
-                    public static NativeImage read(java.io.InputStream stream) { reads++; return new NativeImage(); }
+                    public static int reads, copies, closes;
+                    public static Thread worker;
+                    public static NativeImage read(java.io.InputStream stream) {
+                        reads++;
+                        worker = Thread.currentThread();
+                        return new NativeImage();
+                    }
                     public Format format() { return Format.RGBA; }
                     public int getWidth() { return 64; }
                     public int getHeight() { return 64; }
-                    public int getPixelRGBA(int x, int y) { return 0xff000000 | x << 8 | y; }
-                    public void close() {}
+                    public int getPixelRGBA(int x, int y) {
+                        if (Thread.currentThread() != worker) throw new AssertionError();
+                        copies++;
+                        return 0xff000000 | x << 8 | y;
+                    }
+                    public void close() { closes++; }
                 }
                 """);
         try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, Set.of(VIEW))) {
@@ -360,13 +372,19 @@ class PlayerHeadViewBindingTest {
             bind.invoke(peer, (Supplier<Object>) () -> skin);
             var read = (CompletableFuture<Object>) pending.get(head);
             assertSame(read, pending.get(peer));
+            var response = new CompletableFuture<byte[]>();
+            e.loadClass(images).getField("response").set(null, response);
             assertTrue(read.complete(result.newInstance(null, "https://example.invalid/skin")));
             e.drainHighlights();
-            var response = (CompletableFuture<byte[]>) e.loadClass(images).getField("response").get(null);
-            assertTrue(response.complete(new byte[]{1}));
-            e.drainHighlights();
-
+            var worker = Thread.startVirtualThread(() -> response.complete(new byte[]{1}));
+            worker.join();
+            var decoded = e.loadClass(nativeImage);
+            assertSame(worker, decoded.getField("worker").get(null));
+            assertEquals(128, decoded.getField("copies").getInt(null));
+            assertEquals(1, decoded.getField("closes").getInt(null));
             var image = e.loadClass("icyllis.modernui.graphics.Image");
+            assertEquals(0, image.getField("uploads").getInt(null));
+            e.drainHighlights();
             var closes = image.getField("closes");
             assertEquals(1, e.loadClass(nativeImage).getField("reads").getInt(null));
             assertEquals(1, image.getField("uploads").getInt(null));
