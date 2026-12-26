@@ -1,18 +1,23 @@
 package indi.mopelotus.musichud.client.ui.render.gpu;
 
 import icyllis.arc3d.core.ColorInfo;
+import icyllis.arc3d.core.RefCnt;
 import icyllis.arc3d.engine.Device;
 import icyllis.arc3d.engine.Engine;
 import icyllis.arc3d.engine.Image;
 import icyllis.arc3d.opengl.GLDevice;
 import icyllis.arc3d.opengl.GLImageDesc;
 import indi.mopelotus.musichud.client.ui.render.interop.InteropCapabilities;
+import indi.mopelotus.musichud.client.ui.render.interop.InteropSource;
+import indi.mopelotus.musichud.client.ui.render.interop.InteropUsage;
 import indi.mopelotus.musichud.client.ui.render.interop.SceneInterop;
 import indi.mopelotus.musichud.client.ui.render.interop.SceneInteropBackend;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,6 +73,44 @@ class SceneBlurOwnershipTest {
             SceneBlurSlot.discardBatch(batch);
             assertTrue(source.released);
             assertFalse(SceneBlurSlot.hasPending());
+        } finally { slot.unregister(); }
+    }
+
+    @Test void detachDuringImportCannotPublishOrReuseThePreviousAttachmentsBlur() {
+        var slot = new SceneBlurSlot();
+        var imports = new AtomicInteger();
+        var snapshot = new Snapshot();
+        SceneInterop.install(new SceneInteropBackend() {
+            @Override public InteropCapabilities capabilities() { return new InteropCapabilities(true, true); }
+
+            @Override public InteropSource importImage(Image image, InteropUsage usage) {
+                if (imports.incrementAndGet() == 1) {
+                    // The render thread already dequeued the old request. The UI reuses the row
+                    // and its backing image before that import returns.
+                    slot.unregister();
+                    slot.register();
+                    slot.request(RefCnt.create(image), 0, 0, 1, 1, 32, 32, 4, true);
+                }
+                image.unref();
+                return new InteropSource() {
+                    @Override public int width() { return 32; }
+                    @Override public int height() { return 32; }
+                    @Override public void close() {}
+                };
+            }
+        });
+        var gpu = new RecordingSceneGpu();
+        slot.register();
+        try {
+            slot.request(snapshot, 0, 0, 1, 1, 32, 32, 9, true);
+            SceneBlurSlot.runAll(gpu, MidFrameCommit.currentBatch());
+            assertEquals(1, slot.publishedScale(), "Detached 4x blur must not be published");
+            assertTrue(SceneBlurSlot.hasPending(), "The new attachment still owns its request");
+            SceneBlurSlot.runAll(gpu, MidFrameCommit.currentBatch());
+            assertEquals(2, imports.get(), "The old attachment must retire its imported source");
+            assertEquals(2, slot.publishedScale());
+            assertTrue(snapshot.released);
+            assertFalse(slot.isDisabled());
         } finally { slot.unregister(); }
     }
 
