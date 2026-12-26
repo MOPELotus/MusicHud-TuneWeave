@@ -73,7 +73,8 @@ public final class SceneCoverTransition {
             this.targetLongEdge = targetLongEdge;
             reResolve(gpu);
         }
-        if (!Objects.equals(source, activeSource)) {
+        // A frozen blend used as a fallback has pixels but no single source identity.
+        if (!Objects.equals(source, activeSource) || (source == null && activeTexture != null)) {
             if (fading && source != null && activeTexture != null) {
                 retargetActive(gpu, source);
             } else {
@@ -171,7 +172,18 @@ public final class SceneCoverTransition {
         int nextSlot = keepOutgoing ? activeSlot : 1 - activeSlot;
         SceneGpuTexture prepared = covers[nextSlot].prepare(gpu, source, targetLongEdge);
         if (prepared == null) {
-            // Only a successful resolve may change the identity. Retry this source next frame.
+            // The failed pass may have retired its slot. Keep only the untouched input of
+            // the interrupted blend and retry the requested cover on the next frame.
+            if (blending) {
+                if (keepOutgoing) {
+                    activeSlot = 1 - activeSlot;
+                    activeTexture = previousTexture;
+                    activeSource = previousSource;
+                }
+                previousTexture = null;
+                previousSource = null;
+                blending = false;
+            }
             return;
         }
 

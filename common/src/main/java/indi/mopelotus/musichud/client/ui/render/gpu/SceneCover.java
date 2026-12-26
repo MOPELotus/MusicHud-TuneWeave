@@ -32,8 +32,7 @@ public final class SceneCover {
         int sourceHeight = image.height();
         if (sourceWidth < 1 || sourceHeight < 1) return null;
 
-        if (target != null && owner == gpu && Objects.equals(source, image)
-                && targetSize == targetLongEdge) {
+        if (Objects.equals(source, image) && canReuseTargets(gpu, targetLongEdge)) {
             return target;
         }
 
@@ -85,10 +84,17 @@ public final class SceneCover {
         return new int[]{maxIntermediate};
     }
 
+    private boolean canReuseTargets(SceneGpuContext gpu, int targetLongEdge) {
+        if (owner != gpu || targetSize != targetLongEdge || target == null || target.isClosed()) return false;
+        for (SceneGpuTexture intermediate : intermediates) {
+            if (intermediate == null || intermediate.isClosed()) return false;
+        }
+        return true;
+    }
+
     /** @return false when the targets could not be (re)created. */
     private boolean ensureTargets(SceneGpuContext gpu, int[] sizes, int targetLongEdge) {
-        if (owner == gpu && target != null && targetSize == targetLongEdge
-                && Arrays.equals(intermediateSizeSet, sizes)) {
+        if (canReuseTargets(gpu, targetLongEdge) && Arrays.equals(intermediateSizeSet, sizes)) {
             return true;
         }
         release(gpu);
@@ -155,7 +161,7 @@ public final class SceneCover {
 
     private void releaseIntermediates(SceneGpuContext gpu) {
         for (SceneGpuTexture intermediate : intermediates) {
-            if (intermediate != null && owner == gpu) {
+            if (intermediate != null && owner == gpu && !intermediate.isClosed()) {
                 SceneRetirement.retire(gpu, intermediate);
             }
         }
@@ -172,7 +178,7 @@ public final class SceneCover {
     }
 
     private void release(SceneGpuContext gpu) {
-        if (target != null && owner == gpu) {
+        if (target != null && owner == gpu && !target.isClosed()) {
             SceneRetirement.retire(gpu, target);
         }
         releaseIntermediates(gpu);
