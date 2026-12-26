@@ -1,7 +1,6 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.Gravity;
@@ -12,6 +11,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.interfaces.Unregister;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniPlaylist;
+import indi.mopelotus.musichud.client.services.tuneweave.UniPlaylistDocument;
 import indi.mopelotus.musichud.client.ui.ClientViewTasks;
 import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
@@ -200,10 +200,7 @@ public final class UniPlaylistView extends LinearLayout {
         if (path == null || path.isBlank()) return;
         tasks.mutate(binding, () -> {
             try (var stream = Files.newInputStream(Path.of(path))) {
-                byte[] bytes = stream.readNBytes(4 * 1024 * 1024 + 1);
-                if (bytes.length > 4 * 1024 * 1024) throw new IllegalArgumentException("Uni Playlist document is too large");
-                JsonObject document = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                tuneWeave.importUniPlaylistDocument(document);
+                tuneWeave.importUniPlaylistDocument(UniPlaylistDocument.read(stream));
             } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
         }, () -> {}, error -> showProgress(error.getMessage()));
     }
