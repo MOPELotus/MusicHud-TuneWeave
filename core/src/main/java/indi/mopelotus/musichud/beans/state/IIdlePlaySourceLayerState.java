@@ -50,5 +50,10 @@ public interface IIdlePlaySourceLayerState {
         return CompletableFuture.completedFuture(false);
     }
 
+    /** Withdraw this player's published sources without editing either account store. */
+    default void clearForAccountSwitch() {
+        throw new UnsupportedOperationException("Only local sources belong to the client account");
+    }
+
     void reset();
 }

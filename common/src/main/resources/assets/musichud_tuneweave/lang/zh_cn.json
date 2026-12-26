@@ -919,9 +919,10 @@
   "musichud_tuneweave.config.category.credentials": "用户数据",
   "musichud_tuneweave.config.category.debug": "调试",
   "musichud_tuneweave.config.credentials.path": "用户数据路径：{path}",
-  "musichud_tuneweave.config.credentials.useGlobal": "在所有游戏实例间共享用户数据",
+  "musichud_tuneweave.config.credentials.useGlobal": "跨游戏实例共享音乐账户",
   "musichud_tuneweave.config.debug.forceGL32Path": "强制使用 GL3.2 背景路径",
   "musichud_tuneweave.config.debug.forceRgba8Fallback": "强制使用 RGBA8 背景目标",
   "musichud_tuneweave.config.debug.logRenderStats": "输出场景渲染统计日志",
-  "musichud_tuneweave.config.credentials.restart": "重启游戏后生效。开启时使用已有共享账户，首次创建时复制当前实例的账户。关闭后恢复本实例的账户，两份文件都会保留。"
+  "musichud_tuneweave.config.credentials.sharing": "开启后立即使用共享账户，首次创建时复制本实例的账户。关闭后立即恢复本实例的账户，两份文件都会保留。",
+  "musichud_tuneweave.config.credentials.failed": "切换失败，仍在使用原来的账户。"
 }

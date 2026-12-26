@@ -191,7 +191,7 @@ public interface ClientConfig {
 
     void setConfigured(boolean configured);
 
-    /** Requested storage is bound once at startup. In-flight logins keep their original destination. */
+    /** Active storage. Runtime switches go through LoginService to retire in-flight requests. */
     boolean getUseGlobalCredentials();
     default boolean getDefaultUseGlobalCredentials() { return false; }
     void setUseGlobalCredentials(boolean enabled);
