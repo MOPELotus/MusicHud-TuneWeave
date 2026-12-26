@@ -55,6 +55,49 @@ class FavoriteWriteRoutingTest {
                 "PUT " + endpoint), writes);
     }
 
+    @Test void editingFavoritesDoesNotCancelAnUnrelatedAlbumOrDropOtherPlaylists() {
+        var platform = TuneWeavePlatform.NETEASE;
+        var config = (ClientConfig) Proxy.newProxyInstance(ClientConfig.class.getClassLoader(),
+                new Class<?>[]{ClientConfig.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getTuneWeaveBaseUrl" -> "http://127.0.0.1:7832";
+                    case "getDefaultMusicPlatform" -> "netease";
+                    case "getTuneWeaveCredential" -> "test";
+                    default -> throw new AssertionError(method.getName());
+                });
+        var gateway = new TuneWeaveGateway(config, (base, method, path, query, body, credentials) -> {
+            if (path.equals("/v1/account/favorites/playlist")) return response("{\"ref\":\"netease:42\"}");
+            if (path.equals("/v1/account/playlists")) return ResumableOffsetCollectionTest.page(false, 0);
+            if (method.equals("PUT")) throw failure("{\"write_outcome\":\"unconfirmed\"}");
+            if (method.equals("DELETE")) return response("{}");
+            if (path.endsWith("/items") || path.endsWith("/tracks")) {
+                var page = ResumableOffsetCollectionTest.page(false, 1, "netease:12");
+                page.data().getAsJsonArray().get(0).getAsJsonObject().addProperty("duration_ms", 90000);
+                return page;
+            }
+            if (path.startsWith("/v1/albums/")) return response("{\"ref\":\"netease:44\"}");
+            return response("{\"ref\":\"netease:43\"}");
+        });
+        var sessions = Map.of(platform, new TuneWeaveSession(platform, "1", "User", "", true));
+        var mapper = new TuneWeaveEntityMapper(sessions::get);
+        var account = new TuneWeaveAccountService(gateway, new TuneWeaveAuthenticationService(gateway, sessions), mapper);
+        var catalog = new TuneWeaveCatalogService(gateway, mapper, account);
+        var writes = new TuneWeavePlaylistService(gateway, mapper, catalog);
+        var favorites = account.loadPlaylists(platform).getLikeList();
+        var current = catalog.loadPlaylistDetail(favorites.getSourceRef());
+        var normal = catalog.loadPlaylistDetail("netease:43");
+        var track = current.getMusicDetails().getFirst();
+        var album = catalog.loadAlbumDetail("netease:44", false, page -> {
+            assertThrows(UnconfirmedFavoriteWrite.class, () -> writes.modifyTracks(favorites, track, true));
+            assertNull(catalog.loadKnownPlaylistForImport(favorites.getSourceRef()));
+        });
+        assertEquals(1, album.getMusicDetails().size());
+        assertNotNull(catalog.loadKnownPlaylistForImport(normal.getSourceRef()));
+        assertNotNull(catalog.loadKnownAlbumForImport("netease:44"));
+        writes.modifyTracks(normal, track, false);
+        assertNull(catalog.loadKnownPlaylistForImport(normal.getSourceRef()));
+        assertNotNull(catalog.loadKnownAlbumForImport("netease:44"));
+    }
+
     @Test void malformedDetailsAndUnrelatedErrorsNeverTriggerReconciliation() {
         for (String value : List.of("null", "[]", "{}", "{\"write_outcome\":[\"unconfirmed\"]}",
                 "{\"write_outcome\":false}", "{\"write_outcome\":\"confirmed\"}"))
