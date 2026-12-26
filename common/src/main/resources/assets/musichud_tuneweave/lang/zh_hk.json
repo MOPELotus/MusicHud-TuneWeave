@@ -563,6 +563,8 @@
   "musichud_tuneweave.button.idlePlaySourceMode.SEQUENTIAL": "順序播放",
   "musichud_tuneweave.button.idleSourceSyncFailed": "上次同步失敗，點擊重試同步",
   "musichud_tuneweave.config.category.hudAppearance": "外觀",
+  "musichud_tuneweave.config.category.position": "位置",
+  "musichud_tuneweave.config.common.hudOnTop": "在頂層繪製（不受畫面效果影響）",
   "musichud_tuneweave.config.category.hudBehavior": "行為",
   "musichud_tuneweave.config.common.enableLyricsSidebar": "在界面中顯示歌詞側邊欄",
   "musichud_tuneweave.config.common.multichannelMode": "環繞音頻處理",
@@ -910,5 +912,14 @@
   "musichud_tuneweave.config.layout.editor.discard": "捨棄本次編輯",
   "musichud_tuneweave.config.layout.editor.retry": "重試儲存",
   "musichud_tuneweave.config.layout.editor.platform": "平台圖示",
-  "musichud_tuneweave.config.layout.property.conditions.platform": "平台圖示可見"
+  "musichud_tuneweave.config.layout.property.conditions.platform": "平台圖示可見",
+  "musichud_tuneweave.button.openCredentialsDir": "開啟憑證資料夾",
+  "musichud_tuneweave.config.category.credentials": "使用者資料",
+  "musichud_tuneweave.config.category.debug": "調試",
+  "musichud_tuneweave.config.credentials.path": "使用者資料路徑：{path}",
+  "musichud_tuneweave.config.credentials.useGlobal": "在所有遊戲實例間共享使用者資料",
+  "musichud_tuneweave.config.debug.forceGL32Path": "強制使用 GL3.2 背景路徑",
+  "musichud_tuneweave.config.debug.forceRgba8Fallback": "強制使用 RGBA8 背景目標",
+  "musichud_tuneweave.config.debug.logRenderStats": "輸出場景渲染統計日誌",
+  "musichud_tuneweave.config.credentials.restart": "重新啟動遊戲後生效。開啟時使用現有共用帳戶，首次建立時複製目前實例的帳戶。關閉後恢復本實例的帳戶，兩份檔案都會保留。"
 }

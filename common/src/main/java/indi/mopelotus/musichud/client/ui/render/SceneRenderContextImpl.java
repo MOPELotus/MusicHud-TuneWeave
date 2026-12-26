@@ -19,8 +19,6 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix4f;
 
 public class SceneRenderContextImpl implements SceneRenderContext {
-    @Getter
-    private static SceneRenderContext current;
 
     @Getter
     @Setter
@@ -28,8 +26,8 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     private long frameTimeMillis;
     private long frameTimeNanos;
 
-    public SceneRenderContextImpl() {
-        current = this;
+    public static SceneRenderContext getCurrent() {
+        return RenderRuntime.activeContext();
     }
 
     @Override

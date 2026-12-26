@@ -15,15 +15,32 @@ import java.util.*;
 import java.util.function.Consumer;
 import static java.nio.file.StandardOpenOption.*;
 
-/** Client-owned private data beside the API executable, never in the exportable config. */
+/** Client-owned private account data, never in the exportable config. */
 final class ClientAccountStore {
     private static final int MAX_FILE_BYTES = 32 * 1024 * 1024;
     private final Path file;
+    private final boolean shared;
     private JsonObject root;
+    private boolean persisted;
 
     ClientAccountStore(Path file) {
+        this(file, false);
+    }
+
+    static ClientAccountStore openShared(Path file, Path initialAccounts) {
+        var store = new ClientAccountStore(file, true);
+        if (!store.persisted && initialAccounts != null && Files.notExists(store.file, LinkOption.NOFOLLOW_LINKS)) {
+            var source = new ClientAccountStore(initialAccounts);
+            if (!source.isPristine()) store.write(source.root.deepCopy());
+        }
+        return store;
+    }
+
+    private ClientAccountStore(Path file, boolean shared) {
         this.file = file.toAbsolutePath().normalize();
+        this.shared = shared;
         try {
+            if (shared && Files.isSymbolicLink(this.file.getParent())) throw new IOException();
             if (Files.isSymbolicLink(this.file)) throw new IOException();
             if (Files.exists(this.file)) {
                 if (Files.size(this.file) > MAX_FILE_BYTES) throw new IOException();
@@ -36,6 +53,7 @@ final class ClientAccountStore {
                         .decode(ByteBuffer.wrap(bytes)).toString();
                 root = parse(json).getAsJsonObject();
                 validate(root);
+                persisted = true;
             } else {
                 root = new JsonObject(); root.addProperty("version", 1); root.add("platforms", new JsonObject());
             }
@@ -184,6 +202,37 @@ final class ClientAccountStore {
 
     private void mutate(Consumer<JsonObject> change) {
         JsonObject next = root.deepCopy(); change.accept(next); validate(next);
+        write(next);
+    }
+
+    // Different game instances can hold stale snapshots. Serialize the compare-and-replace
+    // against a separate lock file because writing the account file replaces its inode.
+    private void write(JsonObject next) {
+        if (!shared) {
+            replace(next);
+            return;
+        }
+        try {
+            if (Files.isSymbolicLink(file.getParent())) throw new IOException();
+            Files.createDirectories(file.getParent());
+            try (var channel = FileChannel.open(file.resolveSibling(".client-accounts.lock"),
+                    CREATE, WRITE, LinkOption.NOFOLLOW_LINKS);
+                 var lock = channel.tryLock()) {
+                if (lock == null) throw new IOException();
+                var disk = new ClientAccountStore(file, true);
+                if (disk.persisted != persisted || !disk.root.equals(root)
+                        || (!persisted && !Files.notExists(file, LinkOption.NOFOLLOW_LINKS))) {
+                    throw new IllegalStateException("Shared account data changed. Restart before editing accounts.");
+                }
+                replace(next);
+                persisted = true;
+            }
+        } catch (IOException | java.nio.channels.OverlappingFileLockException unavailable) {
+            throw new IllegalStateException("Cannot update shared account storage");
+        }
+    }
+
+    private void replace(JsonObject next) {
         byte[] bytes = next.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         if (bytes.length > MAX_FILE_BYTES) throw new IllegalArgumentException("Private account storage exceeds its limit");
         Path temporary = null;

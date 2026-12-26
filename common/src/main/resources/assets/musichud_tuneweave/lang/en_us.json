@@ -615,6 +615,8 @@
   "musichud_tuneweave.button.idlePlaySourceMode.SEQUENTIAL": "Sequential play mode",
   "musichud_tuneweave.button.idleSourceSyncFailed": "Last sync failed, click to retry",
   "musichud_tuneweave.config.category.hudAppearance": "Appearance",
+  "musichud_tuneweave.config.category.position": "Position",
+  "musichud_tuneweave.config.common.hudOnTop": "Draw on top layer (unaffected by screen effects)",
   "musichud_tuneweave.config.category.hudBehavior": "Behavior",
   "musichud_tuneweave.config.common.enableLyricsSidebar": "Show lyrics sidebar in GUI",
   "musichud_tuneweave.config.common.multichannelMode": "Surround audio handling",
@@ -910,5 +912,14 @@
   "musichud_tuneweave.config.layout.editor.discard": "Discard changes",
   "musichud_tuneweave.config.layout.editor.retry": "Retry save",
   "musichud_tuneweave.config.layout.editor.platform": "Platform icon",
-  "musichud_tuneweave.config.layout.property.conditions.platform": "Platform icon visible"
+  "musichud_tuneweave.config.layout.property.conditions.platform": "Platform icon visible",
+  "musichud_tuneweave.button.openCredentialsDir": "Open Credential Directory",
+  "musichud_tuneweave.config.category.credentials": "User Data",
+  "musichud_tuneweave.config.category.debug": "Debug",
+  "musichud_tuneweave.config.credentials.path": "User data path: {path}",
+  "musichud_tuneweave.config.credentials.useGlobal": "Share user data across all game instances",
+  "musichud_tuneweave.config.debug.forceGL32Path": "Force GL3.2 background path",
+  "musichud_tuneweave.config.debug.forceRgba8Fallback": "Force RGBA8 background targets",
+  "musichud_tuneweave.config.debug.logRenderStats": "Log scene render statistics",
+  "musichud_tuneweave.config.credentials.restart": "Changes take effect after restart. Sharing uses the existing shared accounts or copies this instance’s accounts if no shared file exists. Turning it off restores this instance’s accounts. Both files are kept."
 }

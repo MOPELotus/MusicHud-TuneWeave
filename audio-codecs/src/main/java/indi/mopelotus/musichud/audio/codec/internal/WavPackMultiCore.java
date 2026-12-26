@@ -50,6 +50,10 @@ public final class WavPackMultiCore implements AutoCloseable {
     return floating;
   }
 
+  public long totalFrames() {
+    return total;
+  }
+
   public long frames() {
     return returnedFrames;
   }

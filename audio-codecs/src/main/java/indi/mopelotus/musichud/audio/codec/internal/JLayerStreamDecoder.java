@@ -1,5 +1,7 @@
 package indi.mopelotus.musichud.audio.codec.internal;
 
+import indi.mopelotus.musichud.audio.codec.PcmDecoder.BitrateMode;
+import indi.mopelotus.musichud.audio.codec.PcmDecoder.SourceInfo;
 import java.io.*;
 import java.util.*;
 import javazoom.jl.decoder.*;
@@ -90,6 +92,36 @@ public final class JLayerStreamDecoder implements AutoCloseable {
 
   public Mp3Headers.Metadata metadata() {
     return metadata;
+  }
+
+  public SourceInfo sourceInfo() {
+    var h = metadata.header();
+    var mode = switch (metadata.vbrKind()) {
+      case "Info" -> BitrateMode.CONSTANT;
+      case "Xing", "VBRI" -> BitrateMode.VARIABLE;
+      default -> BitrateMode.UNKNOWN;
+    };
+    if (mode == BitrateMode.UNKNOWN)
+      return new SourceInfo(0, h.bitrate(), mode, 0, 0);
+
+    // Xing/Info counts exclude the tag frame, while the declared byte size includes it.
+    // Use encoded samples for the average bitrate, audible samples for the duration.
+    long encoded = metadata.declaredFrames() * h.samplesPerFrame();
+    long bytes = metadata.declaredBytes() - (metadata.vbrKind().equals("VBRI") ? 0 : h.frameBytes());
+    int bitrate = 0;
+    if (encoded > 0 && bytes > 0) {
+      // Both counters are unsigned 32-bit values. Allow one byte of padding per MPEG frame.
+      long average = (bytes * 8 * h.sampleRate() + encoded / 2) / encoded;
+      int min = h.version().equals("1") ? 32_000 : 8_000;
+      int max = h.version().equals("1") ? 320_000 : 160_000;
+      long tolerance = 8L * h.sampleRate() / h.samplesPerFrame() + 1;
+      if (average >= min - tolerance && average <= max + tolerance) {
+        bitrate = Math.clamp(average, min, max);
+        if (mode == BitrateMode.CONSTANT) bitrate = (bitrate + 500) / 1000 * 1000;
+      }
+    }
+    return new SourceInfo(0, bitrate, mode, 0, 0)
+        .withFrames(expected >= 0 ? expected : encoded, h.sampleRate());
   }
 
   public int channels() {

@@ -8,7 +8,8 @@ public final class HudPresetFixtures {
 
     public static com.google.gson.JsonObject bundled(String name) {
         try (var stream = HudPresetFixtures.class.getResourceAsStream(
-                "/assets/musichud_tuneweave/hud/layout/" + name + ".json")) {
+                name.equals("default") ? HudPresetRepository.LEGACY_TEMPLATE
+                        : "/assets/musichud_tuneweave/hud/layout/" + name + ".json")) {
             if (stream == null) throw new AssertionError("Missing preset " + name);
             return com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(stream,
                     java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
