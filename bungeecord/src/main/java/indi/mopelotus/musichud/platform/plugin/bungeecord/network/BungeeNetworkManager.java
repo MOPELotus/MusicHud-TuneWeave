@@ -54,7 +54,9 @@ public final class BungeeNetworkManager implements INetworkRegister, IServerNetw
     }
 
     public void afterBackendReady(ProxiedPlayer player, int bytes, Runnable send) {
-        afterBackendReady(player, bytes, active -> send.run());
+        afterBackendReady(player, bytes, active -> {
+            if (active.getAsBoolean()) send.run();
+        });
     }
 
     private void afterBackendReady(ProxiedPlayer player, int bytes,

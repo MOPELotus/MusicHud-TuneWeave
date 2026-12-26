@@ -10,6 +10,28 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BungeePlayGateTest {
+    @Test void inlineDeliveryAndOverflowCanCallPlaybackWithoutHoldingTheQueueLock() {
+        var gate = new BungeePlayGate();
+        var loop = new BungeePlayGate.Transport() {
+            public boolean ready() { return true; }
+            public void execute(Runnable task) { task.run(); }
+            public void later(Runnable task) { fail("Already ready"); }
+        };
+        Object peer = new Object(), backend = new Object();
+        var calls = new AtomicInteger();
+        Runnable callback = () -> {
+            assertFalse(Thread.holdsLock(gate), "Playback may already hold its lock while sending to this gate");
+            calls.incrementAndGet();
+        };
+        gate.submit(peer, backend, () -> true, loop, 0, callback, callback);
+        var waiting = new Loop();
+        var next = new Object();
+        for (int i = 0; i < 129; i++) gate.submit(peer, next, () -> true, waiting, 0, () -> fail("retired"), callback);
+        waiting.ready = true;
+        waiting.runNow();
+        assertEquals(2, calls.get());
+    }
+
     @Test void invalidByteCountsDoNotDamageAnAlreadyQueuedMessage() {
         var gate = new BungeePlayGate(); var loop = new Loop();
         Object peer = new Object(), backend = new Object(); var sent = new AtomicInteger();
@@ -72,6 +94,23 @@ class BungeePlayGateTest {
             assertEquals(0, sent.get());
             gate.close();
         }
+    }
+    @Test void schedulingFailureDoesNotStrandTheNextDelivery() {
+        var gate = new BungeePlayGate();
+        Object peer = new Object(), backend = new Object();
+        var rejected = new BungeePlayGate.Transport() {
+            public boolean ready() { return true; }
+            public void execute(Runnable task) { throw new IllegalStateException("Rejected"); }
+            public void later(Runnable task) { fail("Already ready"); }
+        };
+        assertThrows(IllegalStateException.class, () -> gate.submit(peer, backend, () -> true,
+                rejected, 0, () -> fail("retired"), () -> fail("overflow")));
+        var loop = new Loop();
+        var sent = new AtomicInteger();
+        gate.submit(peer, backend, () -> true, loop, 0, sent::incrementAndGet, () -> fail("overflow"));
+        loop.ready = true;
+        loop.runNow();
+        assertEquals(1, sent.get());
     }
     @Test void deliveryFailureClearsRemainingBatch() {
         var gate = new BungeePlayGate(); var loop = new Loop(); Object peer = new Object(), backend = new Object();

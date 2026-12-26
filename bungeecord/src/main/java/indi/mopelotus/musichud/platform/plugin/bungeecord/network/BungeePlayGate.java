@@ -21,45 +21,67 @@ public final class BungeePlayGate implements AutoCloseable {
     private final Map<Object, Pending> pending = new IdentityHashMap<>();
     private boolean closed;
 
-    public synchronized void submit(Object peer, Object backend, BooleanSupplier active, Transport transport,
-                                    int bytes, Runnable send, Runnable overflow) {
-        if (closed || !active.getAsBoolean()) return;
-        if (bytes < 0 || bytes > MAX_BYTES) throw new IllegalArgumentException("Invalid pending packet size");
-        Pending state = pending.get(peer);
-        if (state == null || state.backend != backend) {
-            if (state != null) retire(state);
-            state = new Pending(peer, backend, active, transport, overflow);
-            pending.put(peer, state);
+    public void submit(Object peer, Object backend, BooleanSupplier active, Transport transport,
+                       int bytes, Runnable send, Runnable overflow) {
+        final Pending owner;
+        final boolean rejected;
+        synchronized (this) {
+            if (closed || !active.getAsBoolean()) return;
+            if (bytes < 0 || bytes > MAX_BYTES) throw new IllegalArgumentException("Invalid pending packet size");
+            Pending state = pending.get(peer);
+            if (state == null || state.backend != backend) {
+                if (state != null) retire(state);
+                state = new Pending(peer, backend, active, transport, overflow);
+                pending.put(peer, state);
+            }
+            owner = state;
+            rejected = state.queue.size() >= MAX_MESSAGES || state.bytes + bytes > MAX_BYTES;
+            if (rejected) {
+                retire(state);
+            } else {
+                state.queue.addLast(new Delivery(bytes, send));
+                state.bytes += bytes;
+                if (state.waiting) return;
+                state.waiting = true;
+            }
         }
-        if (state.queue.size() >= MAX_MESSAGES || state.bytes + bytes > MAX_BYTES) {
-            retire(state);
-            state.overflow.run();
-            return;
-        }
-        state.queue.addLast(new Delivery(bytes, send));
-        state.bytes += bytes;
-        if (!state.waiting) {
-            state.waiting = true;
-            Pending owner = state;
-            state.transport.execute(() -> drain(owner));
+        // The transport may run inline. Both delivery and disconnect can acquire the playback
+        // lock, while the playback thread also enqueues messages under that lock.
+        if (rejected) owner.overflow.run();
+        else {
+            try {
+                owner.transport.execute(() -> drain(owner));
+            } catch (RuntimeException | Error error) {
+                synchronized (this) { retire(owner); }
+                throw error;
+            }
         }
     }
 
-    private synchronized void drain(Pending state) {
-        if (!valid(state)) return;
-        if (!state.transport.ready()) {
-            state.waiting = true;
-            state.transport.later(() -> drain(state));
-            return;
+    private void drain(Pending state) {
+        try {
+            while (true) {
+                Delivery next;
+                synchronized (this) {
+                    if (!valid(state)) return;
+                    if (state.queue.isEmpty()) {
+                        state.waiting = false;
+                        return;
+                    }
+                    next = state.transport.ready() ? state.queue.removeFirst() : null;
+                    if (next != null) state.bytes -= next.bytes;
+                }
+                if (next == null) {
+                    state.transport.later(() -> drain(state));
+                    return;
+                }
+                // Keep waiting set until the queue is empty so reentrant sends stay FIFO.
+                next.send.run();
+            }
+        } catch (RuntimeException | Error error) {
+            synchronized (this) { retire(state); }
+            throw error;
         }
-        while (!state.queue.isEmpty()) {
-            if (!valid(state)) return;
-            Delivery next = state.queue.removeFirst();
-            state.bytes -= next.bytes;
-            try { next.send.run(); }
-            catch (RuntimeException | Error error) { retire(state); throw error; }
-        }
-        state.waiting = false;
     }
 
     public synchronized void cancel(Object peer) {
