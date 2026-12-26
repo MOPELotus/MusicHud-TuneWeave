@@ -41,7 +41,7 @@ public class MusicInfoCard extends ViewGroup {
     private static final DateTimeFormatter TIME_WITH_HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter TIME_WITHOUT_HOUR = DateTimeFormatter.ofPattern("mm:ss");
     private MusicDetail boundMusic;
-    private final icyllis.modernui.widget.ImageView platformIcon;
+    private final MusicPlatformIcon platformIcon;
     private static final int COMPACT_COVER_DP = 58;
     private static final int COMPACT_GAP_DP = 8;
     private static final int PROGRESS_TOP_GAP_DP = 4;
@@ -84,15 +84,8 @@ public class MusicInfoCard extends ViewGroup {
         titleText.setTextColor(Theme.NORMAL_TEXT_COLOR);
         titleText.setTextStyle(TextPaint.BOLD);
         titleText.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
-        LinearLayout titleRow = new LinearLayout(context);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        platformIcon = new icyllis.modernui.widget.ImageView(context);
-        platformIcon.setVisibility(GONE);
-        var iconParams = new LinearLayout.LayoutParams(dp(16), dp(16));
-        iconParams.setMargins(0, 0, dp(6), 0);
-        titleRow.addView(platformIcon, iconParams);
-        titleRow.addView(titleText, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        musicInfo.addView(titleRow, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        platformIcon = MusicPlatformIcon.wrapTitle(musicInfo, titleText,
+                new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT), 16);
 
         artistsText = new MarqueeTextView(context);
         artistsText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
@@ -260,8 +253,7 @@ public class MusicInfoCard extends ViewGroup {
      */
     public void clear() {
         boundMusic = null;
-        platformIcon.setVisibility(GONE);
-        platformIcon.setImageDrawable(null);
+        platformIcon.bind(null);
         audioQualityWidget.clear();
         musicInfo.setLayoutTransition(null);
         try {
@@ -295,11 +287,7 @@ public class MusicInfoCard extends ViewGroup {
             Album album = musicDetail.getAlbum();
             albumImage.loadUrl(album.getPicUrl(), imageSize, imageSize);
             titleText.setText(musicDetail.getName());
-            var platform = indi.mopelotus.musichud.client.utils.image.PlatformIconUtils.platform(musicDetail);
-            var platformImage = platform == null ? null : indi.mopelotus.musichud.client.utils.image.PlatformIconUtils.image(platform, dp(16));
-            platformIcon.setImageDrawable(platformImage == null ? null : new indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable(
-                    getContext().getResources(), platformImage, dp(16), dp(16)));
-            platformIcon.setVisibility(platformImage == null ? GONE : VISIBLE);
+            platformIcon.bind(musicDetail);
             Context context = getContext();
             SpannableStringBuilder artistsBuilder = new SpannableStringBuilder();
             for (Artist artist : musicDetail.getArtists()) {

@@ -44,6 +44,7 @@ public abstract class LibraryDetailPane extends FrameLayout implements RouterCon
     protected final TextView noMatches;
     protected final UrlImageView imageView;
     protected final TextView typeText;
+    protected final MusicPlatformIcon platformIcon;
     protected final TextView nameView;
     protected final TextView musicTrackCountView;
     protected final TextView playedCountView;
@@ -102,7 +103,7 @@ public abstract class LibraryDetailPane extends FrameLayout implements RouterCon
         nameView.setTextColor(Theme.NORMAL_TEXT_COLOR);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         nameParams.setMargins(0, dp(12), 0, 0);
-        infoPanel.addView(nameView, nameParams);
+        platformIcon = MusicPlatformIcon.wrapTitle(infoPanel, nameView, nameParams, 16);
 
         musicTrackCountView = createStatView(context);
         playedCountView = createStatView(context);

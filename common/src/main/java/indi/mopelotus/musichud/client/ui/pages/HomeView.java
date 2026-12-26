@@ -133,6 +133,7 @@ public class HomeView extends ViewGroup {
     private UrlImageView albumImage;
     private FrameLayout coverContainer;
     private BlurShadowDrawable coverShadow;
+    private MusicPlatformIcon platformIcon;
     private MarqueeTextView name;
     private MarqueeTextView artistsAndAlbum;
     private LinearProgressBar progressBar;
@@ -227,6 +228,7 @@ public class HomeView extends ViewGroup {
             coverShadow.close();
             coverShadow = null;
         }
+        platformIcon = null;
         name = null;
         artistsAndAlbum = null;
         progressBar = null;
@@ -257,7 +259,8 @@ public class HomeView extends ViewGroup {
             name.setTextSize(Theme.TEXT_SIZE_LARGE);
             name.setTextColor(Theme.NORMAL_TEXT_COLOR);
             name.setTextStyle(TextPaint.BOLD);
-            texts.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            platformIcon = MusicPlatformIcon.wrapTitle(texts, name,
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT), 16);
         }
         {
             artistsAndAlbum = new MarqueeTextView(context);
@@ -580,6 +583,7 @@ public class HomeView extends ViewGroup {
         updateCoverScale(false);
 
         name.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        platformIcon.bind(detail);
         name.setText(detail.getName());
         artistsAndAlbum.setText(buildMetaText(detail));
 
@@ -600,6 +604,7 @@ public class HomeView extends ViewGroup {
         albumImage.loadUrl(ImageUtils.coverPlaceholder());
         updateCoverScale(false);
         name.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        platformIcon.bind(null);
         name.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
         artistsAndAlbum.setText("");
         mediaControlBar.bind(null);

@@ -13,6 +13,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeavePodcast;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveRadioStation;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.MusicPlatformIcon;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -28,19 +29,19 @@ public final class PodcastProgramCard extends LinearLayout {
     public static final int HEIGHT_DP = 246;
 
     public PodcastProgramCard(Context context, TuneWeavePodcast podcast, OnClickListener toggle) {
-        this(context, podcast.name(), podcast.coverUrl(), podcast.description(),
+        this(context, podcast.reference(), podcast.name(), podcast.coverUrl(), podcast.description(),
                 podcast.creatorName().isBlank() ? podcast.category() : podcast.creatorName(),
                 I18n.get(MusicHud.MOD_ID + ".text.programs.episodes").replace("{}", Long.toString(podcast.episodeCount())),
                 podcast.subscribed(), toggle);
     }
 
     PodcastProgramCard(Context context, TuneWeaveRadioStation station, OnClickListener toggle) {
-        this(context, station.name(), station.coverUrl(), station.description(),
+        this(context, station.reference(), station.name(), station.coverUrl(), station.description(),
                 station.currentProgram().isBlank() ? station.region() : station.currentProgram(),
                 station.category(), station.subscribed(), toggle);
     }
 
-    private PodcastProgramCard(Context context, String name, String cover, String description,
+    private PodcastProgramCard(Context context, String reference, String name, String cover, String description,
                                String byline, String badge, boolean subscribed, OnClickListener toggle) {
         super(context);
         setOrientation(VERTICAL);
@@ -76,13 +77,17 @@ public final class PodcastProgramCard extends LinearLayout {
         }
         addView(art, new LayoutParams(MATCH_PARENT, dp(160)));
 
+        LinearLayout titleRow = new LinearLayout(context);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setPadding(dp(2), dp(8), dp(2), dp(2));
+        MusicPlatformIcon.prepend(titleRow, 14).bindReference(reference);
         TextView title = PodcastMediaHeader.text(context, Theme.TEXT_SIZE_NORMAL, Theme.EMPHASIZE_TEXT_COLOR);
         title.setText(name);
         title.setTextStyle(TextPaint.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(dp(2), dp(8), dp(2), dp(2));
-        addView(title, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        titleRow.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
+        addView(titleRow, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (!byline.isBlank()) {
             TextView subtitle = PodcastMediaHeader.text(context, Theme.TEXT_SIZE_SMALL, Theme.SECONDARY_TEXT_COLOR);
             subtitle.setSingleLine(true);
