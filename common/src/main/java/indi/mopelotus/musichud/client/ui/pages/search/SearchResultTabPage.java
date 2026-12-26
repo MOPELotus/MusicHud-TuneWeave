@@ -218,15 +218,12 @@ public class SearchResultTabPage extends FrameLayout {
             vgParams.gravity = Gravity.CENTER_HORIZONTAL;
             ll.addView(layout, vgParams);
 
-            var progressParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(48), 0);
-            progressParams.setMargins(0, dp(16), 0, dp(16));
-            progressParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-            ll.addView(loadingMoreProgressBar, progressParams);
-
-            var tParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 0);
-            tParams.setMargins(0, dp(32), 0, dp(32));
-            tParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-            ll.addView(noMoreResultText, tParams);
+            var footer = new FrameLayout(context);
+            ll.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, dp(80)));
+            footer.addView(loadingMoreProgressBar,
+                    new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            footer.addView(noMoreResultText,
+                    new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
 
             var llParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             llParams.gravity = Gravity.CENTER_HORIZONTAL;
