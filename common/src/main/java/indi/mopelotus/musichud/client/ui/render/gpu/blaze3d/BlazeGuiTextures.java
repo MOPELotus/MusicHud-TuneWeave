@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.render.gpu.blaze3d;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import indi.mopelotus.musichud.client.ui.render.gpu.blaze3d.gl.GlTextureSampling;
 import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureRef;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -34,7 +35,7 @@ public final class BlazeGuiTextures {
         } catch (RuntimeException invalid) {
             return null;
         }
-        AbstractTexture texture = TextureSampling.textureOf(location);
+        AbstractTexture texture = GlTextureSampling.textureOf(location);
         if (texture == null) return null;
         GpuTexture gpu = texture.getTexture();
         GpuTextureView view = texture.getTextureView();
@@ -48,7 +49,7 @@ public final class BlazeGuiTextures {
         float texelsHigh = sourceHeight > 0 && layoutHeight > 0
                 ? sourceHeight * height / (float) layoutHeight : height;
         float guiScale = guiScale();
-        TextureSampling.prepareTexture(texture, texelsWide, texelsHigh,
+        GlTextureSampling.prepareTexture(texture, texelsWide, texelsHigh,
                 destinationWidth * guiScale, destinationHeight * guiScale);
         return new GpuTextureViewRef(view);
     }
