@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import indi.mopelotus.musichud.network.payloads.C2SPayload;
@@ -67,6 +68,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     @Getter
     private volatile boolean loaded = false;
     private long loadGeneration;
+    private Object account = new Object();
     private record PendingAdd(MusicCollection collection) {}
     private final java.util.Map<IdlePlaySource, PendingAdd> pendingAdds = new java.util.HashMap<>();
 
@@ -234,6 +236,18 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         return pendingAdds.containsKey(new IdlePlaySource(collection.getId(), collection.getClass()));
     }
 
+    synchronized BooleanSupplier prepareChange(Runnable change) {
+        Object expected = account;
+        return () -> {
+            // Check and edit under the same lock used for a live account-store switch.
+            synchronized (LocalIdlePlaySourceState.this) {
+                if (account != expected) return false;
+                change.run();
+                return true;
+            }
+        };
+    }
+
     private void failedAdd(IdlePlaySource key, PendingAdd request, Throwable failure) {
         markError(key);
         notifyChange(request.collection());
@@ -335,6 +349,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
 
     @Override
     public synchronized void reset() {
+        account = new Object();
         loadGeneration++;
         loaded = false;
         var pending = java.util.List.copyOf(pendingAdds.values());
