@@ -8,9 +8,7 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.BackgroundData;
 import indi.mopelotus.musichud.client.ui.render.FluidBackgroundSettings;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 
-import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -27,7 +25,7 @@ public final class CoverImageStore {
     private static final int BACKGROUND_BOX = FluidBackgroundSettings.COVER_TARGET_MAX_LONG_EDGE;
 
     private final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
-    private final CoverRequestGate coverRequests = new CoverRequestGate();
+    private final CoverRequestGate<MusicDetail> coverRequests = new CoverRequestGate<>();
     private volatile int albumArtSourceSize = BACKGROUND_BOX;
 
     private CoverImageStore() {
@@ -52,6 +50,15 @@ public final class CoverImageStore {
         coverRequests.begin();
     }
 
+    void clear() {
+        coverRequests.clear(CoverImageStore::clearArtwork);
+    }
+
+    private static void clearArtwork() {
+        TrackArtworkStore.getInstance().publish(null);
+        BackgroundState.getInstance().reset();
+    }
+
     public void preload(Album album) {
         // Only the raw bytes are worth prefetching; the textures belong to TrackArtwork.
         ImageUtils.prefetchBytes(album.getPicUrl());
@@ -59,8 +66,7 @@ public final class CoverImageStore {
 
     /** Promotes the artwork to the display-size bucket. */
     public void setSourceSize(int displayLongEdgePx,
-                              Predicate<MusicDetail> currentTrack,
-                              Consumer<Duration> onLoaded) {
+                              Predicate<MusicDetail> currentTrack) {
         if (displayLongEdgePx <= 0) return;
         int sourceSize = quantizeSourceSize(displayLongEdgePx);
         MusicDetail current;
@@ -73,7 +79,7 @@ public final class CoverImageStore {
             MusicHud.LOGGER.debug("Album source size {} px", sourceSize);
         }
         if (current != null && current != MusicDetail.NONE) {
-            loadAndSwitchAlbumImageWithRetry(current, token, sourceSize, currentTrack, onLoaded);
+            loadAndSwitchAlbumImageWithRetry(current, token, sourceSize, currentTrack);
         }
     }
 
@@ -86,22 +92,19 @@ public final class CoverImageStore {
     }
 
     public void load(MusicDetail musicDetail, long token,
-                     Predicate<MusicDetail> currentTrack, Consumer<Duration> onLoaded) {
+                     Predicate<MusicDetail> currentTrack) {
         loadAndSwitchAlbumImageWithRetry(
-                musicDetail, token, albumArtSourceSize, currentTrack, onLoaded);
+                musicDetail, token, albumArtSourceSize, currentTrack);
     }
 
     private void loadAndSwitchAlbumImageWithRetry(MusicDetail musicDetail, long token,
                                                   int sourceSize,
-                                                  Predicate<MusicDetail> currentTrack,
-                                                  Consumer<Duration> onLoaded) {
+                                                  Predicate<MusicDetail> currentTrack) {
         coverRequests.runIfCurrent(token, () -> currentTrack.test(musicDetail), () -> {
             CompletableFuture<Void> future = loadAlbumImage(
-                    musicDetail, token, sourceSize, currentTrack, onLoaded);
+                    musicDetail, token, sourceSize, currentTrack);
             future.exceptionallyAsync(e -> {
-                boolean retry = coverRequests.runIfCurrent(token,
-                        () -> currentTrack.test(musicDetail), BackgroundState.getInstance()::reset);
-                if (!retry) return null;
+                if (!publish(musicDetail, token, currentTrack, null)) return null;
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException interrupted) {
@@ -110,7 +113,7 @@ public final class CoverImageStore {
                 }
                 // Admission and launch share the publication lock; replacement cannot slip between them.
                 loadAndSwitchAlbumImageWithRetry(
-                        musicDetail, token, sourceSize, currentTrack, onLoaded);
+                        musicDetail, token, sourceSize, currentTrack);
                 return null;
             }, MusicHud.EXECUTOR);
         });
@@ -118,29 +121,30 @@ public final class CoverImageStore {
 
     private CompletableFuture<Void> loadAlbumImage(MusicDetail musicDetail, long token,
                                                    int sourceSize,
-                                                   Predicate<MusicDetail> currentTrack,
-                                                   Consumer<Duration> onLoaded) {
-        if (sourceSize <= 0) return CompletableFuture.completedFuture(null);
-        Album album = musicDetail.getAlbum();
+                                                   Predicate<MusicDetail> currentTrack) {
+        String url = musicDetail.getAlbum().getPicUrl();
+        if (sourceSize <= 0 || url == null || url.isBlank()) {
+            publish(musicDetail, token, currentTrack, null);
+            return CompletableFuture.completedFuture(null);
+        }
         return CompletableFuture
-                .supplyAsync(() -> TrackArtwork.load(album.getPicUrl(), THUMBNAIL_BOX, BACKGROUND_BOX,
-                                sourceSize),
+                .supplyAsync(() -> TrackArtwork.load(url, THUMBNAIL_BOX, BACKGROUND_BOX, sourceSize),
                         MusicHud.EXECUTOR)
-                .thenAccept(artwork -> {
-                    if (artwork == null) return;
-                    boolean accepted = coverRequests.runIfCurrent(token,
-                            () -> currentTrack.test(musicDetail), () -> {
-                                TrackArtworkStore.getInstance().publish(artwork);
-                                BackgroundState.getInstance().startTransition(
-                                        new BackgroundData(artwork.images()));
-                                if (onLoaded != null) {
-                                    onLoaded.accept(nowPlayingInfo.getMusicDuration());
-                                }
-                            });
-                    if (!accepted) {
-                        // Superseded before publication: nobody will ever display it.
-                        artwork.close();
+                .thenAccept(artwork -> publish(musicDetail, token, currentTrack, artwork));
+    }
+
+    private boolean publish(MusicDetail track, long token, Predicate<MusicDetail> currentTrack,
+                            TrackArtwork artwork) {
+        boolean accepted = coverRequests.publishIfCurrent(token, () -> currentTrack.test(track),
+                track, artwork != null, () -> {
+                    if (artwork == null) {
+                        clearArtwork();
+                        return;
                     }
+                    TrackArtworkStore.getInstance().publish(artwork);
+                    BackgroundState.getInstance().startTransition(new BackgroundData(artwork.images()));
                 });
+        if (!accepted && artwork != null) artwork.close();
+        return accepted;
     }
 }
