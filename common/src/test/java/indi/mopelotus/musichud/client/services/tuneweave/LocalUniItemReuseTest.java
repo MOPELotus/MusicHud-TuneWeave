@@ -30,6 +30,62 @@ class LocalUniItemReuseTest {
         assertEquals(List.of("netease:1"), requests.getLast());
     }
 
+    @Test void selectingVideoPartsDoesNotReplaceTheWholeVideoForUniPlaybackOrImport() {
+        var gateway = gateway(new ArrayList<>());
+        var sessions = new EnumMap<TuneWeavePlatform, TuneWeaveSession>(TuneWeavePlatform.class);
+        var entities = new TuneWeaveEntityMapper(sessions::get);
+        var auth = new TuneWeaveAuthenticationService(gateway, sessions);
+        var catalog = new TuneWeaveCatalogService(gateway, entities, new TuneWeaveAccountService(gateway, auth, entities));
+        var service = new TuneWeaveUniPlaylistService(gateway, entities, new LocalUniPlaylistStore());
+        String ref = "bilibili:BV123";
+        var video = new TuneWeaveVideo(ref, "Whole", "", "", 90_000, "", 0, List.of(), 2);
+        var whole = MusicDetail.fromTuneWeave(1, ref, "video", "Whole", 90_000, Album.NONE, List.of());
+        entities.cacheTrack(whole);
+        for (int page = 1; page <= 2; page++) {
+            var part = new TuneWeaveVideoPart("part:" + page, page, "Part " + page, 45_000, 1280, 720);
+            var selected = catalog.videoPartTrack(video, part);
+            assertEquals(part.reference(), selected.getSourcePartRef());
+            assertEquals(part.title(), selected.getName());
+        }
+
+        var playback = service.itemTrack(new TuneWeaveUniItem("id", 0, "video", ref, "Saved",
+                List.of(), "", 80_000, ""));
+        assertEquals("Whole", playback.getName());
+        assertEquals(whole.getId(), playback.getId());
+        assertEquals(90_000, playback.getDurationMillis());
+        assertEquals("", playback.getSourcePartRef());
+        assertTrue(playback.isClientHostedUni());
+        assertFalse(whole.isClientHostedUni());
+        var entry = service.materializeRequestedItems(List.of(ref), "video").getFirst();
+        assertEquals("Whole", entry.getAsJsonObject("snapshot").get("title").getAsString());
+    }
+
+    @Test void anUnrelatedKindOrAnotherUniOccurrenceCannotReplaceTheStoredSnapshot() {
+        var entities = new TuneWeaveEntityMapper(platform -> session(platform, "a"));
+        var service = new TuneWeaveUniPlaylistService(gateway(new ArrayList<>()), entities, new LocalUniPlaylistStore());
+        String ref = "bilibili:123";
+        entities.cacheTrack(track(1, ref, "Song"));
+        for (String title : List.of("First", "Second")) {
+            var playback = service.itemTrack(new TuneWeaveUniItem(title, 0, "video", ref, title, List.of(), "", 30_000, ""));
+            assertEquals("video", playback.getSourceKind());
+            assertEquals(title, playback.getName());
+            assertEquals(30_000, playback.getDurationMillis());
+        }
+        assertEquals("Song", entities.track(entities.accountScope(TuneWeavePlatform.BILIBILI), ref).getName());
+    }
+
+    @Test void aLatePartSelectionCannotLeakIntoAnotherReferenceOnlyImport() {
+        var entities = new TuneWeaveEntityMapper(platform -> session(platform, "a"));
+        var requests = new ArrayList<List<String>>();
+        var service = new TuneWeaveUniPlaylistService(gateway(requests), entities, new LocalUniPlaylistStore());
+        String ref = "bilibili:BV123";
+        var selected = MusicDetail.fromTuneWeave(1, ref, "video", "Whole", 90_000, Album.NONE, List.of());
+        entities.cacheTrack(selected);
+        selected.setSourcePartRef("part:2");
+        service.materializeRequestedItems(List.of(ref), "video");
+        assertEquals(List.of(List.of(ref)), requests);
+    }
+
     @Test void completeLocalItemsNeedNoTransportAndInvalidReferencesAreRejected() {
         var entities = new TuneWeaveEntityMapper(platform -> session(platform, "a"));
         entities.cacheTrack(track(1, "netease:1", "Local"));
