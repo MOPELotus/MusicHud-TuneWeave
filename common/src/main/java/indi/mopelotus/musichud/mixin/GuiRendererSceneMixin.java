@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import indi.mopelotus.musichud.client.companion.CompanionBridge;
 import indi.mopelotus.musichud.client.ui.render.HudEditorCapture;
 import indi.mopelotus.musichud.client.ui.render.RenderRuntime;
 import indi.mopelotus.musichud.client.ui.render.SceneRenderContext;
@@ -71,7 +72,7 @@ public class GuiRendererSceneMixin {
     @Inject(method = "executeDraw", at = @At("HEAD"))
     private void music_hud$bindDrawUniforms(@Coerce Object draw, RenderPass pass, CallbackInfo ci) {
         if (!(SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl)) return;
-        if (!impl.ownsState(renderState)) return;
+        if (!impl.ownsState(renderState) && !CompanionBridge.ownsDrawState(renderState)) return;
         GuiRendererDrawAccessor accessor = (GuiRendererDrawAccessor) draw;
         impl.bindDrawUniforms(pass, accessor.music_hud$textureSetup(), accessor.music_hud$pipeline());
     }
@@ -84,7 +85,7 @@ public class GuiRendererSceneMixin {
                                              Operation<Void> original, @Coerce Object draw,
                                              @Local StagedVertexBuffer.ExecuteInfo info) {
         if (indexCount == 6 && SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
-                && impl.ownsState(renderState)) {
+                && (impl.ownsState(renderState) || CompanionBridge.ownsDrawState(renderState))) {
             HudMeshBinding mesh = impl.hudMesh(((GuiRendererDrawAccessor) draw).music_hud$textureSetup());
             if (mesh != null && mesh.tryDraw(pass, info.vertexBuffer(), info.indexBuffer(), info.indexType(),
                     () -> original.call(pass, mesh.indexCount(), instances, 0, 0, baseInstance))) {
