@@ -170,33 +170,34 @@ public class ConfigView extends LinearLayout {
     private void general(LinearLayout view) {
         Context context = view.getContext();
         var commonCategory = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.category.common"));
-        PreferencesFragment.BooleanOption booleanOption = new PreferencesFragment.BooleanOption(context,
+        new PreferencesFragment.BooleanOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.common.enable"),
                 clientConfig::getEnable,
-                clientConfig::setEnable);
-        booleanOption.setDefaultValue(clientConfig.getDefaultEnable());
-        booleanOption.create(commonCategory);
-        booleanOption.setOnChanged(() -> {
-            if (clientConfig.getEnable()) {
-                connectionManager.connectAsPrevious();
-            } else {
-                connectionManager.disconnect();
-            }
-            MuiModApi.postToUiThread(MainFragment::refresh);
-        });
+                clientConfig::setEnable)
+                .setDefaultValue(clientConfig.getDefaultEnable())
+                .setOnChanged(() -> {
+                    if (clientConfig.getEnable()) {
+                        connectionManager.connectAsPrevious();
+                    } else {
+                        connectionManager.disconnect();
+                    }
+                    MuiModApi.postToUiThread(MainFragment::refresh);
+                })
+                .create(commonCategory);
+        new PreferencesFragment.BooleanOption(context,
+                I18n.get(MusicHud.MOD_ID + ".config.common.showTranslatedCnLyrics"),
+                clientConfig::getShowTranslatedCnLyrics,
+                clientConfig::setShowTranslatedCnLyrics)
+                .setDefaultValue(clientConfig.getDefaultShowTranslatedCnLyrics())
+                .setOnChanged(MainFragment::refreshLyricViews)
+                .create(commonCategory);
         new PreferencesFragment.BooleanOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.common.enableLyricBlur"),
-                clientConfig::getEnableLyricBlur, clientConfig::setEnableLyricBlur)
+                clientConfig::getEnableLyricBlur,
+                clientConfig::setEnableLyricBlur)
                 .setDefaultValue(clientConfig.getDefaultEnableLyricBlur())
                 .setOnChanged(MainFragment::refreshLyricViews)
                 .create(commonCategory);
-        PreferencesFragment.BooleanOption translatedLyricOption = new PreferencesFragment.BooleanOption(context,
-                I18n.get(MusicHud.MOD_ID + ".config.common.showTranslatedCnLyrics"),
-                clientConfig::getShowTranslatedCnLyrics,
-                clientConfig::setShowTranslatedCnLyrics);
-        translatedLyricOption.create(commonCategory);
-        translatedLyricOption.setDefaultValue(clientConfig.getDefaultShowTranslatedCnLyrics());
-        translatedLyricOption.setOnChanged(MainFragment::refreshLyricViews);
         new PreferencesFragment.BooleanOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.common.disableVanillaMusicWhilePlaying"),
                 clientConfig::getDisableVanillaMusic,
