@@ -60,6 +60,23 @@ class SceneBlurOwnershipTest {
         } finally { slot.unregister(); }
     }
 
+    @Test void queuedBlurDoesNotRequireARecordingForTheNextBatch() {
+        var slot = new SceneBlurSlot();
+        slot.register();
+        try {
+            var source = new Snapshot();
+            int batch = MidFrameCommit.currentBatch();
+            slot.request(source, 0, 0, 1, 1, 32, 32, 4);
+            // The UI can start the next batch before the renderer consumes this one.
+            assertFalse(SceneBlurSlot.hasPending(batch + 1));
+            assertTrue(SceneBlurSlot.hasPending(batch));
+            assertFalse(source.released);
+            SceneBlurSlot.discardBatch(batch);
+            assertTrue(source.released);
+            assertFalse(SceneBlurSlot.hasPending(batch));
+        } finally { slot.unregister(); }
+    }
+
     @Test void cancellingOneBatchDoesNotReleaseAnotherFramesSnapshot() {
         var slot = new SceneBlurSlot();
         slot.register();

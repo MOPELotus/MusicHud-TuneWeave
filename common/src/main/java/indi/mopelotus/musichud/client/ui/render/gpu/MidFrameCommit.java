@@ -34,7 +34,7 @@ public final class MidFrameCommit {
         return batch;
     }
 
-    /** UI thread: snaps the recording made so far when at least one blur is queued. */
+    /** UI thread: snaps the recording only when this batch has a queued blur. */
     public static void commitIfPending() {
         commitIfPending(null);
     }
@@ -47,7 +47,7 @@ public final class MidFrameCommit {
         if (context != null) {
             BlurRecordingContext.cleanupIfDue();
         }
-        if (!SceneBlurSlot.hasPending()) {
+        if (!SceneBlurSlot.hasPending(batch)) {
             return;
         }
         Recording recording = context != null
