@@ -22,7 +22,6 @@ import indi.mopelotus.musichud.client.ui.render.text.GradientTextRenderer;
 import indi.mopelotus.musichud.client.ui.render.text.GradientTextRenderState;
 import indi.mopelotus.musichud.client.ui.render.text.TextEdgeFade;
 import indi.mopelotus.musichud.client.utils.ui.UniformDataUtils;
-import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -41,8 +40,6 @@ import java.util.*;
 public class SceneRenderContextImpl implements SceneRenderContext {
     private static final Logger LOGGER = MusicHud.getLogger(SceneRenderContextImpl.class);
     private static final RenderStateUtil UNIFORM_WRITER = new RenderStateUtil();
-    @Getter
-    private static SceneRenderContext current;
 
     private final Map<RenderLayer, Map<CacheKey, DynamicUniformStorage<UniformAdapter>>> storageMap =
             new IdentityHashMap<>();
@@ -66,8 +63,8 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     private long frameTimeMillis;
     private long frameTimeNanos;
 
-    public SceneRenderContextImpl() {
-        current = this;
+    public static SceneRenderContext getCurrent() {
+        return RenderRuntime.activeContext();
     }
 
     @Override

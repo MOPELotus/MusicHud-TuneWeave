@@ -1,6 +1,5 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.view.Gravity;
@@ -11,6 +10,8 @@ import indi.mopelotus.musichud.client.services.LoginService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import lombok.Getter;
+import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import net.minecraft.client.resources.language.I18n;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -123,12 +124,11 @@ public class AccountBaseView extends LinearLayout {
 
         loadingRing = new ProgressBar(context);
         loadingRing.setIndeterminate(true);
-        view.addView(loadingRing, new LayoutParams(dp(44), dp(44)));
+        view.addView(loadingRing, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         loadingErrorText = new TextView(context);
         loadingErrorText.setText(I18n.get(MusicHud.MOD_ID + ".error.getAccountInfo"));
         loadingErrorText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        loadingErrorText.setGravity(Gravity.CENTER);
         loadingErrorText.setTextSize(Theme.TEXT_SIZE_NORMAL);
         loadingErrorText.setVisibility(GONE);
         LayoutParams textParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -139,15 +139,19 @@ public class AccountBaseView extends LinearLayout {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER);
         view.addView(buttons);
-        LayoutTransition transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        buttons.setLayoutTransition(transition);
+        buttons.setLayoutTransition(StagedLayoutTransition.standard());
 
         view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(32)));
 
+        InsetBackgroundFactory background = InsetBackgroundFactory.builder()
+                .inset(dp(1)).cornerRadius(dp(4))
+                .padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8))).build();
+
         retryButton = new Button(context);
         retryButton.setText(I18n.get(MusicHud.MOD_ID + ".button.retry"));
-        AccountChrome.styleButton(retryButton, true);
+        retryButton.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        retryButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        background.applyBackgroundTo(retryButton);
         retryButton.setOnClickListener(v -> {
             loadingErrorText.setVisibility(GONE);
             retryButton.setVisibility(GONE);
@@ -159,7 +163,9 @@ public class AccountBaseView extends LinearLayout {
 
         logoutButton = new Button(context);
         logoutButton.setText(I18n.get(MusicHud.MOD_ID + ".button.logout"));
-        AccountChrome.styleButton(logoutButton, false);
+        logoutButton.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        logoutButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        background.applyBackgroundTo(logoutButton);
         logoutButton.setOnClickListener(v -> {
             loadingErrorText.setVisibility(GONE);
             logoutButton.setVisibility(GONE);

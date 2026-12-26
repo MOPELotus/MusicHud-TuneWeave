@@ -36,6 +36,7 @@ public final class PresentedDecoder implements PcmDecoder, PcmChannelConversion 
   private final Factory factory;
   private final PresentationPlan plan;
   private final PcmFormat format;
+  private final SourceInfo sourceInfo;
   private final Object state = new Object(), reader = new Object();
   private final Set<Attempt> pending = Collections.newSetFromMap(new IdentityHashMap<>());
   private Attempt owned;
@@ -52,6 +53,8 @@ public final class PresentedDecoder implements PcmDecoder, PcmChannelConversion 
     try {
       decoder = attempt.open();
       format = decoder.format();
+      // Freeze whole-stream facts before any seek opens a partial decoder.
+      sourceInfo = decoder.sourceInfo().withFrames(plan.totalFrames(), format.sampleRate());
       observeChannels(decoder);
       owned = attempt;
     } catch (Throwable error) {
@@ -71,6 +74,11 @@ public final class PresentedDecoder implements PcmDecoder, PcmChannelConversion 
 
   public boolean supportsFastSeek() {
     return factory.supportsFastSeek();
+  }
+
+  @Override
+  public SourceInfo sourceInfo() {
+    return sourceInfo;
   }
 
   public PcmFormat format() {

@@ -46,14 +46,16 @@ class QueueSnapshotPublicationTest {
 
     @Test void disconnectInvalidatesBothQueuedPushAndPendingInitialResponse() {
         Fixture f = new Fixture();
+        f.state.prepare(queue(4)).run();
         Runnable old = f.state.prepare(queue(1));
         long requested = f.state.revision();
-        synchronized (f.lock) { f.state.invalidate(); f.published.clear(); }
+        f.state.clear();
         old.run();
         assertFalse(f.state.publishInitialIfUnchanged(requested, queue(2)));
-        assertTrue(f.published.isEmpty());
+        assertTrue(f.last.isEmpty());
+        assertEquals(List.of(4, 0), f.published);
         f.state.prepare(queue(3)).run();
-        assertEquals(List.of(3), f.published);
+        assertEquals(List.of(4, 0, 3), f.published);
     }
 
     @Test void retryCapturesNewRevisionAndInitialResponseOwnsItsQueue() {

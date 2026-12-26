@@ -39,6 +39,12 @@ public final class JavaCodecs {
     return new ChunkDecoder(
         format(d.sampleRate(), d.channels(), PcmFormat.Encoding.S16LE, false),
         new ChunkDecoder.Core() {
+          @Override
+          public PcmDecoder.SourceInfo sourceInfo() {
+            return timing == JLayerStreamDecoder.TimingMode.EMBEDDED_GAPLESS
+                ? d.sourceInfo() : PcmDecoder.SourceInfo.UNKNOWN;
+          }
+
           public byte[] next() throws IOException {
             return d.readChunk();
           }
@@ -128,6 +134,12 @@ public final class JavaCodecs {
               PcmFormat.Layout.UNSPECIFIED,
               PcmFormat.SpeakerLayout.fromWaveMask(d.channelMask())),
           new ChunkDecoder.Core() {
+            @Override
+            public PcmDecoder.SourceInfo sourceInfo() {
+              return new PcmDecoder.SourceInfo(d.bits(), 0, PcmDecoder.BitrateMode.UNKNOWN, 0, 0)
+                  .withFrames(d.totalFrames(), d.sampleRate());
+            }
+
             public byte[] next() throws IOException {
               return d.next();
             }

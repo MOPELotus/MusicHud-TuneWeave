@@ -25,6 +25,12 @@ public final class WmaPcmDecoder implements PcmDecoder {
   }
 
   @Override
+  public SourceInfo sourceInfo() {
+    var source = stream.format();
+    return new SourceInfo(0, source.bitRate(), BitrateMode.UNKNOWN, 0, source.durationMillis());
+  }
+
+  @Override
   public PcmFormat format() {
     return format;
   }
