@@ -189,6 +189,23 @@ public final class SceneBlurSlot {
         SceneRetirement.retire(release);
     }
 
+    /** Abandon only the sources of a dropped segment. Other frames may already be in flight. */
+    static void discardBatch(int batch) {
+        synchronized (ACTIVE_LOCK) {
+            for (SceneBlurSlot slot : ACTIVE) {
+                synchronized (slot.requestLock) {
+                    for (Iterator<Request> it = slot.requests.iterator(); it.hasNext(); ) {
+                        Request request = it.next();
+                        if (request.batch == batch) {
+                            it.remove();
+                            request.image.unref();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private void discardPending() {
         synchronized (requestLock) {
             clearRequestsLocked();

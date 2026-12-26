@@ -16,6 +16,7 @@
     "GuiRendererSceneMixin",
     "GuiRendererDrawAccessor",
     "UIManagerMixin",
+    "UiFrameSwapMixin",
     "VulkanSampledCopyMixin",
     "CompanionFramerateMixin",
     "DynamicFpsCompanionMixin",
