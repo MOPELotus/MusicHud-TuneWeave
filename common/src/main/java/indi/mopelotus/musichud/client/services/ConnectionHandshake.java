@@ -146,6 +146,8 @@ public final class ConnectionHandshake {
     public void isolate() {
         synchronized (lock) {
             retire();
+            if (!effects.enabled() || !effects.allowIsolated()
+                    || effects.connection() == null || effects.player() == null) return;
             effects.resetPlayback();
             startIsolated();
         }
