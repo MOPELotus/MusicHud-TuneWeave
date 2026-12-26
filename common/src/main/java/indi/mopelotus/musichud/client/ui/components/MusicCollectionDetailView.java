@@ -268,7 +268,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
             }
         }
         {
-            var idlePlaySourceWidget = new IdlePlaySourceWidget(context, this.musicCollection, dp(40));
+            var idlePlaySourceWidget = new IdlePlaySourceWidget(context, this.musicCollection, dp(40), v -> buttonBackgroundFactory);
             actions.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         }
         if (musicCollection instanceof Playlist playlist
