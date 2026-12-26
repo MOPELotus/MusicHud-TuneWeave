@@ -12,6 +12,7 @@ import indi.mopelotus.musichud.beans.music.Quality;
 import indi.mopelotus.musichud.beans.music.QualityPriority;
 import indi.mopelotus.musichud.beans.music.UserCategoryPlaylists;
 import indi.mopelotus.musichud.client.services.music.AccountScope;
+import indi.mopelotus.musichud.client.services.music.MusicEntityCache;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import indi.mopelotus.musichud.interfaces.Unregister;
 
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Stable client facade over TuneWeave's authentication, catalog, library, and playback domains. */
@@ -611,31 +613,63 @@ public final class TuneWeaveClientService {
         scopedRun(() -> platformPlaylists.setArtistSubscribed(artist, subscribed));
     }
 
+    public Unregister onPlatformPlaylistsChanged(Consumer<TuneWeavePlatform> listener) {
+        return account.onPlaylistsChanged(listener);
+    }
+
+    // Invalidate immediately after a confirmed write, even if the originating view already closed.
+    private void playlistChanged(Playlist playlist) {
+        var platform = TuneWeaveReference.platform(playlist.getSourceRef());
+        MusicEntityCache.invalidatePlaylist(entities.accountScope(platform), playlist);
+        account.playlistsChanged(platform);
+    }
+
     public void modifyPlaylistTracks(Playlist playlist, MusicDetail musicDetail, boolean add) {
-        scopedRun(() -> platformPlaylists.modifyTracks(playlist, musicDetail, add));
-        catalog.clear();
+        scopedRun(() -> {
+            platformPlaylists.modifyTracks(playlist, musicDetail, add);
+            catalog.clear();
+            playlistChanged(playlist);
+        });
     }
 
     public Playlist createPlatformPlaylist(String name, boolean privatePlaylist) {
-        return scoped(() -> platformPlaylists.create(name, privatePlaylist));
+        return scoped(() -> {
+            var created = platformPlaylists.create(name, privatePlaylist);
+            account.playlistsChanged(gateway.defaultPlatform());
+            return created;
+        });
     }
 
     public void updatePlatformPlaylist(Playlist playlist, String name, String description) {
-        scopedRun(() -> platformPlaylists.update(playlist, name, description));
+        scopedRun(() -> {
+            platformPlaylists.update(playlist, name, description);
+            if (name != null || description != null) playlistChanged(playlist);
+        });
     }
 
     public void deletePlatformPlaylist(Playlist playlist) {
-        scopedRun(() -> platformPlaylists.delete(playlist));
-        catalog.clear();
+        scopedRun(() -> {
+            platformPlaylists.delete(playlist);
+            catalog.clear();
+            playlistChanged(playlist);
+        });
     }
 
     public void reorderPlatformPlaylists(List<Playlist> playlists) {
-        scopedRun(() -> platformPlaylists.reorder(playlists));
+        scopedRun(() -> {
+            platformPlaylists.reorder(playlists);
+            if (playlists != null && !playlists.isEmpty())
+                account.playlistsChanged(TuneWeaveReference.platform(playlists.getFirst().getSourceRef()));
+        });
     }
 
     public void reorderPlaylistTracks(Playlist playlist, List<MusicDetail> tracks) {
-        scopedRun(() -> platformPlaylists.reorderTracks(playlist, tracks));
-        catalog.clear();
+        scopedRun(() -> {
+            platformPlaylists.reorderTracks(playlist, tracks);
+            catalog.clear();
+            var platform = TuneWeaveReference.platform(playlist.getSourceRef());
+            MusicEntityCache.invalidatePlaylist(entities.accountScope(platform), playlist);
+        });
     }
 
     public Unregister onUniPlaylistDirectoryChanged(Executor ui, Runnable changed) {

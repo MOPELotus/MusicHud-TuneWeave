@@ -117,6 +117,7 @@ public class MusicService implements IClientMusicService {
             ObservableSequencedSet<Artist>> userCollections = new AccountModulesByPlatform<>();
 
     private MusicService() {
+        tuneWeave.onPlatformPlaylistsChanged(platform -> userCollections.forPlatform(platform).invalidatePlaylists());
         musicQueueRefreshListeners.add(this::onQueueRefreshedForFavoriteIntelligence);
     }
 

@@ -55,6 +55,23 @@ class AccountProgressiveLoadingTest {
             assertEquals(module.equals("bilibili") ? 1 : 2, shown.getLast(), module);
             load.run();
             assertEquals(expectedOffsets, offsets, "Completed created and collected pages should remain cached");
+
+            offsets.clear();
+            var updates = new ArrayList<TuneWeavePlatform>();
+            var subscription = service.onPlaylistsChanged(updates::add);
+            service.playlistsChanged(TuneWeavePlatform.QQ);
+            load.run();
+            assertTrue(offsets.isEmpty(), "another platform changed");
+            service.playlistsChanged(platform);
+            subscription.unregister();
+            load.run();
+            assertEquals(switch (module) {
+                case "playlists" -> List.of(0, 1);
+                case "bilibili" -> List.of(0, 1, 0, 1);
+                default -> List.of();
+            }, offsets, module);
+            service.playlistsChanged(platform);
+            assertEquals(List.of(TuneWeavePlatform.QQ, platform), updates);
         }
     }
 }
