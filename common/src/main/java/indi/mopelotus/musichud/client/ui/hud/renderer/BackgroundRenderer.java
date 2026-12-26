@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.audio.SpectrumSnapshot;
 import indi.mopelotus.musichud.client.audio.StreamAudioPlayer;
 import indi.mopelotus.musichud.client.ui.hud.layout.Corners;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.BackgroundDoc;
@@ -10,6 +11,7 @@ import indi.mopelotus.musichud.client.ui.hud.metadata.SceneRenderData;
 import indi.mopelotus.musichud.client.ui.hud.presentation.BackgroundState;
 import indi.mopelotus.musichud.client.ui.hud.presentation.TrackArtwork;
 import indi.mopelotus.musichud.client.ui.hud.presentation.TrackArtworkStore;
+import indi.mopelotus.musichud.client.ui.render.AudioReactiveScale;
 import indi.mopelotus.musichud.client.ui.render.FluidBackgroundSettings;
 import indi.mopelotus.musichud.client.ui.render.RenderLayer;
 import indi.mopelotus.musichud.client.ui.render.RenderRuntime;
@@ -413,8 +415,10 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     private static float audioReactiveScale() {
         try {
-            return StreamAudioPlayer.getInstance().reactiveScale(FluidBackgroundSettings.AUDIO_SCALE_AMOUNT,
-                    FluidBackgroundSettings.AUDIO_LOW_WEIGHT, FluidBackgroundSettings.AUDIO_MID_WEIGHT);
+            SpectrumSnapshot spectrum = StreamAudioPlayer.getInstance().getSpectrum();
+            return AudioReactiveScale.compute(spectrum, FluidBackgroundSettings.AUDIO_SCALE_AMOUNT,
+                    FluidBackgroundSettings.AUDIO_LOW_WEIGHT,
+                    FluidBackgroundSettings.AUDIO_MID_WEIGHT);
         } catch (RuntimeException failure) {
             LOGGER.debug("While reading the audio spectrum", failure);
             return 1f;
