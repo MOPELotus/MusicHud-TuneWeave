@@ -7,6 +7,7 @@ import indi.mopelotus.musichud.beans.music.MusicCollection;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.user.ProfileConfigData;
 import indi.mopelotus.musichud.client.services.music.MusicService;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.network.IClientNetworkService;
 import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.AddToIdlePlaySourceMessage;
 import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.RemoveFromIdlePlaySourceMessage;
@@ -25,6 +26,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     private static final Logger logger = MusicHud.getLogger(LocalIdlePlaySourceState.class);
     private final Supplier<Set<IdlePlaySource>> configuredSources;
     private final Runnable saveConfig;
+    private Supplier<?> profileLock = () -> this;
     private final BiFunction<Class<?>, Long, CompletableFuture<? extends MusicCollection>> loader;
     private final Consumer<C2SPayload> send;
     private final Executor executor;
@@ -37,6 +39,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
                         ? MusicService.getInstance().loadAlbumDetail(id, false)
                         : MusicService.getInstance().loadPlaylistDetail(id, false),
                 payload -> IClientNetworkService.getInstance().sendToServer(payload), MusicHud.EXECUTOR);
+        profileLock = ClientConfig::getInstance;
         referenceLoader = (type, reference) -> {
             var tuneWeave = indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService.getInstance();
             return CompletableFuture.supplyAsync(tuneWeave.prepareRequest(() -> type == Album.class
@@ -64,7 +67,8 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     @Getter
     private volatile boolean loaded = false;
     private long loadGeneration;
-    private final java.util.Map<IdlePlaySource, Object> pendingAdds = new java.util.HashMap<>();
+    private record PendingAdd(MusicCollection collection) {}
+    private final java.util.Map<IdlePlaySource, PendingAdd> pendingAdds = new java.util.HashMap<>();
 
     private final java.util.Map<IdlePlaySource, IdlePlaySource> loadErrors = new java.util.HashMap<>();
     private final java.util.Map<IdlePlaySource, CompletableFuture<Boolean>> recoveries = new java.util.HashMap<>();
@@ -82,7 +86,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     }
 
     private void markError(IdlePlaySource source) {
-        loadErrors.put(source, source);
+        if (loadErrors.put(source, source) != null) return;
         indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(errorListeners, listener -> listener.accept(source));
     }
 
@@ -145,6 +149,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         if (!loaded) {
             loaded = true;
             long generation = ++loadGeneration;
+            cancelRecoveries();
             Set<IdlePlaySource> idlePlaySources = Set.copyOf(configuredSources.get());
             if (!idlePlaySources.isEmpty()) {
                 try { executor.execute(() -> {
@@ -205,23 +210,34 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     public synchronized void add(MusicCollection idlePlaySourceCollection) {
         if (idlePlaySourceCollection.getMusicDetails().size() < idlePlaySourceCollection.getMusicTrackCount()) {
             IdlePlaySource key = sourceOf(idlePlaySourceCollection);
-            Object request = new Object();
+            PendingAdd request = new PendingAdd(idlePlaySourceCollection);
             pendingAdds.put(key, request);
             CompletableFuture<? extends MusicCollection> loading;
             try { loading = loadSource(key); }
-            catch (Exception failure) { pendingAdds.remove(key); markError(key); return; }
+            catch (Exception failure) { pendingAdds.remove(key); failedAdd(key, request, failure); return; }
             loading.whenComplete((complete, error) -> {
                 synchronized (LocalIdlePlaySourceState.this) {
                     if (pendingAdds.get(key) != request) return;
                     pendingAdds.remove(key);
-                    if (error != null) { markError(key); logger.warn("Failed to load idle source", error); return; }
+                    if (error != null) { failedAdd(key, request, error); return; }
                     try { validate(key, complete); install(complete); }
-                    catch (Exception failure) { markError(key); logger.warn("Failed to publish idle source", failure); }
+                    catch (Exception failure) { failedAdd(key, request, failure); }
                 }
             });
             return;
         }
         install(idlePlaySourceCollection);
+    }
+
+    // An optimistic star can still be switched off while its details are loading.
+    synchronized boolean isPending(MusicCollection collection) {
+        return pendingAdds.containsKey(new IdlePlaySource(collection.getId(), collection.getClass()));
+    }
+
+    private void failedAdd(IdlePlaySource key, PendingAdd request, Throwable failure) {
+        markError(key);
+        notifyChange(request.collection());
+        logger.warn("Failed to publish idle source", failure);
     }
 
     private static void validate(IdlePlaySource source, MusicCollection collection) {
@@ -233,17 +249,36 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
 
     private void install(MusicCollection idlePlaySourceCollection) {
         MusicCollection collection = normalize(idlePlaySourceCollection);
-        IdlePlaySource idlePlaySource = new IdlePlaySource(collection.getId(), collection.getClass(), getPlayMode(collection))
-                .withReference(collection instanceof Playlist playlist ? playlist.getSourceRef() : ((Album) collection).getSourceRef());
+        IdlePlaySource idlePlaySource = sourceOf(collection);
+        if (!configuredSources.get().contains(idlePlaySource)) persist(idlePlaySource, idlePlaySource);
         pendingAdds.remove(idlePlaySource);
         if (sources.stream().noneMatch(s -> s.equalsLoose(collection))) {
             sources.add(collection);
             notifyAdd(collection);
             notifyChange(collection);
-            if (configuredSources.get().add(idlePlaySource)) saveConfig.run();
         }
         send.accept(new AddToIdlePlaySourceMessage(idlePlaySource, collection));
         clearError(idlePlaySource);
+    }
+
+    // Profile saves and shared-store switches also synchronize on the client config.
+    // Never publish a proposed edit before the shared file accepts it. Equality ignores
+    // mode and reference, so rollback must restore the exact previous entry.
+    private void persist(IdlePlaySource key, IdlePlaySource replacement) {
+        synchronized (profileLock.get()) {
+            Set<IdlePlaySource> configured = configuredSources.get();
+            IdlePlaySource previous = configured.stream().filter(key::equals).findFirst().orElse(null);
+            if (previous == null && replacement == null) return;
+            if (previous != null) configured.remove(previous);
+            try {
+                if (replacement != null) configured.add(replacement);
+                saveConfig.run();
+            } catch (RuntimeException failure) {
+                configured.remove(key);
+                if (previous != null) configured.add(previous);
+                throw failure;
+            }
+        }
     }
 
     @Override public synchronized indi.mopelotus.musichud.beans.api.IdlePlayMode getPlayMode(MusicCollection collection) {
@@ -255,9 +290,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     @Override public synchronized void setPlayMode(MusicCollection collection, indi.mopelotus.musichud.beans.api.IdlePlayMode mode) {
         var source = new IdlePlaySource(collection.getId(), collection.getClass(), mode)
                 .withReference(collection instanceof Playlist playlist ? playlist.getSourceRef() : ((Album) collection).getSourceRef());
-        configuredSources.get().remove(source);
-        configuredSources.get().add(source);
-        saveConfig.run();
+        persist(source, source);
         add(collection);
         notifyChange(collection);
     }
@@ -265,6 +298,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     @Override
     public synchronized void remove(MusicCollection collection) {
         IdlePlaySource key = sourceOf(collection);
+        persist(key, null);
         pendingAdds.remove(key);
         var recovery = recoveries.remove(key);
         if (recovery != null) recovery.complete(false);
@@ -273,8 +307,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         notifyRemove(collection);
         notifyChange(collection);
         IdlePlaySource idlePlaySource = new IdlePlaySource(collection.getId(), collection.getClass());
-        configuredSources.get().removeIf(idlePlaySource::equals);
-        saveConfig.run();
         send.accept(new RemoveFromIdlePlaySourceMessage(idlePlaySource));
     }
 
@@ -295,16 +327,22 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         }
     }
 
+    private void cancelRecoveries() {
+        var canceled = java.util.List.copyOf(recoveries.values());
+        recoveries.clear();
+        canceled.forEach(future -> future.complete(false));
+    }
+
     @Override
     public synchronized void reset() {
         loadGeneration++;
         loaded = false;
+        var pending = java.util.List.copyOf(pendingAdds.values());
         pendingAdds.clear();
-        var canceled = java.util.List.copyOf(recoveries.values());
-        recoveries.clear();
         var errors = java.util.List.copyOf(loadErrors.keySet());
         loadErrors.clear();
-        canceled.forEach(future -> future.complete(false));
+        cancelRecoveries();
+        pending.forEach(request -> notifyChange(request.collection()));
         errors.forEach(source -> indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(errorListeners, listener -> listener.accept(source)));
     }
 }
