@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.interfaces.Unregister;
+import indi.mopelotus.musichud.utils.collections.ListenerDispatch;
 import indi.mopelotus.musichud.utils.JsonUtil;
 import indi.mopelotus.musichud.utils.collections.ItemMapping;
 
@@ -19,6 +21,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 
 /** Client-owned, credential-free storage for TuneWeave Uni Playlist V1 documents. */
 final class LocalUniPlaylistStore {
@@ -39,8 +43,16 @@ final class LocalUniPlaylistStore {
             "podcast_ref", "audio_ref", "serial_number", "description", "category", "region",
             "current_program", "has_direct_stream");
 
+    private final List<Runnable> directoryChanges = new CopyOnWriteArrayList<>();
     private JsonObject database;
     private Path loadedPath;
+
+    /** The writer only enqueues a signal. The directory reads the committed snapshot on its own worker. */
+    Unregister onDirectoryChanged(Executor ui, Runnable changed) {
+        Runnable enqueue = () -> ui.execute(changed);
+        directoryChanges.add(enqueue);
+        return () -> directoryChanges.remove(enqueue);
+    }
 
     synchronized List<JsonObject> list() {
         return ItemMapping.map("local playlist documents", database().getAsJsonArray("playlists"),
@@ -62,23 +74,25 @@ final class LocalUniPlaylistStore {
         extensions.addProperty("duplicates_preserved", true);
         document.add("extensions", extensions);
         database().getAsJsonArray("playlists").add(document);
-        save();
+        saveAndNotifyDirectory();
         return normalizeDocument(document);
     }
 
     synchronized JsonObject update(String reference, String name, String description) {
         JsonObject document = find(reference);
-        if (name != null) document.addProperty("name", requiredName(name));
-        if (description != null) document.addProperty("description", normalizedDescription(description));
+        if (name != null) name = requiredName(name);
+        if (description != null) description = normalizedDescription(description);
+        if (name != null) document.addProperty("name", name);
+        if (description != null) document.addProperty("description", description);
         document.addProperty("updated_at_ms", System.currentTimeMillis());
-        save();
+        saveAndNotifyDirectory();
         return normalizeDocument(document);
     }
 
     synchronized void delete(String reference) {
         JsonObject document = find(reference);
         database().getAsJsonArray("playlists").remove(document);
-        save();
+        saveAndNotifyDirectory();
     }
 
     synchronized List<JsonObject> items(String reference) {
@@ -101,7 +115,7 @@ final class LocalUniPlaylistStore {
             items.add(item);
         }
         touch(document, items.size());
-        save();
+        saveAndNotifyDirectory();
         return normalizeDocument(document);
     }
 
@@ -113,7 +127,7 @@ final class LocalUniPlaylistStore {
                 items.remove(item);
                 resetPositions(items);
                 touch(document, items.size());
-                save();
+                saveAndNotifyDirectory();
                 return;
             }
         }
@@ -158,13 +172,14 @@ final class LocalUniPlaylistStore {
         }
         document.addProperty("updated_at_ms", System.currentTimeMillis());
         database().getAsJsonArray("playlists").add(document);
-        save();
+        saveAndNotifyDirectory();
         return normalizeDocument(document);
     }
 
     private JsonObject database() {
         Path path = path();
         if (database != null && path.equals(loadedPath)) return database;
+        database = null;
         loadedPath = path;
         if (!Files.isRegularFile(path)) {
             database = emptyDatabase();
@@ -185,10 +200,16 @@ final class LocalUniPlaylistStore {
         }
     }
 
+    private void saveAndNotifyDirectory() {
+        save();
+        ListenerDispatch.runEach(directoryChanges);
+    }
+
     private void save() {
-        Path target = path();
-        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        boolean saved = false;
         try {
+            Path target = loadedPath;
+            Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
             Files.createDirectories(target.getParent());
             Files.writeString(temporary, JsonUtil.gson.toJson(database), StandardCharsets.UTF_8);
             try {
@@ -196,8 +217,12 @@ final class LocalUniPlaylistStore {
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            saved = true;
         } catch (IOException error) {
             throw new IllegalStateException("Failed to save the local playlist database", error);
+        } finally {
+            // Edits mutate the cached document before I/O. A rejected write must not leak into the next save.
+            if (!saved) database = null;
         }
     }
 
