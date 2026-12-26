@@ -19,6 +19,7 @@ final class CloudPageLoader {
     private final Consumer<RuntimeException> error;
     private final LinkedHashMap<String, TuneWeaveCloudTrack> tracks = new LinkedHashMap<>();
     private boolean loading, endReached;
+    private boolean deleting, resumeMore;
     private int nextOffset, loadedPages;
     private long total, used, capacity;
 
@@ -36,19 +37,60 @@ final class CloudPageLoader {
         tracks.clear();
         nextOffset = loadedPages = 0;
         total = used = capacity = -1;
-        loading = endReached = false;
+        loading = endReached = deleting = resumeMore = false;
         loadNext(view);
     }
 
     void detach() {
         more.detach();
         tracks.clear();
+        deleting = resumeMore = false;
         endReached = true;
     }
 
     void maybeLoadMore(int scrollY, int viewportHeight, int paddingTop, int height, int threshold) {
         if (loading || endReached || !view.isCurrent() || height <= 0 || viewportHeight <= 0) return;
-        if (scrollY + viewportHeight >= paddingTop + height - threshold) loadNext(more);
+        if (scrollY + viewportHeight < paddingTop + height - threshold) return;
+        if (deleting) resumeMore = true;
+        else loadNext(more);
+    }
+
+    boolean isDeleting() {
+        return deleting && view.isCurrent();
+    }
+
+    void delete(ScopedViewTasks.Token token, String reference, Runnable operation, Runnable success,
+                Consumer<RuntimeException> failure) {
+        if (!view.isCurrent(token) || !view.canMutate() || !tracks.containsKey(reference)) return;
+        // A page requested at the old offset could arrive on either side of the server's deletion.
+        // Discard it and resume from the adjusted offset once the write has settled.
+        deleting = true;
+        resumeMore = loading;
+        if (loading) {
+            more.attach();
+            loading = false;
+        }
+        if (!view.mutate(token, operation, () -> {
+            tracks.remove(reference);
+            if (nextOffset > 0) nextOffset--;
+            if (total > 0) total--;
+            publish();
+            finishDelete();
+            success.run();
+        }, problem -> {
+            finishDelete();
+            failure.accept(problem);
+        })) deleting = false;
+    }
+
+    private void finishDelete() {
+        deleting = false;
+        if (!endReached && (resumeMore || tracks.isEmpty())) loadNext(more);
+        resumeMore = false;
+    }
+
+    private void publish() {
+        render.accept(new TuneWeaveCloudLibrary(List.copyOf(tracks.values()), total, used, capacity));
     }
 
     private void loadNext(ScopedViewTasks scope) {
@@ -72,7 +114,7 @@ final class CloudPageLoader {
             loadedPages++;
             endReached = page.complete() || tracks.size() == before || (total > 0 && tracks.size() >= total)
                     || loadedPages >= TuneWeaveCloudLibrary.MAX_PAGES;
-            render.accept(new TuneWeaveCloudLibrary(List.copyOf(tracks.values()), total, used, capacity));
+            publish();
         }, failure -> {
             loading = false;
             error.accept(failure);
