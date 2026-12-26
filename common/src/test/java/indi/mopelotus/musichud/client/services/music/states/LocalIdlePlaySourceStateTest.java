@@ -1,6 +1,8 @@
 package indi.mopelotus.musichud.client.services.music.states;
 
 import indi.mopelotus.musichud.beans.api.IdlePlaySource;
+import indi.mopelotus.musichud.beans.api.IdlePlayMode;
+import indi.mopelotus.musichud.client.ui.BoundSourceToggle;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.beans.user.Profile;
 import indi.mopelotus.musichud.network.payloads.C2SPayload;
@@ -13,6 +15,112 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalIdlePlaySourceStateTest {
+    @Test void failedSaveCannotPublishAnAddAndRetryStillPersistsBeforeNotification() {
+        Set<IdlePlaySource> config = new HashSet<>();
+        var events = new ArrayList<String>();
+        var stale = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var state = new LocalIdlePlaySourceState(() -> config, () -> {
+            assertEquals(1, config.size());
+            if (stale.get()) throw new IllegalStateException("Shared store changed");
+            events.add("saved");
+        }, (type, id) -> fail("Already loaded"), payload -> events.add("sent"), Runnable::run);
+        state.onAdd(value -> events.add("added"));
+        state.onChange(value -> events.add("changed"));
+        assertThrows(IllegalStateException.class, () -> state.add(playlist()));
+        assertTrue(events.isEmpty());
+        assertTrue(config.isEmpty());
+        assertTrue(state.getSources().isEmpty());
+        stale.set(false);
+        state.add(playlist());
+        assertEquals(List.of("saved", "added", "changed", "sent"), events);
+    }
+
+    @Test void failedRemovalAndModeChangesPreserveTheOriginalEntryAndPublishedSource() {
+        var source = new IdlePlaySource(42, Playlist.class, IdlePlayMode.SEQUENTIAL)
+                .withReference("netease:playlist:42");
+        Set<IdlePlaySource> config = new HashSet<>(Set.of(source));
+        var events = new ArrayList<String>();
+        var state = new LocalIdlePlaySourceState(() -> config, () -> { throw new IllegalStateException("Stale"); },
+                (type, id) -> CompletableFuture.completedFuture(playlist()), packet -> events.add("sent"), Runnable::run);
+        state.loadFromConfig();
+        var published = state.getSources().iterator().next();
+        events.clear();
+        state.onRemove(value -> events.add("removed"));
+        state.onChange(value -> events.add("changed"));
+        assertThrows(IllegalStateException.class, () -> state.setPlayMode(playlist(), IdlePlayMode.RANDOM));
+        assertSame(source, config.iterator().next());
+        assertEquals(IdlePlayMode.SEQUENTIAL, state.getPlayMode(playlist()));
+        assertThrows(IllegalStateException.class, () -> state.remove(playlist()));
+        assertSame(published, state.getSources().iterator().next());
+        assertSame(source, config.iterator().next());
+        assertEquals("netease:playlist:42", config.iterator().next().getSourceReference());
+        assertTrue(events.isEmpty());
+    }
+
+    @Test void failedRemovalLeavesRecoveryAndItsErrorIntact() {
+        var source = new IdlePlaySource(42, Playlist.class);
+        Set<IdlePlaySource> config = new HashSet<>(Set.of(source));
+        var sent = new ArrayList<C2SPayload>();
+        var pending = new CompletableFuture<Playlist>();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var state = new LocalIdlePlaySourceState(() -> config, () -> { throw new IllegalStateException("Stale"); },
+                (type, id) -> calls.getAndIncrement() == 0
+                        ? CompletableFuture.failedFuture(new IllegalStateException("Offline")) : pending, sent::add, Runnable::run);
+        state.loadFromConfig();
+        var recovery = state.recover(Playlist.class, 42);
+        assertThrows(IllegalStateException.class, () -> state.remove(playlist()));
+        assertFalse(recovery.isDone());
+        assertTrue(state.isInLoadError(Playlist.class, 42));
+        assertSame(source, config.iterator().next());
+        assertTrue(sent.isEmpty());
+        pending.complete(playlist());
+        assertTrue(recovery.join());
+        assertEquals(1, sent.size());
+    }
+
+    @Test void failedPartialAddRevertsTheOptimisticStarWithoutPublishing() {
+        var partial = playlist();
+        partial.setMusicTrackCount(2);
+        var pending = new CompletableFuture<Playlist>();
+        Set<IdlePlaySource> config = new HashSet<>();
+        var state = new LocalIdlePlaySourceState(() -> config, () -> { throw new IllegalStateException("Stale"); },
+                (type, id) -> pending, message -> fail("Uncommitted packet"), Runnable::run);
+        var bound = state.collection(partial);
+        var checked = new ArrayList<Boolean>();
+        bound.onOthersModify(checked::add);
+        bound.add();
+        assertTrue(bound.isContained());
+        assertTrue(state.getSources().isEmpty());
+        pending.complete(playlist());
+        assertFalse(bound.isContained());
+        assertEquals(List.of(false), checked);
+        assertTrue(state.isInLoadError(Playlist.class, 42));
+        assertTrue(config.isEmpty());
+        assertTrue(state.getSources().isEmpty());
+    }
+
+    @Test void reconnectCompletesSupersededRecoveryAndRejectsItsLateDetails() {
+        Set<IdlePlaySource> config = new HashSet<>(Set.of(new IdlePlaySource(42, Playlist.class)));
+        var sent = new ArrayList<C2SPayload>();
+        var requests = new ArrayList<CompletableFuture<Playlist>>();
+        var state = new LocalIdlePlaySourceState(() -> config, () -> fail("Unexpected save"), (type, id) -> {
+            var request = new CompletableFuture<Playlist>();
+            requests.add(request);
+            return request;
+        }, sent::add, Runnable::run);
+        state.loadFromConfig();
+        requests.getFirst().completeExceptionally(new IllegalStateException("Offline"));
+        var recovery = state.recover(Playlist.class, 42);
+        state.loadFromConfig();
+        assertTrue(recovery.isDone());
+        assertFalse(recovery.join());
+        requests.get(1).complete(playlist());
+        assertTrue(sent.isEmpty());
+        requests.get(2).complete(playlist());
+        assertEquals(1, sent.size());
+        assertFalse(state.isInLoadError(Playlist.class, 42));
+    }
+
     @Test void persistedReferenceRestoresWithoutWarmNumericMapper() {
         var source = new IdlePlaySource(42, Playlist.class, indi.mopelotus.musichud.beans.api.IdlePlayMode.SEQUENTIAL)
                 .withReference("netease:playlist:42");
@@ -36,9 +144,11 @@ class LocalIdlePlaySourceStateTest {
         List<C2SPayload> sent = new ArrayList<>();
         var pending = new CompletableFuture<Playlist>();
         var state = new LocalIdlePlaySourceState(() -> config, () -> {}, (type, id) -> pending, sent::add, Runnable::run);
-        state.add(partial);
+        var toggle = new BoundSourceToggle();
+        toggle.bind(state.collection(partial));
+        toggle.request(true).run();
         assertTrue(sent.isEmpty());
-        state.remove(partial);
+        toggle.request(false).run();
         pending.complete(playlist());
         assertEquals(1, sent.size());
         assertTrue(state.getSources().isEmpty());
