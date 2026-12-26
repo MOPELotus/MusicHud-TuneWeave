@@ -1,7 +1,6 @@
 package indi.mopelotus.musichud.client.ui.components;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Bitmap;
 import icyllis.modernui.graphics.Image;
@@ -13,6 +12,7 @@ import icyllis.modernui.widget.ImageView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
+import indi.mopelotus.musichud.client.utils.image.NativeImageAccess;
 import indi.mopelotus.musichud.mixin.HttpTextureAccessor;
 import lombok.Getter;
 import lombok.Setter;
@@ -21,7 +21,6 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.apache.logging.log4j.Logger;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
@@ -35,6 +34,7 @@ import java.util.function.Supplier;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 public class PlayerHeadView extends FrameLayout {
+    private static final long RETRY_NANOS = 1_000_000_000L;
     private static final int HEAD_SIZE = 8;
     private static final int SKIN_FACE_U = 8;
     private static final int SKIN_FACE_V = 8;
@@ -54,6 +54,8 @@ public class PlayerHeadView extends FrameLayout {
     private Image hatImage;
     private Runnable onAvatarStateChanged;
     private long bindingGeneration;
+    private CompletableFuture<SkinImageResult> pendingSkin;
+    private long lastFailureNanos;
     private CompletableFuture<?> pendingDownload;
     private String pendingDownloadUrl;
     private long downloadGeneration;
@@ -129,82 +131,95 @@ public class PlayerHeadView extends FrameLayout {
         ResourceLocation resolved = supplier == null ? null : supplier.get();
         // A supplier may synchronously trigger a clear/rebind while resolving.
         if (generation != bindingGeneration || supplier != playerSkinSupplier) return;
-        if (resolved != null && !resolved.equals(skin)) cancelPendingDownload();
-        if (supplier == null || resolved != null) skin = resolved;
-        if (skin == null) {
-            clearImages();
-            return;
+        if (resolved != null && !resolved.equals(skin)) {
+            pendingSkin = null;
+            lastFailureNanos = 0;
+            cancelPendingDownload();
+            skin = resolved;
         }
-        if (skin.equals(lastRenderedSkin)) return;
-        ResourceLocation requestedSkin = skin;
+        // Keep a latched skin during a transient player-list miss. A new binding clears it above.
+        if (skin == null || skin.equals(lastRenderedSkin) || pendingSkin != null || !isAttachedToWindow()) return;
+        if (lastFailureNanos != 0 && System.nanoTime() - lastFailureNanos < RETRY_NANOS) return;
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
-
-        NativeImage skinImage = null;
-        boolean readFromStream = false;
-        try {
-            SkinImageResult skinImageResult;
-            if (RenderSystem.isOnRenderThread()) {
-                skinImageResult = loadSkinImage(requestedSkin);
-            } else {
-                skinImageResult = ClientGraphicsResources.RENDER.submit(minecraft::execute,
-                        () -> loadSkinImage(requestedSkin)).get();
-            }
-            skinImage = skinImageResult.skinImage;
-            readFromStream = skinImageResult.readFromStream;
-            if (skinImage == null && skinImageResult.downloadUrl != null
-                    && generation == bindingGeneration && Objects.equals(skin, requestedSkin)) {
-                downloadAndRenderSkin(skinImageResult.downloadUrl, requestedSkin);
+        ResourceLocation requestedSkin = skin;
+        // Minecraft owns dynamic textures. Copy their pixels on its thread without waiting in pre-draw.
+        var request = ClientGraphicsResources.RENDER.submit(minecraft, () -> loadSkinImage(requestedSkin));
+        pendingSkin = request;
+        request.whenComplete((result, failure) -> MuiModApi.postToUiThread(() -> {
+            // Request identity also rejects A -> B -> A, detach and same-skin player changes.
+            if (pendingSkin != request) return;
+            pendingSkin = null;
+            if (ClientGraphicsResources.RENDER.isStopped() || !requestedSkin.equals(skin)
+                    || requestedSkin.equals(lastRenderedSkin) || !isAttachedToWindow()) return;
+            lastFailureNanos = System.nanoTime();
+            if (failure != null) {
+                logger.debug("Failed to load player skin {}", requestedSkin, failure);
                 return;
             }
-            if (skinImage == null || generation != bindingGeneration || !Objects.equals(skin, requestedSkin)) return;
-
-            // The local texture can become available while the HTTP result is queued.
-            cancelPendingDownload();
-            renderFromNativeImage(skinImage, requestedSkin, generation);
-        } catch (Exception e) {
-            if (!ClientGraphicsResources.RENDER.isStopped()) logger.warn(e);
-        } finally {
-            if (readFromStream && skinImage != null) {
-                skinImage.close();
+            if (result == null) return;
+            if (result.downloadUrl != null) {
+                downloadAndRenderSkin(result.downloadUrl, requestedSkin);
+                return;
             }
-        }
+            cancelPendingDownload();
+            try {
+                renderHead(result, requestedSkin, bindingGeneration);
+            } catch (RuntimeException error) {
+                if (!ClientGraphicsResources.RENDER.isStopped()) logger.debug("Failed to display player skin", error);
+            }
+        }));
     }
 
-    private void renderFromNativeImage(NativeImage skinImage, ResourceLocation requestedSkin, long generation) {
-        try (NativeImage faceNat = new NativeImage(NativeImage.Format.RGBA, HEAD_SIZE, HEAD_SIZE, false);
-             NativeImage hatNat = new NativeImage(NativeImage.Format.RGBA, HEAD_SIZE, HEAD_SIZE, false)) {
-            skinImage.copyRect(faceNat, SKIN_FACE_U, SKIN_FACE_V, 0, 0, HEAD_SIZE, HEAD_SIZE, false, false);
-            skinImage.copyRect(hatNat, SKIN_HAT_U, SKIN_HAT_V, 0, 0, HEAD_SIZE, HEAD_SIZE, false, false);
-            Image nextFace = null;
-            Image nextHat = null;
-            try (Bitmap faceBitmap = ImageUtils.convertNativeImageToBitmap(faceNat);
-                 Bitmap hatBitmap = ImageUtils.convertNativeImageToBitmap(hatNat)) {
-                nextFace = ClientGraphicsResources.createImage(faceBitmap);
-                nextHat = ClientGraphicsResources.createImage(hatBitmap);
-                if (nextFace == null || nextHat == null || generation != bindingGeneration
-                        || !Objects.equals(skin, requestedSkin) || ClientGraphicsResources.RENDER.isStopped()) return;
-                var resources = getContext().getResources();
-                var faceDrawable = new ImageDrawable(resources, nextFace);
-                var hatDrawable = new ImageDrawable(resources, nextHat);
-                faceDrawable.setFilter(false);
-                hatDrawable.setFilter(false);
-                Image previousFace = faceImage;
-                Image previousHat = hatImage;
-                faceView.setImageDrawable(faceDrawable);
-                hatView.setImageDrawable(hatDrawable);
-                faceImage = nextFace;
-                hatImage = nextHat;
-                nextFace = nextHat = null;
-                lastRenderedSkin = requestedSkin;
-                ClientGraphicsResources.releaseImage(previousFace);
-                ClientGraphicsResources.releaseImage(previousHat);
-                if (onAvatarStateChanged != null) onAvatarStateChanged.run();
-            } finally {
-                ClientGraphicsResources.releaseImage(nextFace);
-                ClientGraphicsResources.releaseImage(nextHat);
+    // Only the two small ARGB arrays cross threads. A discarded callback owns no native resources.
+    private static SkinImageResult copyHead(NativeImage image) {
+        if (image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) return null;
+        return new SkinImageResult(copyLayer(image, SKIN_FACE_U, SKIN_FACE_V),
+                copyLayer(image, SKIN_HAT_U, SKIN_HAT_V), null);
+    }
+
+    private static int[] copyLayer(NativeImage image, int u, int v) {
+        int[] pixels = new int[HEAD_SIZE * HEAD_SIZE];
+        for (int y = 0; y < HEAD_SIZE; y++) {
+            for (int x = 0; x < HEAD_SIZE; x++) {
+                pixels[y * HEAD_SIZE + x] = NativeImageAccess.argb(image.getPixelRGBA(u + x, v + y));
             }
+        }
+        return pixels;
+    }
+
+    private void renderHead(SkinImageResult pixels, ResourceLocation requestedSkin, long generation) {
+        Image nextFace = null;
+        Image nextHat = null;
+        try (Bitmap faceBitmap = Bitmap.createBitmap(HEAD_SIZE, HEAD_SIZE, Bitmap.Format.RGBA_8888);
+             Bitmap hatBitmap = Bitmap.createBitmap(HEAD_SIZE, HEAD_SIZE, Bitmap.Format.RGBA_8888)) {
+            faceBitmap.setPixels(pixels.face, 0, HEAD_SIZE, 0, 0, HEAD_SIZE, HEAD_SIZE);
+            hatBitmap.setPixels(pixels.hat, 0, HEAD_SIZE, 0, 0, HEAD_SIZE, HEAD_SIZE);
+            nextFace = ClientGraphicsResources.createImage(faceBitmap);
+            nextHat = ClientGraphicsResources.createImage(hatBitmap);
+            if (nextFace == null || nextHat == null || generation != bindingGeneration
+                    || !requestedSkin.equals(skin) || ClientGraphicsResources.RENDER.isStopped()) return;
+            var resources = getContext().getResources();
+            var faceDrawable = new ImageDrawable(resources, nextFace);
+            var hatDrawable = new ImageDrawable(resources, nextHat);
+            faceDrawable.setFilter(false);
+            hatDrawable.setFilter(false);
+            Image previousFace = faceImage;
+            Image previousHat = hatImage;
+            faceView.setImageDrawable(faceDrawable);
+            hatView.setImageDrawable(hatDrawable);
+            faceImage = nextFace;
+            hatImage = nextHat;
+            nextFace = nextHat = null;
+            lastRenderedSkin = requestedSkin;
+            lastFailureNanos = 0;
+            ClientGraphicsResources.releaseImage(previousFace);
+            ClientGraphicsResources.releaseImage(previousHat);
+            if (onAvatarStateChanged != null) onAvatarStateChanged.run();
+        } finally {
+            ClientGraphicsResources.releaseImage(nextFace);
+            ClientGraphicsResources.releaseImage(nextHat);
         }
     }
 
@@ -222,7 +237,8 @@ public class PlayerHeadView extends FrameLayout {
             if (generation != downloadGeneration || !requestedSkin.equals(skin)
                     || ClientGraphicsResources.RENDER.isStopped()) return;
             try (NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes))) {
-                renderFromNativeImage(image, requestedSkin, bindingGeneration);
+                var pixels = copyHead(image);
+                if (pixels != null) renderHead(pixels, requestedSkin, bindingGeneration);
             } catch (Exception failure) {
                 logger.debug("Failed to decode player skin", failure);
             }
@@ -240,6 +256,8 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     private void clearImages() {
+        pendingSkin = null;
+        lastFailureNanos = 0;
         cancelPendingDownload();
         Image previousFace = faceImage;
         Image previousHat = hatImage;
@@ -253,46 +271,39 @@ public class PlayerHeadView extends FrameLayout {
         if (wasReady && onAvatarStateChanged != null) onAvatarStateChanged.run();
     }
 
-    private @NotNull PlayerHeadView.SkinImageResult loadSkinImage(ResourceLocation requestedSkin) {
-        NativeImage skinImage = null;
+    private @Nullable SkinImageResult loadSkinImage(ResourceLocation requestedSkin) {
         Minecraft minecraft = Minecraft.getInstance();
-        boolean readFromStream = false;
-        String downloadUrl = null;
         AbstractTexture texture = minecraft.getTextureManager().getTexture(requestedSkin);
         if (texture instanceof DynamicTexture dt) {
             NativeImage pixels = dt.getPixels();
-            if (pixels != null) {
-                skinImage = new NativeImage(pixels.getWidth(), pixels.getHeight(), false);
-                skinImage.copyFrom(pixels);
-                readFromStream = true;
-            }
-        } else if (texture instanceof HttpTextureAccessor http) {
+            return pixels == null ? null : copyHead(pixels);
+        }
+        if (texture instanceof HttpTextureAccessor http) {
             var file = http.music_hud$cacheFile();
             if (file != null && file.isFile()) {
-                try (InputStream stream = Files.newInputStream(file.toPath())) {
-                    skinImage = NativeImage.read(stream);
-                    readFromStream = true;
+                try (InputStream stream = Files.newInputStream(file.toPath());
+                     NativeImage image = NativeImage.read(stream)) {
+                    var pixels = copyHead(image);
+                    if (pixels != null) return pixels;
                 } catch (Exception ignored) {
-                    // Minecraft may still be writing the cache. Retry on the next pre-draw.
+                    // The cache may still be incomplete. Keep the bounded HTTP fallback.
                 }
             }
-            if (skinImage == null) downloadUrl = http.music_hud$url();
-        } else {
-            try {
-                var resource = minecraft.getResourceManager()
-                        .getResource(requestedSkin).orElse(null);
-                if (resource != null) {
-                    try (InputStream stream = resource.open()) {
-                        skinImage = NativeImage.read(stream);
-                        readFromStream = true;
-                    }
-                }
-            } catch (Exception ignored) {
-            }
+            String url = http.music_hud$url();
+            return url == null ? null : new SkinImageResult(null, null, url);
         }
-        return new SkinImageResult(skinImage, readFromStream, downloadUrl);
+        try {
+            var resource = minecraft.getResourceManager().getResource(requestedSkin).orElse(null);
+            if (resource != null) {
+                try (InputStream stream = resource.open(); NativeImage image = NativeImage.read(stream)) {
+                    return copyHead(image);
+                }
+            }
+        } catch (Exception error) {
+            logger.debug("Failed to read player skin pixels {}", requestedSkin, error);
+        }
+        return null;
     }
 
-    private record SkinImageResult(NativeImage skinImage, boolean readFromStream, String downloadUrl) {
-    }
+    private record SkinImageResult(int[] face, int[] hat, String downloadUrl) {}
 }
