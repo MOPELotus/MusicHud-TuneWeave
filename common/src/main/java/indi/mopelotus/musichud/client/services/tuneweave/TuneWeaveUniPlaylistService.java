@@ -101,8 +101,9 @@ final class TuneWeaveUniPlaylistService {
         TuneWeaveReference.require(item == null ? null : item.sourceRef(), "Uni Playlist item");
         TuneWeavePlatform platform = TuneWeaveReference.platformOrDefault(
                 item.sourceRef(), gateway.defaultPlatform());
+        String sourceKind = "mv".equals(item.kind()) ? "video" : item.kind();
         MusicDetail cached = entities.track(entities.accountScope(platform), item.sourceRef());
-        if (cached != null && cached.getDurationMillis() > 0) {
+        if (cached != null && cached.getSourceKind().equals(sourceKind)) {
             MusicDetail reused = MusicDetail.fromTuneWeave(cached.getId(), cached.getSourceRef(),
                     cached.getSourceKind(), cached.getName(), cached.getDurationMillis(),
                     cached.getAlbum(), cached.getArtists());
@@ -118,7 +119,6 @@ final class TuneWeaveUniPlaylistService {
                 albumName, item.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : item.coverUrl(),
                 I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.name"), "", 0,
                 new ObservableSequencedSet<>(), new LinkedHashSet<>(artists), PusherInfo.EMPTY, "");
-        String sourceKind = "mv".equals(item.kind()) ? "video" : item.kind();
         int duration = item.durationMillis();
         if (duration <= 0 && "radio_station".equals(sourceKind)) {
             duration = 24 * 60 * 60 * 1000;
@@ -166,8 +166,7 @@ final class TuneWeaveUniPlaylistService {
         for (String reference : validReferences) {
             TuneWeavePlatform platform = TuneWeaveReference.platformOrDefault(reference, gateway.defaultPlatform());
             MusicDetail cached = entities.track(entities.accountScope(platform), reference);
-            if (cached != null && cached.getDurationMillis() > 0 && kind.equals(cached.getSourceKind())
-                    && !cached.isCloudSource() && !cached.isClientHostedUni()) {
+            if (cached != null && kind.equals(cached.getSourceKind())) {
                 appendMissingItems(result, missing);
                 result.add(materializeLocalTrack(cached, result.size()));
             } else {
