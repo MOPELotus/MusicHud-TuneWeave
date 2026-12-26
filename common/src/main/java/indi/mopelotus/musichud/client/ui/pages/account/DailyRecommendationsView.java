@@ -259,8 +259,7 @@ final class DailyRecommendationsView extends LinearLayout implements RouterConta
             }
             progressBar.setVisibility(GONE);
             tracks = List.copyOf(result);
-            heading.setText(title + "  ·  " + I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.trackCount")
-                    .replace("{}", Integer.toString(result.size())));
+            heading.setText(title + "  ·  " + AccountChrome.trackCount(result.size()));
             play.setVisibility(VISIBLE);
             play.setEnabled(true);
             status.setVisibility(GONE);
