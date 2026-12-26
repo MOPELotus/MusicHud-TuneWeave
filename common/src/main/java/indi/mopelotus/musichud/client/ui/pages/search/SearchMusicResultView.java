@@ -51,25 +51,25 @@ public class SearchMusicResultView extends LinearLayout {
     }
 
     public void refresh() {
-        rebuildEntries();
+        entries.clear();
+        appendEntries(entries, results.snapshot());
         trackAdapter.boundIds.clear();
         list.resetItems(entries);
         list.updateWindowFromViewport();
     }
 
     public static void append(List<MusicDetail> page) {
-        results.append(page);
-        if (instance != null) {
-            instance.rebuildEntries();
+        List<MusicDetail> added = results.append(page);
+        if (instance != null && !added.isEmpty()) {
+            // syncItems rebinds changed references, which cancels pending likes on existing rows.
+            appendEntries(instance.entries, added);
             instance.list.syncItems(instance.entries);
             instance.list.updateWindowFromViewport();
         }
     }
 
-    private void rebuildEntries() {
-        entries.clear();
-        List<MusicDetail> snapshot = results.snapshot();
-        for (int i = 0; i < snapshot.size(); i++) entries.add(new TrackEntry(i, snapshot.get(i)));
+    static void appendEntries(List<TrackEntry> entries, List<MusicDetail> added) {
+        for (MusicDetail track : added) entries.add(new TrackEntry(entries.size(), track));
     }
 
     @Override protected void onAttachedToWindow() {
@@ -84,7 +84,7 @@ public class SearchMusicResultView extends LinearLayout {
         trackAdapter.boundIds.clear();
     }
 
-    private record TrackEntry(long id, MusicDetail detail) {}
+    record TrackEntry(long id, MusicDetail detail) {}
 
     private final class TrackAdapter implements VirtualizedListLayout.Adapter<TrackEntry, MusicListItem> {
         private final Map<MusicListItem, Long> boundIds = new IdentityHashMap<>();
