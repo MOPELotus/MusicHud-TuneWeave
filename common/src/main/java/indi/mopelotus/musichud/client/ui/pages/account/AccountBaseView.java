@@ -42,21 +42,24 @@ public class AccountBaseView extends LinearLayout {
         }
     }
 
+    /** A different account store invalidates the current login form even when both stores are empty. */
+    public void refreshAfterAccountSwitch() {
+        if (instance != this) return;
+        status = null;
+        refresh();
+    }
+
     public void refresh() {
         Context context = getContext();
         boolean enabled = clientConfig.getEnable();
 
-        Status status1;
-        if (MusicHud.getConnectStatus() != MusicHud.ConnectStatus.CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
-            status1 = Status.UNAVAILABLE;
-        } else if (LoginService.getInstance().isLogined()
-                || LoginService.getInstance().hasAnyTuneWeaveLogin()
-                || LoginService.getInstance().hasAnySavedAccounts()) {
-            status1 = Status.LOGGED;
-        } else if (LoginService.getInstance().hasStoredSession()) {
-            status1 = Status.LOADING;
-        } else {
-            status1 = Status.UNLOGGED;
+        boolean available = enabled && (MusicHud.getConnectStatus() == MusicHud.ConnectStatus.CONNECTED
+                || clientConfig.getEnableIsolatedMode());
+        Status status1 = Status.UNAVAILABLE;
+        if (available) {
+            var login = LoginService.getInstance();
+            boolean hasAccount = login.isLogined() || login.hasAnyTuneWeaveLogin() || login.hasAnySavedAccounts();
+            status1 = Status.resolve(hasAccount, !hasAccount && login.hasStoredSession());
         }
 
         if (status == status1) {
@@ -76,18 +79,13 @@ public class AccountBaseView extends LinearLayout {
             scrollView.setFillViewport(true);
             surface.addView(scrollView, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-            LinearLayout view = new LinearLayout(context);
-            view.setOrientation(LinearLayout.VERTICAL);
-            view.setGravity(Gravity.CENTER_HORIZONTAL);
-            scrollView.addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-            if (status == Status.UNAVAILABLE) {
+            if (!status.hasNavigation()) {
+                LinearLayout view = new LinearLayout(context);
+                view.setOrientation(LinearLayout.VERTICAL);
                 view.setGravity(Gravity.CENTER);
-                TextView textView = Theme.getNotificationTextView(context, enabled);
-                view.addView(textView);
-            } else if (status == Status.LOADING) {
-                view.setGravity(Gravity.CENTER);
-                buildLoadingView(view);
+                scrollView.addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                if (status == Status.LOADING) buildLoadingView(view);
+                else view.addView(Theme.getNotificationTextView(context, enabled));
             } else {
                 setGravity(Gravity.CENTER_HORIZONTAL);
                 // Keep platform navigation reachable over long libraries and login challenges.
@@ -103,18 +101,9 @@ public class AccountBaseView extends LinearLayout {
                     int inset = b + dp(12);
                     if (scrollView.getPaddingTop() != inset) scrollView.setPadding(0, inset, 0, dp(12));
                 });
-                if (status == Status.LOGGED) {
-                    AccountView accountView = new AccountView(context, header);
-                    view.addView(accountView);
-                } else {
-                    LoginView loginView = new LoginView(context, false);
-                    header.addView(AccountChrome.platformRail(loginView.platformSelector()));
-                    view.setGravity(Gravity.CENTER);
-                    LayoutParams loginParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-                    loginParams.setMargins(0, dp(16), 0, dp(16));
-                    loginView.setLayoutParams(loginParams);
-                    view.addView(loginView);
-                }
+                // The local Uni library belongs to the same navigation bar even on a fresh install.
+                scrollView.addView(new AccountView(context, header, status == Status.UNLOGGED),
+                        new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             }
         }
     }
@@ -207,10 +196,19 @@ public class AccountBaseView extends LinearLayout {
     }
 
 
-    private enum Status {
+    enum Status {
         UNAVAILABLE,
         UNLOGGED,
         LOADING,
-        LOGGED
+        LOGGED;
+
+        static Status resolve(boolean hasAccount, boolean restoring) {
+            if (hasAccount) return LOGGED;
+            return restoring ? LOADING : UNLOGGED;
+        }
+
+        boolean hasNavigation() {
+            return this == UNLOGGED || this == LOGGED;
+        }
     }
 }
