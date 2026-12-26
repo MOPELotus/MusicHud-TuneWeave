@@ -11,6 +11,7 @@ import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.ImageView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources;
+import indi.mopelotus.musichud.client.utils.image.PlayerHeadPixels;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
@@ -28,12 +29,8 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 public class PlayerHeadView extends FrameLayout {
     private static final long RETRY_NANOS = 1_000_000_000L;
-    private static final int HEAD_SIZE = 8;
-    private static final int TEXTURE_WIDTH = 2 * HEAD_SIZE;
-    private static final int SKIN_FACE_U = 8;
-    private static final int SKIN_FACE_V = 8;
-    private static final int SKIN_HAT_U = 40;
-    private static final int SKIN_HAT_V = 8;
+    private static final int HEAD_SIZE = PlayerHeadPixels.SIZE;
+    private static final int TEXTURE_WIDTH = PlayerHeadPixels.WIDTH;
     private static final float FACE_SCALE = 0.87f;
     private static final Logger logger = MusicHud.getLogger(PlayerHeadView.class);
     // UI thread only. A pending read owns no native resources. A live texture has one user per view.
@@ -139,6 +136,12 @@ public class PlayerHeadView extends FrameLayout {
         if (minecraft.level == null || ClientGraphicsResources.isUiStopped()) return;
         Identifier requestedSkin = skin;
         if (tryRenderHead(requestedSkin, null)) return;
+        int[] captured = PlayerHeadPixels.acquire(requestedSkin);
+        if (captured != null) {
+            lastFailureNanos = System.nanoTime();
+            tryRenderHead(requestedSkin, captured);
+            return;
+        }
         // No GPU readback on 26.4. Read the resource or disk cache off both UI and render threads.
         var request = PENDING.compute(requestedSkin, (id, current) -> {
             if (current != null && !current.isDone()) return current;
@@ -154,29 +157,21 @@ public class PlayerHeadView extends FrameLayout {
             if (ClientGraphicsResources.RENDER.isStopped() || ClientGraphicsResources.isUiStopped()
                     || !requestedSkin.equals(skin) || isShowing(requestedSkin) || !isAttachedToWindow()) return;
             lastFailureNanos = System.nanoTime();
-            if (failure != null) {
+            // Registration may have finished while the disk lookup was in flight.
+            int[] latest = PlayerHeadPixels.acquire(requestedSkin);
+            if (latest != null) {
+                tryRenderHead(requestedSkin, latest);
+            } else if (failure != null) {
                 logger.debug("Failed to load player skin {}", requestedSkin, failure);
-                return;
+            } else if (result != null) {
+                tryRenderHead(requestedSkin, result.pixels);
             }
-            if (result != null) tryRenderHead(requestedSkin, result.pixels);
         }));
     }
 
-    // Pack the two 8x8 layers side by side before leaving the owner of the borrowed skin.
     private static @Nullable SkinImageResult copyHead(NativeImage image) {
-        if (image.format() != NativeImage.Format.RGBA
-                || image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) {
-            return null;
-        }
-        int[] pixels = new int[TEXTURE_WIDTH * HEAD_SIZE];
-        for (int y = 0; y < HEAD_SIZE; y++) {
-            for (int x = 0; x < HEAD_SIZE; x++) {
-                int offset = y * TEXTURE_WIDTH + x;
-                pixels[offset] = image.getPixel(SKIN_FACE_U + x, SKIN_FACE_V + y);
-                pixels[offset + HEAD_SIZE] = image.getPixel(SKIN_HAT_U + x, SKIN_HAT_V + y);
-            }
-        }
-        return new SkinImageResult(pixels);
+        int[] pixels = PlayerHeadPixels.extract(image);
+        return pixels == null ? null : new SkinImageResult(pixels);
     }
 
     // A null pixel array only looks up an existing upload, including one made by a sibling callback.

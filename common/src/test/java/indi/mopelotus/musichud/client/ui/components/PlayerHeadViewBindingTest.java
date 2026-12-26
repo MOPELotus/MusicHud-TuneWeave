@@ -17,10 +17,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlayerHeadViewBindingTest {
     @TempDir Path fixtures;
     private static final String VIEW = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
+    private static final String PIXELS = "indi.mopelotus.musichud.client.utils.image.PlayerHeadPixels";
+    private static final Set<String> PRODUCTION = Set.of(VIEW, PIXELS);
     private static final String TEST_VIEW = "indi.mopelotus.musichud.client.ui.components.TestHead";
     @Test void temporaryNullPreservesSkinButClearAndDifferentBindingCannotReuseIt() throws Exception {
         var extras = Map.of(
-                "net.minecraft.resources.Identifier", "public record Identifier(String value) {}",
+                "net.minecraft.resources.Identifier", "public record Identifier(String value) { public String getPath() { return value; } }",
                 "net.minecraft.client.Minecraft", "public class Minecraft { static final Minecraft INSTANCE=new Minecraft(); public net.minecraft.client.multiplayer.ClientLevel level; public static Minecraft getInstance(){ return INSTANCE; } }",
                 "indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources", "public class ClientGraphicsResources { public static final indi.mopelotus.musichud.client.utils.OwnedResources RENDER=new indi.mopelotus.musichud.client.utils.OwnedResources(e -> {}); public static void releaseUiResource(AutoCloseable r) {} public static void releaseImage(icyllis.modernui.graphics.Image i) {} }");
         try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), extras)) {
@@ -60,20 +62,21 @@ class PlayerHeadViewBindingTest {
         }
     }
 
-    @Test void copyHeadRequiresRgbaAndBothCompleteLayers() throws Exception {
-        String view = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
-        String image = "com.mojang.blaze3d.platform.NativeImage";
-        var stubs = Map.of(image, """
+    private static final String IMAGE = "com.mojang.blaze3d.platform.NativeImage";
+    private static final String SKIN_STUB = """
                 public record NativeImage(boolean rgba, int getWidth, int getHeight) {
                     public enum Format { RGB, RGBA }
                     public Format format() { return rgba ? Format.RGBA : Format.RGB; }
                     public int getPixel(int x, int y) { return 0xff000000 | x << 16 | y << 8 | x; }
                 }
-                """);
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, java.util.Set.of(view))) {
-            var type = e.loadClass(image);
+                """;
+
+    @Test void copyHeadRequiresRgbaAndBothCompleteLayers() throws Exception {
+        var stubs = Map.of(IMAGE, SKIN_STUB);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, PRODUCTION)) {
+            var type = e.loadClass(IMAGE);
             var create = type.getConstructor(boolean.class, int.class, int.class);
-            var copy = e.loadClass(view).getDeclaredMethod("copyHead", type);
+            var copy = e.loadClass(VIEW).getDeclaredMethod("copyHead", type);
             copy.setAccessible(true);
             assertNull(copy.invoke(null, create.newInstance(false, 64, 64)));
             assertNull(copy.invoke(null, create.newInstance(true, 47, 16)));
@@ -94,7 +97,7 @@ class PlayerHeadViewBindingTest {
     private static Map<String, String> lookupStubs() {
         String root = "indi.mopelotus.musichud.";
         return Map.of(
-                "net.minecraft.resources.Identifier", "public record Identifier(String value) {}",
+                "net.minecraft.resources.Identifier", "public record Identifier(String value) { public String getPath() { return value; } }",
                 "net.minecraft.client.multiplayer.ClientLevel", "public class ClientLevel {}",
                 "net.minecraft.client.Minecraft", """
                     public class Minecraft {
@@ -174,9 +177,92 @@ class PlayerHeadViewBindingTest {
         return stubs;
     }
 
+    @Test void cachedPixelsAreBoundedAndBelongToTheDownloaderThatCapturedThem() throws Exception {
+        var stubs = new HashMap<>(lookupStubs());
+        stubs.put(IMAGE, SKIN_STUB);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, PRODUCTION)) {
+            var type = e.loadClass(PIXELS);
+            var id = e.loadClass("net.minecraft.resources.Identifier");
+            var key = id.getConstructor(String.class);
+            var pixels = e.loadClass(IMAGE);
+            var skin = pixels.getConstructor(boolean.class, int.class, int.class).newInstance(true, 64, 64);
+            var capture = type.getMethod("capture", id, pixels);
+            var acquire = type.getMethod("acquire", id);
+            var old = (AutoCloseable) type.getConstructor().newInstance();
+            var current = (AutoCloseable) type.getConstructor().newInstance();
+            var first = key.newInstance("skins/first");
+            var second = key.newInstance("skins/second");
+            var cape = key.newInstance("capes/first");
+            capture.invoke(old, cape, skin);
+            assertNull(acquire.invoke(null, cape));
+            capture.invoke(old, first, skin);
+            capture.invoke(current, first, skin);
+            old.close();
+            capture.invoke(old, second, skin);
+            assertNull(acquire.invoke(null, second), "A late callback cannot repopulate a closed downloader");
+            var packed = (int[]) acquire.invoke(null, first);
+            packed[0] = 0;
+            assertNotEquals(0, ((int[]) acquire.invoke(null, first))[0]);
+
+            var limit = type.getDeclaredField("LIMIT");
+            limit.setAccessible(true);
+            capture.invoke(current, second, skin);
+            for (int i = 2; i < limit.getInt(null); i++) capture.invoke(current, key.newInstance("skins/" + i), skin);
+            assertNotNull(acquire.invoke(null, first));
+            capture.invoke(current, key.newInstance("skins/new"), skin);
+            assertNull(acquire.invoke(null, second), "The least recently used entry must be evicted");
+            assertNotNull(acquire.invoke(null, first));
+            current.close();
+            assertNull(acquire.invoke(null, first));
+        }
+    }
+
+    @Test void captureDuringDiskLookupWinsAndRebindSkipsDiskUntilClose() throws Exception {
+        var stubs = textureStubs();
+        stubs.put(IMAGE, SKIN_STUB);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, PRODUCTION)) {
+            var type = e.loadClass(VIEW);
+            var view = e.loadClass(TEST_VIEW).getConstructor(Context.class).newInstance(new LayoutTestContext());
+            var id = e.loadClass("net.minecraft.resources.Identifier");
+            var key = id.getConstructor(String.class).newInstance("skins/first");
+            var image = e.loadClass(IMAGE);
+            var skin = image.getConstructor(boolean.class, int.class, int.class).newInstance(true, 64, 64);
+            var cache = e.loadClass(PIXELS);
+            var owner = (AutoCloseable) cache.getConstructor().newInstance();
+            var bind = type.getMethod("setPlayerSkinSupplier", Supplier.class);
+            var ready = type.getMethod("isAvatarReady");
+            var pending = type.getDeclaredField("pendingSkin");
+            pending.setAccessible(true);
+            var requests = e.loadClass("indi.mopelotus.musichud.MusicHud").getField("requests");
+            Supplier<Object> supplier = () -> key;
+            bind.invoke(view, supplier);
+            var read = (CompletableFuture<?>) pending.get(view);
+            assertTrue(read.complete(null));
+            cache.getMethod("capture", id, image).invoke(owner, key, skin);
+            e.drainHighlights();
+            assertEquals(true, ready.invoke(view));
+            bind.invoke(view, new Object[]{null});
+            assertEquals(false, ready.invoke(view));
+            bind.invoke(view, supplier);
+            assertEquals(true, ready.invoke(view));
+            assertEquals(1, requests.getInt(null));
+            owner.close();
+            assertEquals(true, ready.invoke(view), "Closing the CPU cache does not own the visible texture");
+            bind.invoke(view, new Object[]{null});
+            bind.invoke(view, supplier);
+            assertEquals(2, requests.getInt(null));
+            assertEquals(false, ready.invoke(view));
+            var late = (CompletableFuture<?>) pending.get(view);
+            bind.invoke(view, new Object[]{null});
+            late.complete(null);
+            e.drainHighlights();
+            assertEquals(false, ready.invoke(view));
+        }
+    }
+
     @Test @SuppressWarnings("unchecked")
     void activeViewsShareAnUploadUntilLastReleaseOrShutdown() throws Exception {
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), textureStubs(), Set.of(VIEW))) {
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), textureStubs(), PRODUCTION)) {
             var type = e.loadClass(VIEW);
             var create = e.loadClass(TEST_VIEW).getConstructor(Context.class);
             var first = create.newInstance(new LayoutTestContext());
@@ -243,7 +329,7 @@ class PlayerHeadViewBindingTest {
 
     @Test void delayedLookupCoalescesFramesAndIgnoresReplacedOrDetachedRequests() throws Exception {
         String root = "indi.mopelotus.musichud.";
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), lookupStubs(), Set.of(VIEW))) {
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), lookupStubs(), PRODUCTION)) {
             var type = e.loadClass(VIEW);
             var head = e.loadClass(TEST_VIEW).getConstructor(Context.class).newInstance(new LayoutTestContext());
             var id = e.loadClass("net.minecraft.resources.Identifier").getConstructor(String.class);

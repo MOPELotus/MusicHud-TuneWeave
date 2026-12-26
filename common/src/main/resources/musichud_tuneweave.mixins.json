@@ -26,6 +26,7 @@
     "GlGlobalStateCompanionAccessor",
     "GameRendererCompanionMixin",
     "ScreenMixin",
+    "SkinTextureDownloaderMixin",
     "VulkanTextureUploadMixin",
     "ReactiveMusicCompatMixin",
     "SoundEngineMixin",
