@@ -19,6 +19,8 @@ class ModernUiHostMixinSelectionTest {
                     assertEquals(!lumen, plugin.shouldApplyMixin(target, "any.HostMixin"), target);
                     assertEquals(!lumen, plugin.shouldApplyMixin(target.replace('.', '/'), "any.HostMixin"), target);
                 }
+                assertTrue(plugin.shouldApplyMixin("icyllis.modernui.mc.UIManager", "any.UIManagerMixin"));
+                assertTrue(plugin.shouldApplyMixin("icyllis.modernui.mc.UIManager$ViewRootImpl", "any.UiFrameSwapMixin"));
                 assertTrue(plugin.shouldApplyMixin("net.minecraft.client.Minecraft", "any.ClientMixin"));
             }
         } finally {
