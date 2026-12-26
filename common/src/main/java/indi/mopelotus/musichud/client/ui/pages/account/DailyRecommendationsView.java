@@ -24,6 +24,7 @@ import net.minecraft.client.resources.language.I18n;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.IntStream;
@@ -251,6 +252,7 @@ final class DailyRecommendationsView extends LinearLayout {
     private void playAll() {
         if (!current() || !songs.canMutate() || tracks.isEmpty() || !play.isEnabled()) return;
         play.setEnabled(false);
+        status.setVisibility(GONE);
         var ticket = songs.capture();
         var selection = tracks;
         new DailyQueueBatch(selection.size(), index -> MusicService.getInstance().submitMusicToQueue(
@@ -258,9 +260,21 @@ final class DailyRecommendationsView extends LinearLayout {
                 () -> songs.isCurrent(ticket) && current(), this::finishBatch).start();
     }
 
-    private void finishBatch(int sent) {
+    private void finishBatch(DailyQueueBatch.Summary result) {
         play.setEnabled(true);
-        if (sent == 0) show(I18n.get(MusicHud.MOD_ID + ".text.queueConnectionNotReady"), true);
-        else show(I18n.get(MusicHud.MOD_ID + ".text.daily.sent", sent, tracks.size()), false);
+        if (result.expired) return;
+        String prefix = MusicHud.MOD_ID + ".text.";
+        var lines = new ArrayList<String>();
+        if (result.accepted > 0) lines.add(I18n.get(prefix + "daily.accepted", result.accepted, tracks.size()));
+        if (result.submitted > 0) lines.add(I18n.get(prefix + "daily.sent", result.submitted, tracks.size()));
+        if (result.rejected > 0) {
+            lines.add(I18n.get(prefix + "daily.rejected", result.rejected, tracks.size()));
+            if (result.rejection != null)
+                lines.add(result.rejection.startsWith(prefix) ? I18n.get(result.rejection) : result.rejection);
+        }
+        if (result.unknown > 0) lines.add(I18n.get(prefix + "queueResultUnknown"));
+        if (result.unavailable > 0) lines.add(I18n.get(prefix + "queueConnectionNotReady"));
+        if (result.failed > 0) lines.add(I18n.get(prefix + "musicPushError"));
+        show(String.join("\n", lines), result.hasErrors());
     }
 }
