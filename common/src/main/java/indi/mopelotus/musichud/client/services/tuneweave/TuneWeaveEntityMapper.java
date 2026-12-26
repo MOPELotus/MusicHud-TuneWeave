@@ -259,10 +259,18 @@ final class TuneWeaveEntityMapper {
         return indi.mopelotus.musichud.beans.music.Privacy.PRIVATE;
     }
 
-    synchronized Album toAlbum(TuneWeavePlatform platform, JsonObject object) {
+    Album toAlbum(TuneWeavePlatform platform, JsonObject object) {
+        return toAlbum(platform, object, null);
+    }
+
+    private synchronized Album toAlbum(TuneWeavePlatform platform, JsonObject object, JsonObject track) {
         requireCurrentContext();
         String reference = string(object, "ref", string(object, "reference", ""));
         if (reference.isBlank()) return Album.NONE;
+        if (track != null && (reference.length() > 512 || !reference.startsWith(platform.apiName() + ":")
+                || TuneWeaveReference.id(reference).isBlank())) {
+            throw new IllegalArgumentException("Invalid track album reference");
+        }
         LinkedHashSet<Artist> albumArtists = new LinkedHashSet<>();
         JsonElement artistData = object.get("artists");
         if (artistData != null && artistData.isJsonArray()) {
@@ -270,11 +278,26 @@ final class TuneWeaveEntityMapper {
                 if (value.isJsonObject()) albumArtists.add(toArtist(platform, value.getAsJsonObject()));
             });
         }
-        Album album = new Album(stableId(platform, "album:" + reference),
-                string(object, "name", reference),
-                imageUrl(object, "cover_url", "pic_url", "cover_pic_url", "pic"),
+        long id = stableId(platform, "album:" + reference);
+        String cover = coverUrl(object);
+        Album album = buildAlbum(object, id, reference, cover, albumArtists);
+        ScopedReferenceKey key = new ScopedReferenceKey(accountScope(platform), reference);
+        // A summary keeps the album navigable but must not replace an already loaded detail.
+        if (track == null || !scopedAlbums.containsKey(key)) {
+            albums.put(id, album);
+            scopedAlbums.put(key, album);
+        }
+        if (track != null && cover.isBlank()) {
+            String fallback = coverUrl(track);
+            if (!fallback.isBlank()) return buildAlbum(object, id, reference, fallback, albumArtists);
+        }
+        return album;
+    }
+
+    private static Album buildAlbum(JsonObject object, long id, String reference, String cover, LinkedHashSet<Artist> artists) {
+        Album album = new Album(id, string(object, "name", reference), cover,
                 string(object, "kind", ""), string(object, "company", ""),
-                integer(object, "track_count", 0), new ObservableSequencedSet<>(), albumArtists,
+                integer(object, "track_count", 0), new ObservableSequencedSet<>(), new LinkedHashSet<>(artists),
                 PusherInfo.EMPTY, reference);
         album.setDescription(string(object, "description", ""));
         JsonElement aliases = object.get("aliases");
@@ -285,9 +308,17 @@ final class TuneWeaveEntityMapper {
             }
             album.setAlias(names);
         }
-        albums.put(album.getId(), album);
-        scopedAlbums.put(new ScopedReferenceKey(AccountScope.fromSession(session(platform)), reference), album);
         return album;
+    }
+
+    static String coverUrl(JsonObject object) {
+        for (String key : List.of("cover_url", "pic_url", "cover_pic_url", "pic")) {
+            JsonElement value = object.get(key);
+            if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) continue;
+            String url = normalizeImageUrl(value.getAsString());
+            if (!url.isBlank() && !MusicHud.ICON_BASE64.equals(url)) return url;
+        }
+        return "";
     }
 
     synchronized Artist toArtist(TuneWeavePlatform platform, JsonObject object) {
@@ -296,7 +327,7 @@ final class TuneWeaveEntityMapper {
         String name = string(object, "name", reference);
         Artist artist = new Artist(stableId(platform,
                 "artist:" + (reference.isBlank() ? name : reference)), name,
-                string(object, "avatar_url", string(object, "cover_url", "")),
+                imageUrl(object, "avatar_url", "cover_url"),
                 integer(object, "album_count", integer(object, "album_size", 0)),
                 integer(object, "music_count", integer(object, "music_size", 0)),
                 string(object, "description", ""), new ArrayList<>(),
@@ -331,16 +362,17 @@ final class TuneWeaveEntityMapper {
             });
         }
 
-        Album album = Album.NONE;
         JsonElement albumData = object.get("album");
-        if (albumData != null && albumData.isJsonObject()) {
-            album = toAlbum(platform, albumData.getAsJsonObject());
-        }
+        JsonObject summary = albumData != null && albumData.isJsonObject() ? albumData.getAsJsonObject() : null;
+        Album album = summary == null ? Album.NONE : toAlbum(platform, summary, object);
         if (album == Album.NONE) {
-            String cover = imageUrl(object, "cover_url", "pic_url", "cover_pic_url", "pic");
+            // AlbumSummary.ref is optional. Keep its display fields without inventing an album reference.
+            String cover = summary == null ? "" : coverUrl(summary);
+            if (cover.isBlank()) cover = coverUrl(object);
             String albumName = albumData != null && albumData.isJsonPrimitive()
                     ? albumData.getAsString()
-                    : string(object, "album_name", string(object, "name", reference));
+                    : summary == null ? "" : string(summary, "name", "");
+            if (albumName.isBlank()) albumName = string(object, "album_name", string(object, "name", reference));
             if (!cover.isBlank() || !albumName.isBlank()) {
                 album = new Album(stableId(platform, "track-album:" + reference), albumName,
                         cover.isBlank() ? MusicHud.ICON_BASE64 : cover, "", "", 0,
