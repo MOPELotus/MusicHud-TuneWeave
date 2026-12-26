@@ -116,7 +116,7 @@ public final class PodcastDetailView extends LinearLayout implements RouterConta
                 new ObservableSequencedSet<>(), new LinkedHashSet<>(), PusherInfo.EMPTY, "");
         String creator = episode.creatorName().isBlank() ? podcast.creatorName() : episode.creatorName();
         List<Artist> artists = creator.isBlank() ? List.of() : List.of(new Artist(0, creator, "", 0, 0, "", List.of(), 0, ""));
-        return MusicDetail.fromTuneWeave(id, "", "podcast_episode", episode.name(), Math.max(0, episode.durationMillis()), album, artists);
+        return MusicDetail.fromTuneWeave(id, episode.reference(), "podcast_episode", episode.name(), Math.max(0, episode.durationMillis()), album, artists);
     }
 
     private final class EpisodeRow extends MusicListItem {
@@ -127,7 +127,7 @@ public final class PodcastDetailView extends LinearLayout implements RouterConta
             super(PodcastDetailView.this.getContext());
             setShowPusherInfo(false);
             setPlatformActionsEnabled(false);
-            InsetBackgroundFactory.builder().cornerRadius(dp(7)).inset(dp(1))
+            InsetBackgroundFactory.builder().cornerRadius(dp(6)).inset(dp(1))
                     .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4)))
                     .build().applyBackgroundTo(this);
             setOnClickListener(v -> { if (current()) play(episode); });
@@ -194,9 +194,16 @@ public final class PodcastDetailView extends LinearLayout implements RouterConta
     }
 
     private void play(TuneWeavePodcastEpisode episode) {
+        var binding = tasks.capture();
+        if (!tasks.isCurrent(binding)) return;
         try {
-            QueueSubmissionFeedback.submit(this, tuneWeave.podcastEpisodeTrack(podcast, episode));
-        } catch (RuntimeException error) { showStatus(message(error)); }
+            MusicDetail track = tuneWeave.podcastEpisodeTrack(podcast, episode);
+            if (tasks.isCurrent(binding)) QueueSubmissionFeedback.submit(this, track);
+        } catch (java.util.concurrent.CancellationException changedScope) {
+            // The account or its mapping cache changed while preparing this episode.
+        } catch (RuntimeException error) {
+            if (tasks.isCurrent(binding)) showStatus(message(error));
+        }
     }
 
     private void toggleSubscription() {
