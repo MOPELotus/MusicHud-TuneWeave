@@ -21,6 +21,12 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SearchPageLifecycleTest {
+    @Test void constructingACancellableSearchRootDoesNotPublishIt() {
+        var current = SearchView.getInstance();
+        new SearchView(new LayoutTestContext());
+        assertSame(current, SearchView.getInstance());
+    }
+
     @Test void overlappingPagesKeepThePendingLikeOnTheOriginalRow() {
         var delayed = new ArrayDeque<Runnable>();
         var writes = new ArrayList<String>();
