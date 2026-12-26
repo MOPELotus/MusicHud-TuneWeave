@@ -37,6 +37,9 @@ public final class SceneBlurSlot {
     private final List<Request> requests = new ArrayList<>();
     /** Bumped when the consumer hides; results requested before that must not be published. */
     private int generation;
+    /** Guarded by requestLock. Only the render thread may touch the pipeline during a read. */
+    private boolean reading;
+    private boolean retireAfterRead;
     private final SceneTextureFormat blurFormat;
     private final boolean bloomComposite;
 
@@ -94,10 +97,14 @@ public final class SceneBlurSlot {
             ACTIVE.remove(this);
             synchronized (requestLock) {
                 registered = false;
+                discardPublishedLocked();
+                if (reading) {
+                    retireAfterRead = true;
+                } else {
+                    retireResources();
+                }
             }
         }
-        discardPending();
-        releaseNow();
     }
 
     /** Permanently stops this slot after a failure. */
@@ -164,9 +171,14 @@ public final class SceneBlurSlot {
      */
     public void discardPublished() {
         synchronized (requestLock) {
-            generation++;
-            clearRequestsLocked();
+            discardPublishedLocked();
         }
+    }
+
+    private void discardPublishedLocked() {
+        generation++;
+        clearRequestsLocked();
+        publishedScale = 1;
         published.discard();
     }
 
@@ -255,9 +267,10 @@ public final class SceneBlurSlot {
                 request = candidate;
                 iterator.remove();
             }
-        }
-        if (request == null) {
-            return;
+            if (request == null) {
+                return;
+            }
+            reading = true;
         }
         icyllis.arc3d.engine.Image image = request.image;
         float u0 = request.u0;
@@ -320,8 +333,18 @@ public final class SceneBlurSlot {
             LOGGER.error("Disabling backdrop blur after an error", failure);
             shutdown();
         } finally {
-            if (input != null) {
-                SceneInterop.endRead(input);
+            try {
+                if (input != null) {
+                    SceneInterop.endRead(input);
+                }
+            } finally {
+                synchronized (requestLock) {
+                    reading = false;
+                    if (retireAfterRead) {
+                        retireAfterRead = false;
+                        retireResources();
+                    }
+                }
             }
         }
     }
@@ -392,10 +415,9 @@ public final class SceneBlurSlot {
         return created;
     }
 
-    private void releaseNow() {
-        discardPending();
+    /** A reattached consumer may already have queued its own requests. Leave them intact. */
+    private void retireResources() {
         blurScale = 1;
-        publishedScale = 1;
         InteropSource previousSource = source;
         source = null;
         sourceKey = null;
@@ -407,8 +429,6 @@ public final class SceneBlurSlot {
         if (previousPipeline != null) {
             SceneRetirement.retire(previousPipeline::release);
         }
-        published.publish(null);
-        published.release();
     }
 
     private static final class Pipeline {
