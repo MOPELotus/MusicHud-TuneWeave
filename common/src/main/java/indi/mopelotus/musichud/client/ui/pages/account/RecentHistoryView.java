@@ -67,6 +67,25 @@ public class RecentHistoryView extends FrameLayout {
                 })).toList();
     }
 
+    private static String tabKey(TuneWeaveRecentHistory.Kind kind) {
+        return switch (kind) {
+            case TRACKS -> "track";
+            case ALBUMS -> "album";
+            case PLAYLISTS -> "playlist";
+        };
+    }
+
+    static String errorDetailKey(RuntimeException error) {
+        if (error instanceof TuneWeaveException problem) {
+            String code = problem.getCode();
+            if ("authentication_required".equals(code) || problem.getStatusCode() == 401) return "loginRequired";
+            if ("capability_not_supported".equals(code) || problem.getStatusCode() == 404) return "unsupported";
+            if ("permission_denied".equals(code) || problem.getStatusCode() == 403) return "permissionDenied";
+            if ("rate_limited".equals(code) || problem.getStatusCode() == 429) return "rateLimited";
+        }
+        return "failed";
+    }
+
     RecentHistoryView(Context context, TuneWeavePlatform platform, List<TuneWeaveRecentHistory.Kind> kinds) {
         super(context);
         this.platform = platform;
@@ -136,8 +155,9 @@ public class RecentHistoryView extends FrameLayout {
                 case ALBUMS -> "disc_album.png";
                 case PLAYLISTS -> "list_music.png";
             };
-            tabs.addItem(new SegmentedBar.Item(kind.path(), null, AccountChrome.ICONS + icon,
-                    I18n.get(MusicHud.MOD_ID + ".text.history." + kind.path())));
+            String key = tabKey(kind);
+            tabs.addItem(new SegmentedBar.Item(key, null, AccountChrome.ICONS + icon,
+                    I18n.get(MusicHud.MOD_ID + ".text.history." + key)));
         }
         topBar.addView(tabs, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         tabs.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
@@ -208,7 +228,7 @@ public class RecentHistoryView extends FrameLayout {
 
         @Override
         public CharSequence getPageTitle(int position) {
-            return I18n.get(MusicHud.MOD_ID + ".text.history." + kinds.get(position).path());
+            return I18n.get(MusicHud.MOD_ID + ".text.history." + tabKey(kinds.get(position)));
         }
     }
 
@@ -367,14 +387,8 @@ public class RecentHistoryView extends FrameLayout {
                 progressBar.setVisibility(GONE);
                 message.setVisibility(VISIBLE);
                 retry.setVisibility(VISIBLE);
-                String key = error instanceof TuneWeaveException problem ? switch (problem.getCode()) {
-                    case "authentication_required" -> "loginRequired";
-                    case "capability_not_supported" -> "unsupported";
-                    case "permission_denied" -> "permissionDenied";
-                    case "rate_limited" -> "rateLimited";
-                    default -> "failed";
-                } : "failed";
-                status.setText(text(".text.history." + key));
+                String detail = text(".text.history." + errorDetailKey(error));
+                status.setText(text(".text.historyLoadError") + (detail.isBlank() ? "" : "\n" + detail));
             });
         }
 
