@@ -7,7 +7,6 @@ import indi.mopelotus.musichud.MusicHud;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,7 +23,7 @@ public final class MidFrameCommit {
     }
 
     private static final Logger LOGGER = MusicHud.getLogger(MidFrameCommit.class);
-    private static final List<Commit> PENDING = new ArrayList<>();
+    private static final FrameSegments<Commit> SEGMENTS = new FrameSegments<>();
     private static int batch;
 
     private MidFrameCommit() {
@@ -55,24 +54,33 @@ public final class MidFrameCommit {
                 ? context.snap()
                 : Core.requireUiRecordingContext().snap();
         if (recording == null) {
+            SceneBlurSlot.discardBatch(batch);
             LOGGER.warn("Failed to record a partial UI frame at batch {}", batch);
         } else {
-            synchronized (PENDING) {
-                PENDING.add(new Commit(recording, batch));
-            }
+            SEGMENTS.append(new Commit(recording, batch));
         }
         batch++;
     }
 
-    /** Render thread: takes ownership of every queued partial recording. */
-    public static List<Commit> takeAll() {
-        synchronized (PENDING) {
-            if (PENDING.isEmpty()) {
-                return List.of();
-            }
-            List<Commit> copy = new ArrayList<>(PENDING);
-            PENDING.clear();
-            return copy;
+    /** Called inside the host's frame swap, before the next UI draw can start. */
+    public static void onFrameSwap(boolean hasRecording) {
+        release(SEGMENTS.swap(hasRecording));
+    }
+
+    /** A cancelled draw returns to the UI thread without the render thread taking its segments. */
+    public static void onDrawFinished() {
+        release(SEGMENTS.discardUnclaimed());
+    }
+
+    private static void release(List<Commit> discarded) {
+        for (Commit commit : discarded) {
+            commit.recording().close();
+            SceneBlurSlot.discardBatch(commit.batch());
         }
+    }
+
+    /** Render thread: only the segments belonging to the main recording about to be submitted. */
+    public static List<Commit> takeAll() {
+        return SEGMENTS.take();
     }
 }
