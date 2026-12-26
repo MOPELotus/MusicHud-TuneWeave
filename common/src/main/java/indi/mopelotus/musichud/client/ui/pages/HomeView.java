@@ -574,10 +574,8 @@ public class HomeView extends ViewGroup {
         }
 
         Album album = detail.getAlbum();
-        int coverTarget = albumImage.getWidth();
-        if (coverTarget <= 0) {
-            coverTarget = dp(INFO_MAX_WIDTH_DP);
-        }
+        // Binding precedes layout. The previous track's column can be narrower than this one.
+        int coverTarget = Math.min(dp(INFO_MAX_WIDTH_DP), ImageUtils.CANONICAL_MAX);
         albumImage.loadUrl(album.getPicUrl(), coverTarget, coverTarget);
         updateCoverScale(false);
 
