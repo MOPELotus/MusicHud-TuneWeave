@@ -32,6 +32,9 @@ import static indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveJson.un
 
 /** Owns client-local aggregate playlists and TuneWeave materialization calls. */
 final class TuneWeaveUniPlaylistService {
+    private static final int MATERIALIZE_BATCH_SIZE = 100;
+    private static final int MAX_IMPORT_SOURCES = 50;
+
     private final TuneWeaveGateway gateway;
     private final TuneWeaveEntityMapper entities;
     private final LocalUniPlaylistStore store;
@@ -141,8 +144,12 @@ final class TuneWeaveUniPlaylistService {
         }
         List<String> references = resourceReferences.stream()
                 .filter(value -> value != null && !value.isBlank())
-                .limit(100)
+                .limit(LocalUniPlaylistStore.MAX_ITEMS + 1L)
                 .toList();
+        if (references.size() > LocalUniPlaylistStore.MAX_ITEMS) {
+            throw new IllegalArgumentException("Too many Uni Playlist items");
+        }
+        // Materialize all batches before publishing a single local edit.
         if (!references.isEmpty()) store.append(reference, materializeRequestedItems(references, "track"));
     }
 
@@ -171,6 +178,7 @@ final class TuneWeaveUniPlaylistService {
                 result.add(materializeLocalTrack(cached, result.size()));
             } else {
                 missing.add(materializeItem(reference, kind));
+                if (missing.size() == MATERIALIZE_BATCH_SIZE) appendMissingItems(result, missing);
             }
         }
         appendMissingItems(result, missing);
@@ -195,9 +203,13 @@ final class TuneWeaveUniPlaylistService {
     }
 
     TuneWeaveUniPlaylist importPlaylists(String name, List<String> sourceReferences) {
+        var references = sourceReferences.stream().filter(value -> value != null && !value.isBlank())
+                .limit(MAX_IMPORT_SOURCES + 1L).toList();
+        if (references.size() > MAX_IMPORT_SOURCES) {
+            throw new IllegalArgumentException("Import requires between 1 and 50 sources");
+        }
         List<TuneWeaveUniImportSource> sources = ItemMapping.map("Uni import references",
-                sourceReferences.stream().filter(value -> value != null && !value.isBlank()).limit(50).toList(),
-                TuneWeaveUniPlaylistService::playlistSource);
+                references, TuneWeaveUniPlaylistService::playlistSource);
         return importSources(name, null, sources);
     }
 
@@ -233,7 +245,7 @@ final class TuneWeaveUniPlaylistService {
     }
 
     MaterializedImport materializeImportSources(List<TuneWeaveUniImportSource> sources) {
-        if (sources == null || sources.isEmpty() || sources.size() > 50) {
+        if (sources == null || sources.isEmpty() || sources.size() > MAX_IMPORT_SOURCES) {
             throw new IllegalArgumentException("Import requires between 1 and 50 sources");
         }
         List<JsonObject> result = new ArrayList<>();
@@ -258,7 +270,7 @@ final class TuneWeaveUniPlaylistService {
                             track -> materializeLocalTrack(track, 0));
                     materialized = new MaterializedImport(local.getName(), "", items);
                 } else {
-                    materialized = materializeRemoteSources(List.of(source));
+                    materialized = materializeRemoteSource(source);
                 }
             } catch (java.util.concurrent.CancellationException cancelled) {
                 throw cancelled;
@@ -280,7 +292,7 @@ final class TuneWeaveUniPlaylistService {
             for (JsonObject item : usable) {
                 String reference = string(item, "source_ref", "");
                 if (seen.add(reference)) {
-                    if (result.size() >= 100_000) throw new IllegalArgumentException("Too many imported items");
+                    if (result.size() >= LocalUniPlaylistStore.MAX_ITEMS) throw new IllegalArgumentException("Too many imported items");
                     item.addProperty("position", result.size());
                     JsonObject extensions = item.has("extensions") && item.get("extensions").isJsonObject()
                             ? item.getAsJsonObject("extensions") : new JsonObject();
@@ -297,22 +309,20 @@ final class TuneWeaveUniPlaylistService {
         return new MaterializedImport(name, description, result);
     }
 
-    private MaterializedImport materializeRemoteSources(List<TuneWeaveUniImportSource> sources) {
+    private MaterializedImport materializeRemoteSource(TuneWeaveUniImportSource source) {
+        JsonObject descriptor = new JsonObject();
+        descriptor.addProperty("platform", source.platform());
+        descriptor.addProperty("type", source.type());
+        descriptor.addProperty("id", source.id());
         JsonArray sourceArray = new JsonArray();
-        sources.stream().limit(50).forEach(source -> {
-            JsonObject value = new JsonObject();
-            value.addProperty("platform", source.platform());
-            value.addProperty("type", source.type());
-            value.addProperty("id", source.id());
-            sourceArray.add(value);
-        });
+        sourceArray.add(descriptor);
         JsonObject body = new JsonObject();
         body.add("sources", sourceArray);
         List<JsonObject> materialized = new ArrayList<>();
         String materializedName = "";
         String materializedDescription = "";
         int offset = 0;
-        int total;
+        int total = -1;
         do {
             JsonObject data = object(gateway.requestWithAllCredentials(
                     "POST", "/v1/uni/materialize/imports",
@@ -324,19 +334,22 @@ final class TuneWeaveUniPlaylistService {
                 materializedDescription = string(data, "description", "");
             }
             List<JsonElement> page = elements(data);
-            materialized.addAll(ItemMapping.map("materialized import entries", page, value -> unwrap(object(value)).deepCopy()));
             JsonElement count = data.get("item_count");
+            int pageTotal;
             try {
                 if (count == null || !count.isJsonPrimitive() || !count.getAsJsonPrimitive().isNumber()) {
                     throw new IllegalArgumentException("Missing materialized item count");
                 }
-                total = count.getAsBigDecimal().intValueExact();
+                pageTotal = count.getAsBigDecimal().intValueExact();
             } catch (ArithmeticException | NumberFormatException error) {
                 throw new IllegalArgumentException("Invalid materialized item count", error);
             }
-            if (total < 0 || total > 100_000 || materialized.size() > 100_000) {
+            if (pageTotal < 0 || pageTotal > LocalUniPlaylistStore.MAX_ITEMS
+                    || (total >= 0 && pageTotal != total) || page.size() > pageTotal - offset) {
                 throw new IllegalArgumentException("Invalid materialized item count");
             }
+            total = pageTotal;
+            materialized.addAll(ItemMapping.map("materialized import entries", page, value -> unwrap(object(value)).deepCopy()));
             offset += page.size();
             if (page.isEmpty()) {
                 if (offset < total) throw new IllegalArgumentException("Materialization ended before all items arrived");
