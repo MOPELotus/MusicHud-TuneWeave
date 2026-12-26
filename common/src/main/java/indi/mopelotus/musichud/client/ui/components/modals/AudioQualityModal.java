@@ -3,10 +3,8 @@ package indi.mopelotus.musichud.client.ui.components.modals;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.view.Gravity;
-import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.FormatType;
@@ -25,17 +23,13 @@ public final class AudioQualityModal {
     private static final int LABEL_WIDTH_DP = 104;
     private static final int ROW_TOP_GAP_DP = 4;
     private static final int SECTION_TOP_GAP_DP = 12;
-    /** Space reserved for the modal title, divider and button row. */
-    private static final int RESERVED_HEIGHT_DP = 180;
-    private static final int FALLBACK_HEIGHT_DP = 200;
 
     private AudioQualityModal() {
     }
 
     public static void show(Context context, @Nullable AudioPlaybackInfo info) {
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".text.audioQuality.title"));
-        Modal modal = new Modal(context, title, buildContent(context, info),
+        Modal modal = Modal.titled(context, I18n.get(MusicHud.MOD_ID + ".text.audioQuality.title"),
+                buildContent(context, info),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.close"),
                         (button, m) -> m.dismiss()));
         modal.show();
@@ -51,9 +45,7 @@ public final class AudioQualityModal {
             addTrackSection(content, info);
             addOutputSection(content, info);
         }
-        MaxHeightScrollView scroll = new MaxHeightScrollView(context);
-        scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        return scroll;
+        return Modal.scrollable(content);
     }
 
     private static void addTrackSection(LinearLayout content, AudioPlaybackInfo info) {
@@ -146,20 +138,5 @@ public final class AudioQualityModal {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         params.topMargin = parent.dp(ROW_TOP_GAP_DP);
         parent.addView(view, params);
-    }
-
-    private static final class MaxHeightScrollView extends ScrollView {
-        MaxHeightScrollView(Context context) {
-            super(context);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int available = MeasureSpec.getSize(heightMeasureSpec);
-            int cap = available > 0
-                    ? Math.max(dp(80), available - dp(RESERVED_HEIGHT_DP))
-                    : dp(FALLBACK_HEIGHT_DP);
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
-        }
     }
 }
