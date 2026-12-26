@@ -54,6 +54,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     private final DetailRouteLifecycle route = new DetailRouteLifecycle(this::startDetail, this::stopDetail);
     private boolean actionsCreated;
     private final boolean editablePlaylist;
+    private final Runnable trackCountChanged;
     private final CallbackGeneration callbacks = new CallbackGeneration();
     private long viewGeneration;
     private boolean loadFailed;
@@ -67,7 +68,13 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
     }
 
     public MusicCollectionDetailView(Context context, MusicCollection musicCollection, boolean editablePlaylist) {
+        this(context, musicCollection, editablePlaylist, () -> {});
+    }
+
+    public MusicCollectionDetailView(Context context, MusicCollection musicCollection, boolean editablePlaylist,
+                                     Runnable trackCountChanged) {
         super(context);
+        this.trackCountChanged = trackCountChanged;
         this.musicCollection = musicCollection;
         this.editablePlaylist = editablePlaylist;
 
@@ -435,7 +442,7 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                 playlist.setTracks(tracks);
                 registerTracksSync(playlist);
                 syncTracksView();
-        });
+        }, () -> {});
     }
 
     private void removeTrack(MusicListItem item) {
@@ -450,11 +457,11 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                 if (playlist.getTracks().remove(removed))
                     playlist.setMusicTrackCount(Math.max(0, playlist.getMusicTrackCount() - 1));
                 syncTracksView();
-        });
+        }, trackCountChanged);
     }
 
     private <T> void submitEdit(Playlist playlist, List<MusicDetail> original,
-                                java.util.function.Supplier<T> request, Consumer<T> commit) {
+                                java.util.function.Supplier<T> request, Consumer<T> commit, Runnable onSuccess) {
         long generation = viewGeneration;
         Object scope = detailScope;
         try {
@@ -473,7 +480,10 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                             refreshData(true);
                         } else ToastUtil.show(Toast.makeText(getContext(),
                                 I18n.get(MusicHud.MOD_ID + ".button.loadingError"), Toast.LENGTH_SHORT));
-                    }, this::updateEditingEnabled);
+                    }, succeeded -> {
+                        updateEditingEnabled();
+                        if (succeeded) onSuccess.run();
+                    });
             updateEditingEnabled();
         } catch (RuntimeException error) {
             updateEditingEnabled();

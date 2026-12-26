@@ -47,4 +47,29 @@ class AsyncCollectionMutationTest {
                 current::get, () -> 1, ignored -> fail(), e -> fail(), () -> {});
         assertFalse(gate.isBusy());
     }
+
+    @Test void reportsOnlyCompletedWritesToTheParentEvenWhenDetailHasClosed() {
+        for (boolean requestStarted : new boolean[]{false, true}) {
+            for (boolean successful : new boolean[]{false, true}) {
+                var worker = new ArrayList<Runnable>();
+                var ui = new ArrayList<Runnable>();
+                var current = new AtomicBoolean(true);
+                var outcomes = new ArrayList<Boolean>();
+                var gate = new AsyncCollectionMutation();
+                assertTrue(gate.submit(worker::add, ui::add, current::get, () -> {
+                    if (!successful) throw new IllegalStateException("delete failed");
+                    return 1;
+                }, value -> fail("detail closed"), e -> fail("detail closed"), succeeded -> {
+                    assertFalse(gate.isBusy());
+                    outcomes.add(succeeded);
+                }));
+                current.set(requestStarted);
+                worker.removeFirst().run();
+                assertTrue(outcomes.isEmpty());
+                current.set(false);
+                ui.removeFirst().run();
+                assertEquals(java.util.List.of(requestStarted && successful), outcomes);
+            }
+        }
+    }
 }
