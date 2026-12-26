@@ -728,9 +728,9 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         if (clientConfig.getHudWidth() != clientConfig.getDefaultHudWidth()
                 || clientConfig.getHudHeight() != clientConfig.getDefaultHudHeight()
                 || clientConfig.getHudCornerRadius() != clientConfig.getDefaultHudCornerRadius()) {
-            var root = repository.resolve(HudPresetRepository.DEFAULT_ID);
+            var root = repository.defaultPreset();
             HudLayoutDocument migrated = HudLayoutMigration.migrate(clientConfig, root.document());
-            if (!repository.save(HudPresetRepository.DEFAULT_ID, migrated)) {
+            if (!repository.save(root.uuid(), migrated)) {
                 logger().warn("Could not persist the migrated HUD layout");
                 return;
             }
