@@ -62,7 +62,7 @@ public class ImageUtils {
     private static final ImageRequests<PendingKey, Object> pendingDownloads = new ImageRequests<>();
     private static final ImageRequests<TextureCacheKey, ImageTextureData> textureDownloads = new ImageRequests<>();
     private static final SharedImageBytes sourceBytes = new SharedImageBytes(64L * 1024 * 1024);
-    private static final SharedImageBitmaps sourceBitmaps = new SharedImageBitmaps();
+    private static final SharedImageBitmaps sourceBitmaps = new SharedImageBitmaps(MusicHud.EXECUTOR);
     private static volatile Object cacheEpoch = new Object();
     // 使用虚拟线程的 ExecutorService
     private static ExecutorService downloadExecutor;

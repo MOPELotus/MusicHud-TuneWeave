@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.utils.image;
 
 import icyllis.modernui.graphics.Bitmap;
+import java.util.ArrayDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -9,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SharedImageBitmapsTest {
     @Test void rectangularArtworkReusesDecodedPixelsAndSmallerVariants() {
-        var cache = new SharedImageBitmaps();
+        var cache = new SharedImageBitmaps(Runnable::run);
         var calls = new AtomicInteger();
         try (Bitmap source = Bitmap.createBitmap(64, 32, Bitmap.Format.RGBA_8888)) {
             var first = cache.loadBitmap("test", 64, 64, false, (url, box) -> {
@@ -41,7 +42,7 @@ class SharedImageBitmapsTest {
     }
 
     @Test void concurrentSizesShareOneCanonicalDecodeAndShutdownRejectsLatePublication() {
-        var cache = new SharedImageBitmaps();
+        var cache = new SharedImageBitmaps(Runnable::run);
         var decoded = new CompletableFuture<Bitmap>();
         var first = cache.loadBitmap("test", 16, 16, false, (url, box) -> {
             assertEquals(SharedImageBitmaps.CANONICAL_MAX, box);
@@ -68,7 +69,7 @@ class SharedImageBitmapsTest {
     }
 
     @Test void squareCropDerivesFromCanonicalAndDoesNotReuseTheFittedVariant() {
-        var cache = new SharedImageBitmaps();
+        var cache = new SharedImageBitmaps(Runnable::run);
         try (Bitmap original = Bitmap.createBitmap(256, 128, Bitmap.Format.RGBA_8888)) {
             Bitmap thumbnail = cache.loadBitmap("video", 96, 96, false,
                     (url, box) -> CompletableFuture.completedFuture(original)).join();
@@ -93,5 +94,49 @@ class SharedImageBitmapsTest {
                 cache.stop();
             }
         }
+    }
+
+    @Test void cachedThumbnailFilteringRunsOnTheWorkerAndRejectsQueuedWorkAfterStop() {
+        var worker = new ArrayDeque<Runnable>();
+        var cache = new SharedImageBitmaps(worker::add);
+        try (var source = Bitmap.createBitmap(128, 64, Bitmap.Format.RGBA_8888)) {
+            var first = cache.loadBitmap("cover", 128, 128, false,
+                    (url, box) -> CompletableFuture.completedFuture(source));
+            while (!worker.isEmpty()) worker.removeFirst().run();
+            assertSame(source, first.join());
+            var small = cache.loadBitmap("cover", 32, 32, false, (url, box) -> fail("Already decoded"));
+            assertFalse(small.isDone(), "A cache hit must not filter the full image in the view's draw callback");
+            assertTrue(cache.describeCache(0).contains("filter=0"));
+            worker.removeFirst().run();
+            try (var result = small.join()) {
+                assertEquals(32, result.getWidth());
+                assertEquals(16, result.getHeight());
+                var late = cache.loadBitmap("cover", 16, 16, false, (url, box) -> fail("Already decoded"));
+                cache.stop();
+                worker.removeFirst().run();
+                assertThrows(CompletionException.class, late::join);
+                assertFalse(result.isClosed());
+                assertFalse(source.isClosed());
+            }
+        } finally { cache.stop(); }
+    }
+
+    @Test void cancelledThumbnailLeavesTheNewerSizeOnTheSameDecode() {
+        var worker = new ArrayDeque<Runnable>();
+        var cache = new SharedImageBitmaps(worker::add);
+        var decoded = new CompletableFuture<Bitmap>();
+        try (var source = Bitmap.createBitmap(128, 64, Bitmap.Format.RGBA_8888)) {
+            var old = cache.loadBitmap("cover", 16, 16, false, (url, box) -> decoded);
+            decoded.complete(source);
+            var current = cache.loadBitmap("cover", 32, 32, false, (url, box) -> fail("Already decoding"));
+            assertTrue(old.cancel(false));
+            while (!worker.isEmpty()) worker.removeFirst().run();
+            assertTrue(old.isCancelled());
+            try (var result = current.join()) {
+                assertEquals(32, result.getWidth());
+                assertEquals(16, result.getHeight());
+                assertEquals(" | img: urls=1 hit=0 decode=1 promote=0 filter=1 ui=0", cache.describeCache(0));
+            }
+        } finally { cache.stop(); }
     }
 }
