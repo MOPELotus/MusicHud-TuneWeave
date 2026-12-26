@@ -24,6 +24,7 @@ import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
  */
 public class MediaControlBar extends LinearLayout {
     private static final int DEFAULT_BUTTON_SIZE_DP = 36;
+    private static final int ACTION_ICON_DP = 16;
     private static final int PUSHER_PADDING_DP = 8;
 
     private final PusherWidget pusherWidget;
@@ -66,8 +67,7 @@ public class MediaControlBar extends LinearLayout {
         buttonBackground.applyBackgroundTo(volumeButton);
         addView(volumeButton, new LinearLayout.LayoutParams(buttonSize, buttonSize));
 
-        sourceButton = new PlaybackSourceLink(context);
-        sourceButton.setIconOnly(true);
+        sourceButton = new PlaybackSourceLink(context, ACTION_ICON_DP, 1);
         buttonBackground.applyBackgroundTo(sourceButton);
         addView(sourceButton, new LinearLayout.LayoutParams(buttonSize, buttonSize));
 

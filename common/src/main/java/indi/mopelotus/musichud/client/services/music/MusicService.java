@@ -352,10 +352,7 @@ public class MusicService implements IClientMusicService {
             instance.resetPublicPlayback();
             instance.getIdlePlaySourceState().local().reset();
             instance.getIdlePlaySourceState().external().reset();
-            synchronized (instance) {
-                instance.queuePublication.invalidate();
-                instance.musicQueue.clear();
-            }
+            instance.queuePublication.clear();
         }
         HudPresenter presenter = HudPresenter.getActiveInstance();
         if (presenter != null) presenter.reset();
@@ -443,6 +440,16 @@ public class MusicService implements IClientMusicService {
     @Override
     public synchronized void refreshQueue(Queue<QueueItem> queue) {
         List<QueueItem> local = new ArrayList<>(musicQueue);
+        if (queue.isEmpty()) {
+            musicQueue.clear();
+            for (int index = local.size() - 1; index >= 0; index--) {
+                int removedIndex = index;
+                QueueItem removed = local.get(index);
+                ListenerDispatch.notifyEach(musicQueueRemoveListeners, l -> l.accept(removedIndex, removed));
+            }
+            ListenerDispatch.notifyEach(musicQueueRefreshListeners, l -> l.accept(queue));
+            return;
+        }
         List<QueueItem> fresh = new ArrayList<>(queue);
         List<QueueItem> toRemove = new ArrayList<>();
         int i = 0, j = 0;

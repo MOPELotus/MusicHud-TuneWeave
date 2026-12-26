@@ -94,8 +94,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     /** True once the hidden HUD has released its cover state. */
     private boolean backgroundPaused;
 
-    private final SceneRenderContext desktopContext = new SceneRenderContextImpl();
-
     public record DesktopSize(int width, int height) {}
 
     public DesktopSize desktopSize() {
@@ -116,11 +114,18 @@ public final class HudScene implements RenderScene, HudTextMetrics {
             float left = current.explicitLeft(), top = current.explicitTop();
             try {
                 current.setExplicitPlacement(0, 0);
-                desktopContext.renderFrame(new VanillaSceneGraphics(graphics), context -> {
-                    updateFrameState(false);
-                    if (presenter.getModel().getHudAlpha() > 1e-4f) drawFrame(context);
-                });
-                draw.run();
+                // The companion draws after the game's GUI pass (or in its place when minimized).
+                // Use the same context as shader lookups without advancing the game's frame stamp.
+                var sceneContext = RenderRuntime.getInstance().context();
+                try {
+                    sceneContext.renderFrame(new VanillaSceneGraphics(graphics), context -> {
+                        updateFrameState(false);
+                        if (presenter.getModel().getHudAlpha() > 1e-4f) drawFrame(context);
+                    });
+                    draw.run();
+                } finally {
+                    sceneContext.endGuiFrame();
+                }
             } finally {
                 if (explicit) current.setExplicitPlacement(left, top);
                 else current.clearExplicitPlacement();

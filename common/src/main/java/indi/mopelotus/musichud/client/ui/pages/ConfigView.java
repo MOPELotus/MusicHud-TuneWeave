@@ -1,9 +1,13 @@
 package indi.mopelotus.musichud.client.ui.pages;
 
+import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
+import icyllis.modernui.graphics.drawable.BuiltinIconDrawable;
+import icyllis.modernui.graphics.drawable.StateListDrawable;
 import icyllis.modernui.mc.ConfigItem;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ui.PreferencesFragment;
+import icyllis.modernui.util.StateSet;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
@@ -36,6 +40,9 @@ import net.minecraft.client.resources.language.I18n;
 import org.apache.commons.lang3.Range;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -64,6 +71,7 @@ public class ConfigView extends LinearLayout {
         scrollView.addView(view, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(20)));
         general(view);
+        credentials(view);
         ApiSettingsUi.create(context, view, serverConfig);
         servers(view);
         var desktop = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.tabs.desktop"));
@@ -71,7 +79,30 @@ public class ConfigView extends LinearLayout {
         view.addView(desktop);
         var actions = SettingsPanel.actions(view);
         SettingsPanel.action(actions, ClientUpdateUi.tr("check"), ClientUpdateUi::manualCheck);
-        view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(128)));
+        var debugCategory = SettingsPanel.category(view, null);
+        {
+            debugCategory.setLayoutTransition(StagedLayoutTransition.standard());
+
+            final Button title = new ToggleButton(context, null, R.attr.borderlessButtonStyle);
+            title.setText(I18n.get(MusicHud.MOD_ID + ".config.category.debug"));
+            title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            {
+                var icon = new StateListDrawable();
+                icon.addState(new int[]{R.attr.state_checked}, new BuiltinIconDrawable(
+                        context.getResources(), BuiltinIconDrawable.KEYBOARD_ARROW_UP
+                ));
+                icon.addState(StateSet.WILD_CARD, new BuiltinIconDrawable(
+                        context.getResources(), BuiltinIconDrawable.KEYBOARD_ARROW_DOWN
+                ));
+                icon.setTintList(title.getTextColors());
+                title.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null);
+            }
+            title.setOnClickListener(new DebugAccordion(debugCategory));
+            debugCategory.addView(title, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        LayoutParams debugParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        debugParams.setMargins(0, dp(6), 0, dp(128));
+        view.addView(debugCategory, debugParams);
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -81,6 +112,59 @@ public class ConfigView extends LinearLayout {
 
     private static void enableReflow(LinearLayout layout) {
         layout.setLayoutTransition(StagedLayoutTransition.standard());
+    }
+
+    private void credentials(LinearLayout view) {
+        Context context = view.getContext();
+        var credentialsCategory = SettingsPanel.category(view, I18n.get(MusicHud.MOD_ID + ".config.category.credentials"));
+        {
+            TextView credentialsPath = new TextView(context);
+            credentialsPath.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            credentialsPath.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+            Path dir = clientConfig.activeAccountDirectory();
+            credentialsPath.setText(I18n.get(MusicHud.MOD_ID + ".config.credentials.path")
+                    .replace("{path}", dir.toString()));
+
+            new PreferencesFragment.BooleanOption(context,
+                    I18n.get(MusicHud.MOD_ID + ".config.credentials.useGlobal"),
+                    clientConfig::getUseGlobalCredentials,
+                    clientConfig::setUseGlobalCredentials)
+                    .setDefaultValue(clientConfig.getDefaultUseGlobalCredentials())
+                    .create(credentialsCategory);
+            SettingsPanel.caption(credentialsCategory, I18n.get(MusicHud.MOD_ID + ".config.credentials.restart"));
+
+            LinearLayout credentialsInfoRow = new LinearLayout(context);
+            credentialsInfoRow.setOrientation(LinearLayout.HORIZONTAL);
+            credentialsInfoRow.setGravity(Gravity.LEFT);
+            credentialsInfoRow.setVerticalGravity(Gravity.CENTER);
+            credentialsInfoRow.setMinimumHeight(dp(40));
+            LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            params.setMargins(dp(6), 0, dp(6), 0);
+            credentialsCategory.addView(credentialsInfoRow, params);
+
+            Button openCredentialsDirButton = new Button(context);
+            openCredentialsDirButton.setText(I18n.get(MusicHud.MOD_ID + ".button.openCredentialsDir"));
+            openCredentialsDirButton.setTextColor(Theme.PRIMARY_COLOR);
+            openCredentialsDirButton.setTextSize(14);
+            InsetBackgroundFactory credentialsDirBackground = InsetBackgroundFactory.builder()
+                    .inset(0).cornerRadius(dp(4))
+                    .padding(new InsetBackgroundFactory.Padding(dp(8), dp(4), dp(8), dp(4))).build();
+            credentialsDirBackground.applyBackgroundTo(openCredentialsDirButton);
+            openCredentialsDirButton.setOnClickListener(v -> {
+                try {
+                    Files.createDirectories(dir);
+                } catch (IOException ignored) {
+                    return;
+                }
+                Util.getPlatform().openFile(dir.toFile());
+            });
+
+            credentialsInfoRow.addView(credentialsPath, new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
+            LayoutParams openButtonParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            openButtonParams.setMargins(dp(8), 0, 0, 0);
+            credentialsInfoRow.addView(openCredentialsDirButton, openButtonParams);
+        }
+        view.addView(credentialsCategory);
     }
 
     private void general(LinearLayout view) {
@@ -366,5 +450,56 @@ public class ConfigView extends LinearLayout {
                 .setRange(0, 1, 100)
                 .setDefaultValue(0.5);
         pusherVoteAdditionalRateOption.create(integratedServerCategory);
+    }
+
+    private static final class DebugAccordion implements View.OnClickListener {
+        final ViewGroup mParent;
+        LinearLayout mContent;
+
+        DebugAccordion(ViewGroup parent) {
+            mParent = parent;
+        }
+
+        @Override
+        public void onClick(View v) {
+            if (mContent != null) {
+                mContent.setVisibility(mContent.getVisibility() == View.GONE
+                        ? View.VISIBLE
+                        : View.GONE);
+                return;
+            }
+            addContent();
+        }
+
+        private void addContent() {
+            var context = mParent.getContext();
+            mContent = new LinearLayout(context);
+            mContent.setOrientation(LinearLayout.VERTICAL);
+
+            new PreferencesFragment.BooleanOption(context,
+                    I18n.get(MusicHud.MOD_ID + ".config.debug.forceGL32Path"),
+                    clientConfig::getForceGL32Path,
+                    clientConfig::setForceGL32Path)
+                    .setDefaultValue(clientConfig.getDefaultForceGL32Path())
+                    .create(mContent);
+
+            new PreferencesFragment.BooleanOption(context,
+                    I18n.get(MusicHud.MOD_ID + ".config.debug.forceRgba8Fallback"),
+                    clientConfig::getForceRgba8Fallback,
+                    clientConfig::setForceRgba8Fallback)
+                    .setDefaultValue(clientConfig.getDefaultForceRgba8Fallback())
+                    .create(mContent);
+
+            new PreferencesFragment.BooleanOption(context,
+                    I18n.get(MusicHud.MOD_ID + ".config.debug.logRenderStats"),
+                    clientConfig::getDebugLogRenderStats,
+                    clientConfig::setDebugLogRenderStats)
+                    .setDefaultValue(clientConfig.getDefaultDebugLogRenderStats())
+                    .create(mContent);
+
+            var params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            params.setMargins(0, mContent.dp(6), 0, 0);
+            mParent.addView(mContent, params);
+        }
     }
 }

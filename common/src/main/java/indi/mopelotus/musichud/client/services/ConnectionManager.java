@@ -157,9 +157,11 @@ public class ConnectionManager implements IConnectionManager {
         handshake.invalidate();
         leaveLocalPlayer();
         indi.mopelotus.musichud.network.PayloadFragments.resetClient();
-        if (clientConfig.getEnable()) {
+        // Remember the current world's join policy even if the mod was disabled when joining.
+        boolean enabled = clientConfig.getEnable();
+        if (automatic || enabled) lastMode = ConnectionMode.EXTERNAL;
+        if (enabled) {
             mode = ConnectionMode.EXTERNAL;
-            lastMode = ConnectionMode.EXTERNAL;
             MusicHud.setConnectStatus(MusicHud.ConnectStatus.NOT_CONNECTED);
             connectGeneration.incrementAndGet();
             ConnectRequest request = ConnectRequest.current();
@@ -176,6 +178,8 @@ public class ConnectionManager implements IConnectionManager {
     @Override
     public synchronized void launchIsolated() {
         connectionActions.invalidate();
+        // A server excluded by the auto-connect filter must not inherit another server's mode.
+        lastMode = ConnectionMode.ISOLATED;
         handshake.isolate();
     }
 
@@ -223,9 +227,7 @@ public class ConnectionManager implements IConnectionManager {
         leaveLocalPlayer();
         indi.mopelotus.musichud.network.PayloadFragments.resetClient();
         if (mode == ConnectionMode.EXTERNAL) leaveRemoteServer();
-        MusicService.resetCurrentMusicStatus();
-        NowPlayingInfo.getInstance().stop();
-        StreamAudioPlayer.getInstance().stop();
+        resetPlayback();
         MusicHud.setConnectStatus(MusicHud.ConnectStatus.NOT_CONNECTED);
         mode = ConnectionMode.DISCONNECTED;
         connectGeneration.incrementAndGet();
@@ -233,12 +235,13 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public synchronized Boolean toggleConnection() {
+        if (!clientConfig.getEnable()) return null;
         MusicHud.ConnectStatus status = MusicHud.getConnectStatus();
         if (status != MusicHud.ConnectStatus.CONNECTED && status != MusicHud.ConnectStatus.NOT_CONNECTED
                 && status != MusicHud.ConnectStatus.INCOMPATIBLE) return null;
         var minecraft = Minecraft.getInstance();
         Runnable action = connectionActions.prepare(minecraft::getConnection, () -> {
-            if (minecraft.player == null || MusicHud.getConnectStatus() != status) return;
+            if (!clientConfig.getEnable() || minecraft.player == null || MusicHud.getConnectStatus() != status) return;
             if (status == MusicHud.ConnectStatus.CONNECTED) {
                 if (clientConfig.getEnableIsolatedMode()) switchToIsolate(); else disconnect();
             } else connectToExternalServer();
@@ -250,6 +253,7 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public void keyBindsToggleConnection() {
+        if (!clientConfig.getEnable()) return;
         boolean integratedServer = Minecraft.getInstance().getCurrentServer() == null;
         if (!integratedServer) {
             long currentTimeMillis = System.currentTimeMillis();
@@ -285,11 +289,14 @@ public class ConnectionManager implements IConnectionManager {
     }
 
     @Override
-    public void connectAsPrevious() {
-        if (lastMode == ConnectionMode.EXTERNAL) {
-            IConnectionManager.getInstance().connectToExternalServer();
-        } else {
-            IConnectionManager.getInstance().launchIsolated();
+    public synchronized void connectAsPrevious() {
+        var minecraft = Minecraft.getInstance();
+        if (!clientConfig.getEnable() || minecraft.player == null || minecraft.getConnection() == null) return;
+        switch (ClientConnectionRouting.resumeMode(IClientDistUtil.getInstance().inIntegratedServer(),
+                lastMode, clientConfig.getEnableIsolatedMode())) {
+            case EXTERNAL -> connectToExternalServer();
+            case ISOLATED -> launchIsolated();
+            case DISCONNECTED -> { /* Respect a filtered world with local fallback disabled. */ }
         }
     }
 
