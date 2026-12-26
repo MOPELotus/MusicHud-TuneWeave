@@ -113,7 +113,7 @@ final class TuneWeavePlaybackService {
                 platform, "GET", path, query, null).data());
         JsonObject stream = "podcast_episode".equals(musicDetail.getSourceKind())
                 ? object(response.get("stream")) : response;
-        return streamResource(musicDetail, stream, true, quality);
+        return streamResource(musicDetail, stream, quality);
     }
 
     boolean scrobble(MusicDetail detail, long playedMs, MusicResourceInfo resource, Quality quality) {
@@ -197,24 +197,24 @@ final class TuneWeavePlaybackService {
                     musicDetail.getDurationMillis(), stringMap(station.get("headers")));
         }
 
+        String part = musicDetail.getSourcePartRef();
         JsonObject queue = object(gateway.requestForPlatform(
                 platform, "GET", "/v1/radio/stations/"
                         + TuneWeaveApiClient.encodePathSegment(musicDetail.getSourceRef()) + "/tracks",
-                Map.of("limit", musicDetail.getSourcePartRef().isBlank() ? "1" : "100"), null).data());
+                Map.of("limit", part.isBlank() ? "1" : "100"), null).data());
         var items = ItemMapping.map("radio resource candidates", elements(queue.get("items")), raw -> {
             JsonObject value = unwrap(raw);
             String candidateUrl = string(value, "stream_url", "");
             if (candidateUrl.isBlank()) return null;
-            string(value, "ref", "");
+            // The station queue can change between metadata lookup and stream resolution.
+            if (!part.isBlank() && !part.equals(string(value, "ref", ""))) return null;
             integer(value, "duration_ms", musicDetail.getDurationMillis());
             return value;
         });
-        JsonObject item = items.stream()
-                .filter(value -> musicDetail.getSourcePartRef().equals(string(value, "ref", "")))
-                .findFirst().or(() -> items.stream().findFirst()).orElseGet(JsonObject::new);
-        String url = string(item, "stream_url", "");
-        return url.isBlank() ? MusicResourceInfo.NONE : new MusicResourceInfo(
-                musicDetail.getId(), url, 0, 0L, FormatType.AUTO, "", Fee.UNSET,
+        if (items.isEmpty()) return MusicResourceInfo.NONE;
+        JsonObject item = items.getFirst();
+        return new MusicResourceInfo(
+                musicDetail.getId(), string(item, "stream_url", ""), 0, 0L, FormatType.AUTO, "", Fee.UNSET,
                 integer(item, "duration_ms", musicDetail.getDurationMillis()),
                 stringMap(item.get("headers")));
     }
@@ -225,7 +225,7 @@ final class TuneWeavePlaybackService {
         body.addProperty("quality", qualityName(quality));
         JsonObject data = object(gateway.requestWithAllCredentials(
                 "POST", "/v1/uni/items/stream", Map.of(), body).data());
-        return streamResource(musicDetail, object(data.get("stream")), false, quality);
+        return streamResource(musicDetail, object(data.get("stream")), quality);
     }
 
     private static JsonObject uniItem(MusicDetail musicDetail) {
@@ -269,21 +269,11 @@ final class TuneWeavePlaybackService {
     }
 
     private static MusicResourceInfo streamResource(MusicDetail musicDetail,
-                                                     JsonObject stream, boolean includeBackups,
+                                                     JsonObject stream,
                                                      Quality requestedQuality) {
         String url = string(stream, "url", "");
         if (url.isBlank()) {
             return MusicResourceInfo.NONE;
-        }
-        if (!includeBackups) {
-            MusicResourceInfo result = new MusicResourceInfo(musicDetail.getId(), url,
-                    integer(stream, "bitrate", 0), longValue(stream, "size", 0L),
-                    FormatType.fromSerializedName(string(stream, "format", string(stream, "codec", ""))),
-                    "", Fee.UNSET, integer(stream, "duration_ms", musicDetail.getDurationMillis()),
-                    stringMap(stream.get("headers")));
-            result.setQualityMetadata(requestedQuality, parseQuality(stream, "actual_quality"));
-            setResolvedIdentity(result, musicDetail, stream);
-            return result;
         }
         MusicResourceInfo result = new MusicResourceInfo(musicDetail.getId(), url,
                 integer(stream, "bitrate", 0), longValue(stream, "size", 0L),
