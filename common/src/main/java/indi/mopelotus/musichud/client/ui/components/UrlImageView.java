@@ -49,6 +49,7 @@ public class UrlImageView extends FrameLayout {
     private boolean isAttachedToWindow = false;
     private final indi.mopelotus.musichud.client.ui.ImagePublication<Bitmap> publication =
             new indi.mopelotus.musichud.client.ui.ImagePublication<>(MuiModApi::postToUiThread, Bitmap::close);
+    private CompletableFuture<Bitmap> pendingThumbnail;
     private int effectiveLoadW, effectiveLoadH;
     private boolean loadFailed;
     private AnimatorSet activeAnimation;
@@ -309,8 +310,9 @@ public class UrlImageView extends FrameLayout {
 
     private void loadImage(String source) {
         long ticket = publication.current();
-        CompletableFuture<Bitmap> future = ImageUtils.loadBitmap(source, effectiveLoadW, effectiveLoadH, squareCrop);
-        future.whenComplete((data, error) -> publication.complete(ticket, data, error, false, bitmap -> {
+        pendingThumbnail = ImageUtils.loadBitmap(source, effectiveLoadW, effectiveLoadH, squareCrop);
+        pendingThumbnail.whenComplete((data, error) -> publication.complete(ticket, data, error, false, bitmap -> {
+            pendingThumbnail = null;
             if (!isAttachedToWindow || ClientGraphicsResources.isUiStopped()) return;
             if (bitmap == null) throw new IllegalStateException("Missing image pixels");
             // A second view may have completed the same single-flight decode first.
@@ -321,7 +323,10 @@ public class UrlImageView extends FrameLayout {
                 cached = UiImageCache.storeTexture(source, squareCrop, image);
             }
             createDrawable(cached, source);
-        }, problem -> { if (isAttachedToWindow) showError(I18n.get(MusicHud.MOD_ID + ".button.loadingError")); }));
+        }, problem -> {
+            pendingThumbnail = null;
+            if (isAttachedToWindow) showError(I18n.get(MusicHud.MOD_ID + ".button.loadingError"));
+        }));
     }
 
     private void createDrawable(UiImageCache.Texture texture, String urlString) {
@@ -494,9 +499,13 @@ public class UrlImageView extends FrameLayout {
 
     public void cancelLoad() {
         publication.next();
+        // loadBitmap returns this view's dependent filter stage. The shared decode stays live.
+        if (pendingThumbnail != null) {
+            pendingThumbnail.cancel(false);
+            pendingThumbnail = null;
+        }
         pendingUrl = null;
         hasLoadedImage = false;
         cancelAnimation();
-        // Shared source pixels remain borrowed until each queued completion has returned.
     }
 }
