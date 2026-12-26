@@ -6,17 +6,27 @@ import java.util.function.*;
 
 /** Current/pending/retiring ownership with one bounded crossfade. No OpenAL dependency. */
 final class PlaybackHandoff<L extends PlaybackHandoff.Lane> {
-    interface Lane { void gain(float gain); void discard(); }
+    interface Lane { void gain(float gain); void abortRefresh(); void discard(); }
+    private static final class Preparation {
+        final CompletableFuture<ZonedDateTime> result = new CompletableFuture<>();
+        boolean refreshing;
+    }
     private final Executor startExecutor;
     private final Consumer<Runnable> scheduleFrame;
     private final LongSupplier nanoTime;
+    private final long timeoutNanos;
     private long generation;
     private volatile L current;
     private volatile L pending;
     private L retiring;
-    private CompletableFuture<ZonedDateTime> pendingResult;
+    private volatile Preparation preparation;
 
     PlaybackHandoff(Executor startExecutor, Consumer<Runnable> scheduleFrame, LongSupplier nanoTime) {
+        this(startExecutor, scheduleFrame, nanoTime, TimeUnit.SECONDS.toNanos(30));
+    }
+
+    PlaybackHandoff(Executor startExecutor, Consumer<Runnable> scheduleFrame, LongSupplier nanoTime, long timeoutNanos) {
+        this.timeoutNanos = timeoutNanos;
         this.startExecutor = startExecutor; this.scheduleFrame = scheduleFrame; this.nanoTime = nanoTime;
     }
 
@@ -25,22 +35,27 @@ final class PlaybackHandoff<L extends PlaybackHandoff.Lane> {
     boolean preparing() { return pending != null; }
 
     CompletableFuture<ZonedDateTime> begin(L candidate, Function<L, CompletableFuture<ZonedDateTime>> start) {
-        CompletableFuture<ZonedDateTime> result = new CompletableFuture<>();
+        var request = new Preparation();
+        var result = request.result;
         long ticket;
         synchronized (this) {
             ticket = ++generation;
             cancelPending();
             if (retiring != null) { retiring.discard(); retiring = null; }
             if (current != null) current.gain(1);
-            pending = candidate; pendingResult = result;
-            candidate.gain(candidate == current ? 1 : 0);
+            pending = candidate; preparation = request;
+            // Even a reused lane must stay silent until this request wins the timeout race.
+            candidate.gain(0);
         }
         CompletableFuture.supplyAsync(() -> {
-            synchronized (this) {
-                if (generation != ticket || pending != candidate) throw new CancellationException("Playback preparation was superseded");
+            // Serialize startup with abortRefresh without holding the handoff during an engine call.
+            synchronized (request) {
+                if (preparation != request || pending != candidate) throw new CancellationException("Playback preparation was superseded");
+                var startup = start.apply(candidate);
+                request.refreshing = candidate == current && !startup.isCompletedExceptionally();
+                return startup;
             }
-            return start.apply(candidate);
-        }, startExecutor).thenCompose(Function.identity()).orTimeout(30, TimeUnit.SECONDS).whenCompleteAsync((started, error) -> {
+        }, startExecutor).thenCompose(Function.identity()).orTimeout(timeoutNanos, TimeUnit.NANOSECONDS).whenCompleteAsync((started, error) -> {
             long transitionStart = 0;
             boolean fade = false;
             synchronized (this) {
@@ -48,6 +63,10 @@ final class PlaybackHandoff<L extends PlaybackHandoff.Lane> {
                 pending = null;
                 if (error != null) {
                     if (candidate != current) candidate.discard();
+                    else {
+                        if (error instanceof TimeoutException) abortRefresh(candidate, request);
+                        candidate.gain(1);
+                    }
                 } else {
                     L old = current;
                     current = candidate;
@@ -63,7 +82,7 @@ final class PlaybackHandoff<L extends PlaybackHandoff.Lane> {
                 result.complete(started);
             }
             synchronized (this) {
-                if (pendingResult == result && pending == null) pendingResult = null;
+                if (preparation == request && pending == null) preparation = null;
             }
         }, startExecutor);
         return result;
@@ -95,9 +114,18 @@ final class PlaybackHandoff<L extends PlaybackHandoff.Lane> {
 
     private void cancelPending() {
         L previous = pending;
-        var previousResult = pendingResult;
-        pending = null; pendingResult = null;
-        if (previous != null && previous != current) previous.discard();
-        if (previousResult != null) previousResult.completeExceptionally(new CancellationException("Playback preparation was superseded"));
+        var request = preparation;
+        pending = null; preparation = null;
+        if (previous != null) {
+            if (previous != current) previous.discard();
+            else abortRefresh(previous, request);
+        }
+        if (request != null) request.result.completeExceptionally(new CancellationException("Playback preparation was superseded"));
+    }
+
+    private void abortRefresh(L lane, Preparation request) {
+        synchronized (request) {
+            if (request.refreshing) lane.abortRefresh();
+        }
     }
 }

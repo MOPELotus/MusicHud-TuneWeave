@@ -65,10 +65,43 @@ class PlaybackHandoffTest {
         handoff.stop(); frames.forEach(Runnable::run); assertNull(handoff.current()); assertEquals(1, active.discards);
     }
 
+    @Test void delayedTimeoutCannotStopANewerRefreshOfTheSameLane() throws Exception {
+        var callbacks = new LinkedBlockingQueue<Runnable>();
+        var launch = new java.util.concurrent.atomic.AtomicBoolean();
+        Executor executor = task -> {
+            if (launch.getAndSet(false)) task.run();
+            else callbacks.add(task);
+        };
+        var handoff = new PlaybackHandoff<Lane>(executor, ignored -> {}, () -> 0, 0);
+        var active = new Lane();
+        launch.set(true);
+        handoff.begin(active, lane -> CompletableFuture.completedFuture(ZonedDateTime.now()));
+        callbacks.remove().run();
+        launch.set(true);
+        var old = handoff.begin(active, lane -> lane.ready);
+        var timeout = callbacks.poll(5, TimeUnit.SECONDS);
+        assertNotNull(timeout);
+        assertEquals(0, active.gain);
+
+        launch.set(true);
+        var fresh = handoff.begin(active, lane -> CompletableFuture.completedFuture(ZonedDateTime.now()));
+        assertTrue(old.isCompletedExceptionally());
+        assertTrue(active.ready.isCancelled());
+        callbacks.remove().run();
+        timeout.run();
+        assertTrue(fresh.isDone());
+        assertFalse(fresh.isCompletedExceptionally());
+        assertSame(active, handoff.current());
+        assertEquals(1, active.gain);
+        assertEquals(0, active.discards);
+        handoff.stop();
+    }
+
     private static final class Lane implements PlaybackHandoff.Lane {
         final CompletableFuture<ZonedDateTime> ready = new CompletableFuture<>();
         float gain; int discards;
         public void gain(float gain) { this.gain = gain; }
+        public void abortRefresh() { ready.cancel(true); }
         public void discard() { discards++; }
     }
 }
