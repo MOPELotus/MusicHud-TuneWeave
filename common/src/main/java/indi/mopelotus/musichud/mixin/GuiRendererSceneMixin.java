@@ -7,6 +7,7 @@ import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.systems.RenderPass;
 import indi.mopelotus.musichud.client.ui.render.HudEditorCapture;
+import indi.mopelotus.musichud.client.companion.CompanionBridge;
 import indi.mopelotus.musichud.client.ui.render.RenderRuntime;
 import indi.mopelotus.musichud.client.ui.render.SceneRenderContext;
 import indi.mopelotus.musichud.client.ui.render.SceneRenderContextImpl;
@@ -73,7 +74,7 @@ public class GuiRendererSceneMixin {
     private void music_hud$bindDrawUniforms(@Coerce Object draw, RenderPass pass, GpuBuffer indexBuffer,
                                           VertexFormat.IndexType indexType, CallbackInfo ci) {
         if (!(SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl)) return;
-        if (!impl.ownsState(renderState)) return;
+        if (!impl.ownsState(renderState) && !CompanionBridge.ownsDrawState(renderState)) return;
         GuiRendererDrawAccessor accessor = (GuiRendererDrawAccessor) draw;
         impl.bindDrawUniforms(pass, accessor.music_hud$textureSetup(), accessor.music_hud$pipeline());
     }
@@ -86,7 +87,7 @@ public class GuiRendererSceneMixin {
                                           @Coerce Object draw, RenderPass guiPass, GpuBuffer indexBuffer,
                                           VertexFormat.IndexType indexType) {
         if (indexCount == 6 && SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
-                && impl.ownsState(renderState)) {
+                && (impl.ownsState(renderState) || CompanionBridge.ownsDrawState(renderState))) {
             GuiRendererDrawAccessor accessor = (GuiRendererDrawAccessor) draw;
             HudMeshBinding mesh = impl.hudMesh(accessor.music_hud$textureSetup());
             if (mesh != null && mesh.tryDraw(pass, accessor.music_hud$vertexBuffer(), indexBuffer, indexType,

@@ -21,6 +21,18 @@ class ClientConnectionRoutingTest {
         assertFalse(ClientConnectionRouting.usesLocalMembership(false, ConnectionMode.EXTERNAL, ConnectStatus.CONNECTED));
     }
 
+    @Test void reenableRespectsIntegratedWorldAndRemoteIsolationPreference() {
+        for (boolean isolated : List.of(false, true)) {
+            for (ConnectionMode previous : ConnectionMode.values()) {
+                assertEquals(ConnectionMode.EXTERNAL, ClientConnectionRouting.resumeMode(true, previous, isolated));
+            }
+            assertEquals(ConnectionMode.EXTERNAL,
+                    ClientConnectionRouting.resumeMode(false, ConnectionMode.EXTERNAL, isolated));
+            assertEquals(isolated ? ConnectionMode.ISOLATED : ConnectionMode.DISCONNECTED,
+                    ClientConnectionRouting.resumeMode(false, ConnectionMode.ISOLATED, isolated));
+        }
+    }
+
     @Test void integratedHandshakeAndInitialStateWorkWithEitherFallbackPolicy() {
         for (boolean isolated : List.of(false, true)) {
             assertEquals(LOCAL, ClientConnectionRouting.route(true, false, ConnectStatus.NOT_CONNECTED, true, isolated));

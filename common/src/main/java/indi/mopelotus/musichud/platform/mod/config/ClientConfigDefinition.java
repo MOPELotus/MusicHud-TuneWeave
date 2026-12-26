@@ -69,6 +69,10 @@ public class ClientConfigDefinition implements ClientConfig {
     private int hudCornerRadius = getDefaultHudCornerRadius();
     private ClientAccountStore privateAccounts;
     private final Supplier<Path> privateAccountsPath;
+    private final Supplier<Path> globalAccountsPath;
+    private boolean useGlobalCredentials;
+    private boolean seedGlobalCredentials;
+    private boolean globalAccountsActive;
     private Path boundAccountsFile;
     private boolean privateMigrationPending;
     private volatile String tuneWeaveBaseUrl = "http://127.0.0.1:7832";
@@ -83,17 +87,39 @@ public class ClientConfigDefinition implements ClientConfig {
     @Getter
     private boolean configured;
 
-    private ClientConfigDefinition() { this(ClientPrivatePaths::accountsFile); }
+    private ClientConfigDefinition() {
+        this(ClientPrivatePaths::accountsFile, () -> Path.of(System.getProperty("user.home"),
+                ".musichud-tuneweave", "client-accounts.json"));
+    }
 
     // Test instances never access the active player's private data.
     ClientConfigDefinition(Path privateAccountsFile) { this(() -> privateAccountsFile); }
 
     ClientConfigDefinition(Supplier<Path> privateAccountsPath) {
+        this(privateAccountsPath, () -> privateAccountsPath.get().resolveSibling("test-global/client-accounts.json"));
+    }
+
+    ClientConfigDefinition(Supplier<Path> privateAccountsPath, Supplier<Path> globalAccountsPath) {
         this.privateAccountsPath = Objects.requireNonNull(privateAccountsPath);
+        this.globalAccountsPath = Objects.requireNonNull(globalAccountsPath);
     }
 
     private Path accountsFile() {
         return Objects.requireNonNull(privateAccountsPath.get()).toAbsolutePath().normalize();
+    }
+
+    @Override public synchronized boolean getUseGlobalCredentials() { return useGlobalCredentials; }
+
+    @Override public synchronized void setUseGlobalCredentials(boolean enabled) {
+        if (privateMigrationPending || useGlobalCredentials == enabled) return;
+        useGlobalCredentials = enabled;
+        seedGlobalCredentials = enabled && !globalAccountsActive;
+        save();
+    }
+
+    @Override public synchronized Path activeAccountDirectory() {
+        return boundAccountsFile == null ? MusicHud.getConfigDirectory().toAbsolutePath().normalize()
+                : boundAccountsFile.getParent();
     }
 
     public synchronized void load() {
@@ -176,9 +202,31 @@ public class ClientConfigDefinition implements ClientConfig {
         privateMigrationPending = true;
         try {
             privateAccounts = null;
+            // The multi-account service has outstanding credential rotations. Bind a new
+            // storage scope only at startup, never underneath these asynchronous operations.
+            useGlobalCredentials = SimpleTomlConfig.getBoolean(values, "useGlobalCredentials", false);
+            seedGlobalCredentials = SimpleTomlConfig.getBoolean(values, "seedGlobalCredentials", false);
+            globalAccountsActive = false;
             boundAccountsFile = accountsFile();
-            privateAccounts = new ClientAccountStore(boundAccountsFile);
-            privateAccounts.migrate(legacyCredentials, legacyProfile);
+            // Legacy TOML data belongs to this instance, never to an existing shared store.
+            if (!useGlobalCredentials || values.containsKey("tuneWeaveCredentials") || values.containsKey("clientAccountConfig")) {
+                privateAccounts = new ClientAccountStore(boundAccountsFile);
+                privateAccounts.migrate(legacyCredentials, legacyProfile);
+            }
+            if (useGlobalCredentials) {
+                try {
+                    var shared = globalAccountsPath.get().toAbsolutePath().normalize();
+                    privateAccounts = ClientAccountStore.openShared(shared,
+                            seedGlobalCredentials ? boundAccountsFile : null);
+                    boundAccountsFile = shared;
+                    globalAccountsActive = true;
+                } catch (RuntimeException unavailable) {
+                    useGlobalCredentials = false;
+                    MusicHud.LOGGER.warn("Cannot open shared account storage. Keeping instance accounts.");
+                }
+            }
+            seedGlobalCredentials = false;
+            if (privateAccounts == null) privateAccounts = new ClientAccountStore(boundAccountsFile);
             privateMigrationPending = false;
             save();
         } catch (RuntimeException error) {
@@ -577,6 +625,7 @@ public class ClientConfigDefinition implements ClientConfig {
     private synchronized ClientAccountStore accountStore() {
         if (privateMigrationPending) throw new IllegalStateException("Private account storage is unavailable");
         if (privateAccounts == null) throw new IllegalStateException("Private account storage is unavailable");
+        if (globalAccountsActive) return privateAccounts;
         Path current = accountsFile();
         if (!current.equals(boundAccountsFile)) {
             // A fresh installation may choose its API folder after config loading, before the first login.
@@ -655,6 +704,8 @@ public class ClientConfigDefinition implements ClientConfig {
         if (privateMigrationPending) return;
         SimpleTomlConfig.write(SimpleTomlConfig.path(FILE_NAME), List.of(
                 new SimpleTomlConfig.Entry("enable", "Enable MusicHud TuneWeave functions", enable),
+                new SimpleTomlConfig.Entry("useGlobalCredentials", "Share saved accounts across opted-in instances after restart", useGlobalCredentials),
+                new SimpleTomlConfig.Entry("seedGlobalCredentials", "Initialize missing shared account data on first opt-in", seedGlobalCredentials),
                 new SimpleTomlConfig.Entry("enableLyricBlur", "Blur non-highlighted lyric lines", enableLyricBlur),
                 new SimpleTomlConfig.Entry("forceGL32Path", "Force the GL3.2 background path", forceGL32Path),
                 new SimpleTomlConfig.Entry("forceRgba8Fallback", "Force RGBA8 background targets", forceRgba8Fallback),

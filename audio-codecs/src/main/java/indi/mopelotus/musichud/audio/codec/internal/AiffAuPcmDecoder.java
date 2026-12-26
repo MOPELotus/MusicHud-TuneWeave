@@ -22,7 +22,7 @@ public final class AiffAuPcmDecoder implements PcmDecoder {
   private final PcmFormat format;
   private final Kind kind;
   private final boolean littleEndian;
-  private final int sourceBytes, sourceFrameBytes;
+  private final int sourceBits, sourceBytes, sourceFrameBytes;
   private final long expectedFrames;
   private final byte[] buffer;
   private volatile long position;
@@ -47,14 +47,23 @@ public final class AiffAuPcmDecoder implements PcmDecoder {
     format = h.format;
     kind = h.kind;
     littleEndian = h.littleEndian;
+    sourceBits = h.sourceBits;
     sourceBytes = h.sourceBytes;
     sourceFrameBytes = Math.multiplyExact(sourceBytes, format.channels());
     expectedFrames = h.frames;
     buffer = new byte[8192 * sourceFrameBytes];
   }
 
+  @Override
+  public SourceInfo sourceInfo() {
+    long bitrate = 8L * sourceFrameBytes * format.sampleRate();
+    return new SourceInfo(sourceBits, bitrate <= Integer.MAX_VALUE ? (int) bitrate : 0,
+            BitrateMode.CONSTANT, 0, 0)
+        .withFrames(expectedFrames, format.sampleRate());
+  }
+
   private record Header(
-      PcmFormat format, Kind kind, int sourceBytes, boolean littleEndian, long frames) {}
+      PcmFormat format, Kind kind, int sourceBits, int sourceBytes, boolean littleEndian, long frames) {}
 
   private static int id(String s) {
     return (s.charAt(0) << 24) | (s.charAt(1) << 16) | (s.charAt(2) << 8) | s.charAt(3);
@@ -180,7 +189,7 @@ public final class AiffAuPcmDecoder implements PcmDecoder {
       if (bytes != 0xffffffffL && bytes % frame != 0)
         throw new IOException("AU data is not frame aligned");
       skipExact(offset - 24);
-      return new Header(f, k, width, false, bytes == 0xffffffffL ? -1 : bytes / frame);
+      return new Header(f, k, width * 8, width, false, bytes == 0xffffffffL ? -1 : bytes / frame);
     }
     if (magic != Integer.toUnsignedLong(id("FORM")))
       throw new IOException("Not an AIFF/AU container");
@@ -257,7 +266,7 @@ public final class AiffAuPcmDecoder implements PcmDecoder {
           default -> throw new IOException("Unsupported AIFC compression " + compression);
         }
         PcmFormat f = pcm(rate, channels, k, width);
-        comm = new Header(f, k, width, le, frames);
+        comm = new Header(f, k, k == Kind.ULAW || k == Kind.ALAW ? 8 : bits, width, le, frames);
         if (compressed) {
           if (length - consumed < 1) throw new IOException("Missing AIFC compression-name string");
           int nameLength = u8();
