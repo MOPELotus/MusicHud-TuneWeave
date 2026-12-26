@@ -2,17 +2,13 @@ package indi.mopelotus.musichud.client.ui.components;
 
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.Quality;
+import indi.mopelotus.musichud.client.utils.ui.PlaybackTime;
 import net.minecraft.client.resources.language.I18n;
 import org.jetbrains.annotations.Nullable;
 
-import java.time.Duration;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 public final class AudioInfoFormat {
-    private static final DateTimeFormatter TIME_WITH_HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final DateTimeFormatter TIME_WITHOUT_HOUR = DateTimeFormatter.ofPattern("mm:ss");
     private static final String PLACEHOLDER = "—";
 
     private AudioInfoFormat() {
@@ -82,8 +78,6 @@ public final class AudioInfoFormat {
 
     public static String duration(long ms) {
         if (ms <= 0) return "--:--";
-        Duration duration = Duration.ofMillis(ms);
-        DateTimeFormatter formatter = duration.toHoursPart() >= 1 ? TIME_WITH_HOUR : TIME_WITHOUT_HOUR;
-        return formatter.format(LocalTime.MIDNIGHT.plusSeconds(duration.toSeconds()));
+        return PlaybackTime.durationMillis(ms);
     }
 }

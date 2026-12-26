@@ -2,22 +2,18 @@ package indi.mopelotus.musichud.client.ui.hud.presentation;
 
 import indi.mopelotus.musichud.client.audio.StreamAudioPlayer;
 import indi.mopelotus.musichud.client.ui.hud.metadata.BackgroundData;
+import indi.mopelotus.musichud.client.utils.ui.PlaybackTime;
 import indi.mopelotus.musichud.client.utils.ui.Transitionable;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.function.Supplier;
 
 @Getter
 @Setter
 public final class HudPresentationModel {
-    private static final DateTimeFormatter LONG_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final DateTimeFormatter SHORT_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("mm:ss");
-
     private volatile String title = "";
     private volatile String artists = "";
     private volatile String album = "";
@@ -53,15 +49,11 @@ public final class HudPresentationModel {
             long durationSeconds = musicDuration.toSeconds();
             if (seconds != playTimeCacheSeconds
                     || durationSeconds != playTimeCacheDurationSeconds) {
-                DateTimeFormatter formatter = musicDuration.toHours() >= 1
-                        ? LONG_DATE_TIME_FORMATTER
-                        : SHORT_DATE_TIME_FORMATTER;
                 if (durationSeconds != playTimeCacheDurationSeconds) {
-                    totalTime = formatter.format(LocalTime.MIDNIGHT.plusSeconds(durationSeconds));
+                    totalTime = PlaybackTime.formatSeconds(durationSeconds, durationSeconds);
                 }
-                playTime = formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds));
-                remainingTime = formatter.format(LocalTime.MIDNIGHT.plusSeconds(
-                        Math.max(0L, durationSeconds - seconds)));
+                playTime = PlaybackTime.formatSeconds(seconds, durationSeconds);
+                remainingTime = PlaybackTime.formatSeconds(Math.max(0L, durationSeconds - seconds), durationSeconds);
                 playTimeCacheSeconds = seconds;
                 playTimeCacheDurationSeconds = durationSeconds;
             }

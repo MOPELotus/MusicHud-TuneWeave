@@ -24,17 +24,15 @@ import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.client.utils.ui.PlaybackTime;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.resources.language.I18n;
 
-import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -57,8 +55,6 @@ public class MusicListItem extends LinearLayout {
     private static final MusicService musicService = MusicService.getInstance();
     private static final DateTimeFormatter PLAY_RECORD_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
-    private final DateTimeFormatter timeFormatterWithHour = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("mm:ss");
     @Getter
     private UrlImageView albumImageView;
     private MusicPlatformIcon platformIcon;
@@ -430,13 +426,7 @@ public class MusicListItem extends LinearLayout {
         }
         row2.setText(metaBuilder);
 
-        Duration duration = Duration.of(musicDetail.getDurationMillis(), ChronoUnit.MILLIS);
-        DateTimeFormatter formatter = duration.toHoursPart() >= 1 ?
-                timeFormatterWithHour :
-                timeFormatter;
-        durationText.setText(formatter.format(
-                LocalTime.MIDNIGHT.plusSeconds(duration.toSeconds())
-        ));
+        durationText.setText(PlaybackTime.durationMillis(musicDetail.getDurationMillis()));
 
         pusherInfo.bind(showPusherInfo ? musicDetail.getPusherInfo() : null);
         sourceButton.bind(showPusherInfo ? musicDetail.getPlaybackSource() : PlaybackSource.NONE);
