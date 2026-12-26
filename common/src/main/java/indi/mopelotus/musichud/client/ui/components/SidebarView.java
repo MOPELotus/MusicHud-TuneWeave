@@ -120,9 +120,15 @@ public class SidebarView extends LinearLayout {
     private MusicDetail pendingSwitch;
     private MusicDetail displayedDetail;
 
-    private record CardKey(boolean local, long id, Class<?> type) {
-        static CardKey of(boolean local, MusicCollection idlePlaySource) {
-            return new CardKey(local, idlePlaySource.getId(), idlePlaySource.getClass());
+    // Match ExternalIdlePlaySourceState replacements, including name changes for the same UUID.
+    record CardKey(boolean local, long id, Class<?> type, UUID playerId, String playerName) {
+        static CardKey of(boolean local, MusicCollection source) {
+            PusherInfo pusher = local ? PusherInfo.EMPTY : source.getPusherInfo();
+            return new CardKey(local, source.getId(), source.getClass(), pusher.getPlayerUUID(), pusher.getPlayerName());
+        }
+
+        boolean isPresent(Set<MusicCollection> sources) {
+            return sources.stream().anyMatch(source -> equals(of(local, source)));
         }
     }
 
@@ -170,10 +176,9 @@ public class SidebarView extends LinearLayout {
     };
     private final Consumer<MusicCollection> localRemoveListener = collection -> {
         postSidebar(() -> {
-            if (hasSourceWithKey(clientIdlePlaySources, collection)) {
-                return;
-            }
-            MusicCollectionCard view = idlePlaySourceCardMap.remove(CardKey.of(true, collection));
+            CardKey key = CardKey.of(true, collection);
+            if (key.isPresent(clientIdlePlaySources)) return;
+            MusicCollectionCard view = idlePlaySourceCardMap.remove(key);
             if (view != null) {
                 clientIdlePlaySourceCardsList.removeView(view);
                 checkIdlePlaySources(clientIdlePlaySources, clientIdlePlaySourceView);
@@ -182,10 +187,9 @@ public class SidebarView extends LinearLayout {
     };
     private final Consumer<MusicCollection> serverRemoveListener = idlePlaySource -> {
         postSidebar(() -> {
-            if (hasSourceWithKey(serverIdlePlaySources, idlePlaySource)) {
-                return;
-            }
-            MusicCollectionCard view = idlePlaySourceCardMap.remove(CardKey.of(false, idlePlaySource));
+            CardKey key = CardKey.of(false, idlePlaySource);
+            if (key.isPresent(serverIdlePlaySources)) return;
+            MusicCollectionCard view = idlePlaySourceCardMap.remove(key);
             if (view != null) {
                 serverIdlePlaySourceCardsList.removeView(view);
                 checkIdlePlaySources(serverIdlePlaySources, serverIdlePlaySourceView);
@@ -196,7 +200,7 @@ public class SidebarView extends LinearLayout {
         postSidebar(() -> {
             CardKey key = CardKey.of(false, collection);
             if ((localPlayer != null && !collection.getPusherInfo().getPlayerUUID().equals(localPlayer.getUUID()))
-                    && serverIdlePlaySources.contains(collection) && !idlePlaySourceCardMap.containsKey(key)) {
+                    && key.isPresent(serverIdlePlaySources) && !idlePlaySourceCardMap.containsKey(key)) {
                 addIdlePlaySourceTo(collection, serverIdlePlaySourceCardsList, false);
                 checkIdlePlaySources(serverIdlePlaySources, serverIdlePlaySourceView);
             }
@@ -1215,10 +1219,6 @@ public class SidebarView extends LinearLayout {
         for (QueueItem item : List.copyOf(queue)) {
             addMusicQueueItem(item, playQueueListView);
         }
-    }
-
-    private static boolean hasSourceWithKey(Set<MusicCollection> sources, MusicCollection source) {
-        return sources.stream().anyMatch(item -> item.getId() == source.getId() && item.getClass() == source.getClass());
     }
 
     private void addIdlePlaySourceTo(MusicCollection musicCollection, ViewGroup targetView, boolean local) {
