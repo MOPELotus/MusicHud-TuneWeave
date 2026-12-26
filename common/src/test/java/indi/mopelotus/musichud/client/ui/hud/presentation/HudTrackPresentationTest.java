@@ -26,6 +26,24 @@ class HudTrackPresentationTest {
         assertEquals("", model.getRemainingTime());
     }
 
+    @Test void liveStationClockKeepsWholeHoursAndStillCachesWithinTheSecond() {
+        var model = new HudPresentationModel();
+        Duration station = Duration.ofDays(1);
+        model.updateTimeTexts(Duration.ZERO, station);
+        assertEquals("00:00:00", model.getPlayTime());
+        assertEquals("24:00:00", model.getTotalTime());
+        assertEquals("24:00:00", model.getRemainingTime());
+        String initial = model.getPlayTime();
+        model.updateTimeTexts(Duration.ofMillis(999), station);
+        assertSame(initial, model.getPlayTime());
+        model.updateTimeTexts(Duration.ofHours(1), station);
+        assertEquals("01:00:00", model.getPlayTime());
+        assertEquals("23:00:00", model.getRemainingTime());
+        model.updateTimeTexts(station, station);
+        assertEquals("24:00:00", model.getPlayTime());
+        assertEquals("00:00:00", model.getRemainingTime());
+    }
+
     @Test void missingArtworkClearsThePreviousSongAndRejectsLateSuccessAndFailure() {
         var gate = new CoverRequestGate<Object>();
         var display = new AtomicReference<String>();
