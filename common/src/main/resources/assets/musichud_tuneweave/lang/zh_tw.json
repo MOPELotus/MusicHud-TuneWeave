@@ -206,6 +206,7 @@
   "musichud_tuneweave.text.platformPlaylist.description": "管理目前所選音樂平台帳戶中的歌單",
   "musichud_tuneweave.text.platformPlaylist.loading": "正在載入平台歌單...",
   "musichud_tuneweave.text.platformPlaylist.empty": "尚未建立歌單",
+  "musichud_tuneweave.text.platformPlaylist.singleTrack": "{} 首歌曲",
   "musichud_tuneweave.text.platformPlaylist.trackCount": "{} 首歌曲",
   "musichud_tuneweave.text.platformPlaylist.nameHint": "歌單名稱",
   "musichud_tuneweave.text.platformPlaylist.public": "公開歌單",
