@@ -80,6 +80,19 @@ public final class MusicEntityCache {
                 ? entry.value() : null;
     }
 
+    /** A retry may resume an incomplete page, but must not hit the previous completed detail. */
+    static synchronized void refreshPlaylist(Object expected, AccountScope scope, long id) {
+        if (generation != expected) return;
+        var old = SCOPED_PLAYLISTS.asMap().remove(new ScopedKey(scope, id));
+        if (old != null && !old.value().getSourceRef().isBlank()) {
+            SCOPED_REFERENCE_PLAYLISTS.invalidate(new ScopedReferenceKey(scope, old.value().getSourceRef()));
+        }
+    }
+
+    static synchronized void refreshAlbum(Object expected, AccountScope scope, long id) {
+        if (generation == expected) SCOPED_ALBUMS.invalidate(new ScopedKey(scope, id));
+    }
+
     public static void invalidatePlaylist(AccountScope scope, Playlist playlist) {
         SCOPED_PLAYLISTS.invalidate(new ScopedKey(scope, playlist.getId()));
         SCOPED_REFERENCE_PLAYLISTS.invalidate(new ScopedReferenceKey(scope, playlist.getSourceRef()));
