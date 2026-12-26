@@ -359,7 +359,8 @@ final class TuneWeaveUniPlaylistService {
         snapshot.addProperty("title", track.getName());
         snapshot.addProperty("duration_ms", track.getDurationMillis());
         snapshot.addProperty("album", track.getAlbum().getName());
-        snapshot.addProperty("cover_url", track.getAlbum().getThumbnailPicUrl(240));
+        String cover = track.getAlbum().getPicUrl();
+        if (!cover.isBlank() && !MusicHud.ICON_BASE64.equals(cover)) snapshot.addProperty("cover_url", cover);
         JsonArray artists = new JsonArray();
         track.getArtists().stream().map(Artist::getName).forEach(artists::add);
         snapshot.add("artists", artists);
