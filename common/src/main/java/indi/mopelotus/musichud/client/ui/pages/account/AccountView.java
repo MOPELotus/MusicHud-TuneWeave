@@ -229,6 +229,16 @@ public class AccountView extends LinearLayout {
             return;
         }
 
+        // Keep platform and Uni navigation usable while the login service restores this store.
+        // Starting library or membership requests now would perform a second session lookup.
+        if (LoginService.getInstance().isRestoringSession()) {
+            ProgressBar loading = new ProgressBar(context);
+            loading.setIndeterminate(true);
+            LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            params.gravity = Gravity.CENTER_HORIZONTAL;
+            addView(loading, params);
+            return;
+        }
         TuneWeaveSession sessionProfile = tuneWeave.cachedSession(selectedPlatform);
         String avatarUrl = sessionProfile != null && sessionProfile.avatarUrl() != null
                 && !sessionProfile.avatarUrl().isBlank()

@@ -253,6 +253,12 @@ final class TuneWeaveGateway {
         return config.getSavedAccounts(platform.apiName());
     }
 
+    synchronized void switchAccountStorage(boolean shared) {
+        config.setUseGlobalCredentials(shared);
+        // Separate identities even on first opt-in (identical credentials) or a rapid round trip.
+        states.clear();
+    }
+
     synchronized void selectAccount(TuneWeavePlatform platform, String id) {
         config.selectSavedAccount(platform.apiName(), id);
         // Replace identity even for A -> B -> A before any queued request runs.

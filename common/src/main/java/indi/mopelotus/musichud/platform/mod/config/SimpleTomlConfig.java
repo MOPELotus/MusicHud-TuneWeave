@@ -54,30 +54,34 @@ final class SimpleTomlConfig {
 
     static void write(Path path, List<Entry> entries) {
         try {
-            Path parent = path.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            try (BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
-                writer.write("# MusicHud TuneWeave configuration");
-                writer.newLine();
-                writer.write("# This file is managed by MusicHud TuneWeave's built-in config loader.");
-                writer.newLine();
-                writer.newLine();
-                for (Entry entry : entries) {
-                    if (entry.comment != null && !entry.comment.isBlank()) {
-                        for (String commentLine : entry.comment.split("\\R")) {
-                            writer.write("# " + commentLine);
-                            writer.newLine();
-                        }
-                    }
-                    writer.write(entry.key + " = " + format(entry.value));
-                    writer.newLine();
-                    writer.newLine();
-                }
-            }
+            writeChecked(path, entries);
         } catch (IOException e) {
             MusicHud.LOGGER.error("Failed to write config file {}", path, e);
+        }
+    }
+
+    static void writeChecked(Path path, List<Entry> entries) throws IOException {
+        Path parent = path.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        try (BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            writer.write("# MusicHud TuneWeave configuration");
+            writer.newLine();
+            writer.write("# This file is managed by MusicHud TuneWeave's built-in config loader.");
+            writer.newLine();
+            writer.newLine();
+            for (Entry entry : entries) {
+                if (entry.comment != null && !entry.comment.isBlank()) {
+                    for (String commentLine : entry.comment.split("\\R")) {
+                        writer.write("# " + commentLine);
+                        writer.newLine();
+                    }
+                }
+                writer.write(entry.key + " = " + format(entry.value));
+                writer.newLine();
+                writer.newLine();
+            }
         }
     }
 
