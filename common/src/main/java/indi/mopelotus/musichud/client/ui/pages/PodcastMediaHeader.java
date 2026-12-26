@@ -18,12 +18,11 @@ import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.MinecraftBackgroundView;
-import indi.mopelotus.musichud.client.ui.components.RouterContainer;
+import indi.mopelotus.musichud.client.ui.pages.account.AccountChrome;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
 
 import net.minecraft.client.resources.language.I18n;
 
@@ -46,6 +45,7 @@ final class PodcastMediaHeader extends FrameLayout {
         super(context);
         this.wide = wide;
         ClampingScrollView scroll = new ClampingScrollView(context);
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         scroll.setClipToPadding(false);
         scroll.setPadding(dp(12), dp(62), dp(12), dp(16));
         content = new LinearLayout(context);
@@ -54,8 +54,8 @@ final class PodcastMediaHeader extends FrameLayout {
         addView(scroll, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         // Draw the controls last so their blur samples the artwork and rows underneath.
-        LayoutParams controlsParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP);
-        controlsParams.setMargins(dp(12), dp(12), dp(12), 0);
+        LayoutParams controlsParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP);
+        controlsParams.setMargins(0, dp(12), 0, dp(12));
         TextView sectionName = text(context, Theme.TEXT_SIZE_LARGE, Theme.EMPHASIZE_TEXT_COLOR);
         sectionName.setText(I18n.get(MusicHud.MOD_ID + section));
         LinearLayout toolbar = controls(context, sectionName, primary, refresh);
@@ -156,25 +156,9 @@ final class PodcastMediaHeader extends FrameLayout {
     }
 
     static LinearLayout controls(Context context, TextView label, View action, Runnable refresh) {
-        LinearLayout bar = new LinearLayout(context);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        int inset = bar.dp(2);
-        PanelStyle.applyDynamically(bar, bar.dp(16),
-                new InsetBackgroundFactory.Padding(inset, inset, inset, inset),
-                InsetBackgroundFactory.BackdropBlur.UI_LAYER);
-        bar.addView(icon(context, ".button.back", "arrow_left", v -> {
-            RouterContainer router = RouterContainer.getInstance();
-            if (router != null) router.popNavigate();
-        }), new LinearLayout.LayoutParams(bar.dp(40), bar.dp(40)));
-        bar.setClickable(true);
-        label.setTextStyle(TextPaint.BOLD);
-        label.setSingleLine(true);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setPadding(bar.dp(6), 0, bar.dp(6), 0);
-        bar.addView(label, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        if (action != null) bar.addView(action, new LinearLayout.LayoutParams(WRAP_CONTENT, bar.dp(40)));
-        bar.addView(icon(context, ".button.refresh", "rotate_cw", v -> refresh.run()),
-                new LinearLayout.LayoutParams(bar.dp(40), bar.dp(40)));
+        LinearLayout bar = AccountChrome.toolbar(context, label, refresh);
+        if (action != null) bar.addView(action, bar.getChildCount() - 1,
+                new LinearLayout.LayoutParams(WRAP_CONTENT, bar.dp(40)));
         return bar;
     }
 
