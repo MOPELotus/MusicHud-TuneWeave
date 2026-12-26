@@ -16,7 +16,7 @@ import java.util.function.*;
 
 /** Shared UI lifecycle for account-bound subscription and favorite toggles. */
 abstract class AsyncStateToggleButton extends ToggleIconButton {
-    private final AsyncToggleController controller = new AsyncToggleController(MuiModApi::postToUiThread);
+    private final AsyncToggleController controller;
     private Supplier<CompletableFuture<Boolean>> reader;
     private Function<Boolean, CompletableFuture<?>> writer;
     private Function<Consumer<Boolean>, Unregister> observer;
@@ -28,7 +28,15 @@ abstract class AsyncStateToggleButton extends ToggleIconButton {
     protected void setAvailability(Supplier<CompletableFuture<Boolean>> availability) { this.availability = availability; }
 
 
-    AsyncStateToggleButton(Context context, Appearance appearance) { super(context, appearance); }
+    AsyncStateToggleButton(Context context, Appearance appearance) {
+        this(context, appearance, 0);
+    }
+
+    AsyncStateToggleButton(Context context, Appearance appearance, long debounceDelayMillis) {
+        super(context, appearance);
+        controller = new AsyncToggleController(MuiModApi::postToUiThread,
+                debounceDelayMillis > 0 ? task -> postDelayed(task, debounceDelayMillis) : null);
+    }
 
     protected void bindAsync(Supplier<CompletableFuture<Boolean>> reader, Function<Boolean, CompletableFuture<?>> writer,
                              Function<Consumer<Boolean>, Unregister> observer) {

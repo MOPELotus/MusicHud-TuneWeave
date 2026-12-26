@@ -1,7 +1,6 @@
 package indi.mopelotus.musichud.client.ui.pages.account;
 
 import icyllis.modernui.core.Context;
-import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ui.ClampingScrollView;
 import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.view.Gravity;
@@ -9,11 +8,12 @@ import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
-import indi.mopelotus.musichud.client.services.music.MusicService;
+import indi.mopelotus.musichud.interfaces.Unregister;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.ui.ClientViewTasks;
 import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.TrackQueueBatch;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
 import indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout;
@@ -24,7 +24,6 @@ import net.minecraft.client.resources.language.I18n;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.IntStream;
@@ -41,6 +40,9 @@ final class DailyRecommendationsView extends LinearLayout {
     private final ScopedViewTasks dates = ClientViewTasks.create();
     private final ScopedViewTasks songs = ClientViewTasks.create();
     private RecommendationCalendar calendar;
+    private Object account;
+    private Unregister loginChanges;
+    private final ProgressBar progressBar;
     private final RecommendationCalendarView calendarView;
     private final FrameLayout route;
     private final FrameLayout overlay;
@@ -100,10 +102,14 @@ final class DailyRecommendationsView extends LinearLayout {
             }
         });
         list.setDefaultItemHeight(dp(72));
+        list.setStaggerNewViews(true);
         content.addView(list, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         var host = new FrameLayout(context);
         route = AccountChrome.route(bar, scroll);
+        progressBar = new ProgressBar(context);
+        progressBar.setIndeterminate(true);
+        route.addView(progressBar, 1, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
         host.addView(route, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         overlay = new FrameLayout(context);
         overlay.setBackground(new icyllis.modernui.graphics.drawable.ColorDrawable(0x66000000));
@@ -165,12 +171,17 @@ final class DailyRecommendationsView extends LinearLayout {
         super.onAttachedToWindow();
         dates.attach();
         songs.attach();
+        loginChanges = ClientViewTasks.refreshOnLogin(songs, this::reload);
         reload();
     }
 
     @Override protected void onDetachedFromWindow() {
         dates.detach();
         songs.detach();
+        if (loginChanges != null) {
+            loginChanges.unregister();
+            loginChanges = null;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -179,9 +190,25 @@ final class DailyRecommendationsView extends LinearLayout {
     }
 
     private void reload() {
-        if (!current()) return;
+        if (songs.capture() == null) return;
+        if (!songs.isCurrent() || !dates.isCurrent()) {
+            songs.attach();
+            dates.attach();
+        }
+        if (account != songs.capture().account()) {
+            account = songs.capture().account();
+            calendar = null;
+            selected = null;
+        }
         open = false;
         updateCalendar();
+        if (!current()) {
+            clearTracks();
+            heading.setText("");
+            note.setVisibility(GONE);
+            show(text("login"), true);
+            return;
+        }
         note.setVisibility(VISIBLE);
         note.setText(text("loadingDates"));
         dates.<List<LocalDate>>load(ignore -> service.loadRecommendationHistoryDates(), days -> {
@@ -203,7 +230,8 @@ final class DailyRecommendationsView extends LinearLayout {
     }
 
     private void pickDate(LocalDate date) {
-        if (!current()) return;
+        if (!current() || calendar == null || !calendar.hasHistory()
+                || (date != null && !calendar.available(date))) return;
         open = false;
         updateCalendar();
         if (!Objects.equals(selected, date) || songs.failed()) select(date);
@@ -216,14 +244,11 @@ final class DailyRecommendationsView extends LinearLayout {
         if (calendar != null) calendarView.bind(calendar, selected);
         toggle.setText((date == null ? text("today") : date.toString().substring(5).replace('-', '/')) + "  ▾");
         toggle.setContentDescription(text("calendar"));
-        tracks = List.of();
-        list.resetItems(List.of());
-        scroll.scrollTo(0, 0);
-        play.setVisibility(GONE);
-        play.setEnabled(false);
+        clearTracks();
         String title = date == null ? text("today") : date.toString();
         heading.setText(title);
-        show(I18n.get(MusicHud.MOD_ID + ".text.loading"), false);
+        status.setVisibility(GONE);
+        progressBar.setVisibility(VISIBLE);
         songs.<List<MusicDetail>>load(ignore -> date == null ? service.loadDailyRecommendations()
                 : service.loadRecommendationHistoryTracks(date), result -> {
             if (!current()) return;
@@ -231,6 +256,7 @@ final class DailyRecommendationsView extends LinearLayout {
                 show(text("empty"), false);
                 return;
             }
+            progressBar.setVisibility(GONE);
             tracks = List.copyOf(result);
             heading.setText(title + "  ·  " + I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.trackCount")
                     .replace("{}", Integer.toString(result.size())));
@@ -243,7 +269,16 @@ final class DailyRecommendationsView extends LinearLayout {
         });
     }
 
+    private void clearTracks() {
+        tracks = List.of();
+        list.resetItems(List.of());
+        scroll.scrollTo(0, 0);
+        play.setVisibility(GONE);
+        play.setEnabled(false);
+    }
+
     private void show(String message, boolean failed) {
+        progressBar.setVisibility(GONE);
         status.setTextColor(failed ? Theme.PRIMARY_COLOR : Theme.NORMAL_TEXT_COLOR);
         status.setText(message);
         status.setVisibility(VISIBLE);
@@ -255,26 +290,9 @@ final class DailyRecommendationsView extends LinearLayout {
         status.setVisibility(GONE);
         var ticket = songs.capture();
         var selection = tracks;
-        new DailyQueueBatch(selection.size(), index -> MusicService.getInstance().submitMusicToQueue(
-                selection.get(index), () -> songs.isCurrent(ticket)), MuiModApi::postToUiThread,
-                () -> songs.isCurrent(ticket) && current(), this::finishBatch).start();
-    }
-
-    private void finishBatch(DailyQueueBatch.Summary result) {
-        play.setEnabled(true);
-        if (result.expired) return;
-        String prefix = MusicHud.MOD_ID + ".text.";
-        var lines = new ArrayList<String>();
-        if (result.accepted > 0) lines.add(I18n.get(prefix + "daily.accepted", result.accepted, tracks.size()));
-        if (result.submitted > 0) lines.add(I18n.get(prefix + "daily.sent", result.submitted, tracks.size()));
-        if (result.rejected > 0) {
-            lines.add(I18n.get(prefix + "daily.rejected", result.rejected, tracks.size()));
-            if (result.rejection != null)
-                lines.add(result.rejection.startsWith(prefix) ? I18n.get(result.rejection) : result.rejection);
-        }
-        if (result.unknown > 0) lines.add(I18n.get(prefix + "queueResultUnknown"));
-        if (result.unavailable > 0) lines.add(I18n.get(prefix + "queueConnectionNotReady"));
-        if (result.failed > 0) lines.add(I18n.get(prefix + "musicPushError"));
-        show(String.join("\n", lines), result.hasErrors());
+        TrackQueueBatch.play(selection.size(), selection::get, () -> songs.isCurrent(ticket) && current(), result -> {
+            play.setEnabled(true);
+            if (!result.expired()) show(result.message(selection.size()), result.hasErrors());
+        });
     }
 }

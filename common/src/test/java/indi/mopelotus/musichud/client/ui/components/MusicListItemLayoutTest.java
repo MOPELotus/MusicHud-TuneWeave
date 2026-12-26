@@ -3,10 +3,13 @@ package indi.mopelotus.musichud.client.ui.components;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
+import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.LinearLayout;
 import indi.mopelotus.musichud.beans.music.MusicDetail;
+import indi.mopelotus.musichud.beans.music.PlaybackSource;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveCloudTrack;
 import indi.mopelotus.musichud.client.ui.dto.CloudTrackEntry;
+import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,6 +21,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,6 +88,72 @@ class MusicListItemLayoutTest {
         }
     }
 
+    @Test void playlistEditingOnlyChangesExtraActionsAndPrivateSourcesKeepTheirRedactedHint() throws Exception {
+        try (var environment = environment()) {
+            View row = row(environment);
+            MusicDetail track = MusicDetail.fromTuneWeave(1, "bilibili:test", "video", "video", 3000, null, List.of())
+                    .withPlaybackSource(new PlaybackSource("", "private", "do-not-display", "", "RANDOM"));
+            row.getClass().getMethod("bindData", MusicDetail.class).invoke(row, track);
+            View source = field(row, "sourceButton");
+            assertEquals(View.VISIBLE, source.getVisibility());
+            assertTrue(source.isEnabled(), "Tooltip requires an enabled anchor");
+            assertTrue(source.getContentDescription().toString().endsWith(".source.private"));
+            assertFalse(source.getContentDescription().toString().contains("do-not-display"));
+            source.callOnClick(); // A non-navigable source must not issue a service request.
+            View like = field(row, "likeButton");
+            like.setEnabled(false);
+            View edit = (View) row.getClass().getMethod("addActionButton", String.class, CharSequence.class, View.OnClickListener.class)
+                    .invoke(row, "unused.png", "edit", (View.OnClickListener) ignored -> {});
+            var setEditing = row.getClass().getMethod("setExtraActionsEnabled", boolean.class);
+            setEditing.invoke(row, false);
+            assertFalse(edit.isEnabled());
+            assertTrue(source.isEnabled());
+            setEditing.invoke(row, true);
+            assertTrue(edit.isEnabled());
+            assertFalse(like.isEnabled());
+        }
+    }
+
+    @Test void detailRowsReplaceSameIdMetadataAndQueueTheCurrentSourceOnce() throws Exception {
+        try (var environment = environment()) {
+            var factory = environment.productionClass(COMPONENT + "MusicListFactory")
+                    .getDeclaredMethod("createItem", ViewGroup.class, Function.class, UnaryOperator.class);
+            factory.setAccessible(true);
+            var source = new AtomicReference<>(PlaybackSource.NONE);
+            var blocked = new java.util.concurrent.atomic.AtomicBoolean();
+            var parent = new LinearLayout(context);
+            View row = (View) factory.invoke(null, parent, (Function<View, Boolean>) ignored -> blocked.get(),
+                    (UnaryOperator<MusicDetail>) track -> track.withPlaybackSource(source.get()));
+            var bound = new AtomicInteger();
+            var list = environment.productionClass(ROOT + "client.ui.layouts.MusicVirtualizedListLayout")
+                    .getConstructor(Context.class, Function.class, Consumer.class)
+                    .newInstance(context, (Function<ViewGroup, View>) ignored -> row, (Consumer<View>) ignored -> bound.incrementAndGet());
+            var field = VirtualizedListLayout.class.getDeclaredField("adapter");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            var adapter = (VirtualizedListLayout.Adapter<MusicDetail, View>) field.get(list);
+            assertSame(row, adapter.createItem(parent));
+            MusicDetail original = MusicDetail.fromTuneWeave(17, "bilibili:test", "video", "old", 3000, null, List.of());
+            MusicDetail refreshed = MusicDetail.fromTuneWeave(17, "bilibili:test", "video", "new", 3000, null, List.of());
+            adapter.bindItem(row, original);
+            row.setTag("old");
+            adapter.bindItem(row, refreshed);
+            assertNull(row.getTag());
+            assertEquals(2, bound.get());
+            assertSame(refreshed, call(row, "getMusicDetail"));
+            source.set(new PlaybackSource("bilibili:playlist:17", "playlist", "List", "", "MANUAL"));
+            row.callOnClick();
+            blocked.set(true);
+            row.callOnClick();
+            var feedback = environment.loadClass(ROOT + "client.ui.QueueSubmissionFeedback");
+            assertEquals(1, feedback.getField("submissions").getInt(null));
+            MusicDetail submitted = (MusicDetail) feedback.getField("track").get(null);
+            assertEquals("new", submitted.getName());
+            assertEquals(source.get(), submitted.getPlaybackSource());
+            assertEquals(PlaybackSource.NONE, refreshed.getPlaybackSource());
+        }
+    }
+
     @Test void cloudDeleteAndMoreStayClickableAfterNarrowingAndExpansion() throws Exception {
         try (var environment = environment()) {
             Object cloud = environment.productionClass(COMPONENT + "CloudTrackItem").getConstructor(Context.class).newInstance(context);
@@ -135,6 +206,17 @@ class MusicListItemLayoutTest {
         sources.put(ROOT + "MusicHud", "public class MusicHud { public static final String MOD_ID=\"musichud_tuneweave\"; public static org.apache.logging.log4j.Logger getLogger(Class<?> c) { return org.apache.logging.log4j.LogManager.getLogger(c); } }");
         sources.put("net.minecraft.client.resources.language.I18n", "public class I18n { public static String get(String key, Object... args) { return key; } }");
         sources.put(ROOT + "client.services.music.MusicService", "public class MusicService { public static MusicService getInstance() { return new MusicService(); } public indi.mopelotus.musichud.beans.state.IMusicTrackState getMusicTrackState(indi.mopelotus.musichud.beans.music.MusicDetail d) { throw new AssertionError(\"No platform-track request expected\"); } }");
+        sources.put(ROOT + "client.ui.QueueSubmissionFeedback", """
+                import indi.mopelotus.musichud.beans.music.MusicDetail;
+                public final class QueueSubmissionFeedback {
+                    public static MusicDetail track;
+                    public static int submissions;
+                    public static void submit(icyllis.modernui.view.View v, MusicDetail value) {
+                        track = value;
+                        submissions++;
+                    }
+                }
+                """);
         sources.put(ROOT + "client.utils.image.ImageUtils", "public class ImageUtils { public static icyllis.modernui.graphics.Image getImageFromResource(String p) { return null; } public static icyllis.modernui.text.style.ImageSpan getIconSpan(icyllis.modernui.graphics.Image i) { return null; } }");
         sources.put(COMPONENT + "UrlImageView", "public class UrlImageView extends icyllis.modernui.view.View { public UrlImageView(icyllis.modernui.core.Context c) { super(c); } public void setCornerRadius(int r) {} public void setAspectRatio(float r) {} public void loadUrl(String s) {} public void clear() {} }");
         sources.put(COMPONENT + "MarqueeTextView", "public class MarqueeTextView extends icyllis.modernui.widget.TextView { public MarqueeTextView(icyllis.modernui.core.Context c) { super(c); } }");
@@ -155,6 +237,7 @@ class MusicListItemLayoutTest {
                 }
                 """);
         return new StaggeredLyricLifecycleTest.Environment(fixtures, context, sources,
-                Set.of(COMPONENT + "MusicListItem", COMPONENT + "MusicListFactory", COMPONENT + "CloudTrackItem", COMPONENT + "PlaybackSourceLink"));
+                Set.of(COMPONENT + "MusicListItem", COMPONENT + "MusicListFactory", COMPONENT + "CloudTrackItem", COMPONENT + "PlaybackSourceLink",
+                        ROOT + "client.ui.layouts.MusicVirtualizedListLayout"));
     }
 }
