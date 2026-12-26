@@ -3,11 +3,13 @@ package indi.mopelotus.musichud.client.ui.pages;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import icyllis.modernui.core.Context;
+import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.interfaces.Unregister;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveUniPlaylist;
 import indi.mopelotus.musichud.client.ui.ClientViewTasks;
@@ -26,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -38,6 +41,36 @@ public final class UniPlaylistView extends LinearLayout {
     private final TextView progress;
     private final TextView count;
     private boolean pendingReveal;
+    private DirectoryUpdates directory;
+    private Unregister subscription;
+
+    /** A cached parent stays attached while detail edits finish. Signals belong to one attachment. */
+    static final class DirectoryUpdates {
+        private final BooleanSupplier current, shown;
+        private final Runnable refresh;
+        private boolean dirty, detached;
+
+        DirectoryUpdates(BooleanSupplier current, BooleanSupplier shown, Runnable refresh) {
+            this.current = current;
+            this.shown = shown;
+            this.refresh = refresh;
+        }
+
+        void changed() {
+            if (detached || !current.getAsBoolean()) return;
+            dirty = true;
+            flush();
+        }
+
+        void flush() {
+            if (dirty && !detached && current.getAsBoolean() && shown.getAsBoolean()) {
+                dirty = false;
+                refresh.run();
+            }
+        }
+
+        void detach() { detached = true; }
+    }
 
     public UniPlaylistView(Context context) {
         super(context);
@@ -79,8 +112,19 @@ public final class UniPlaylistView extends LinearLayout {
         addView(list, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
-            @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
+            @Override public void onViewAttachedToWindow(View v) {
+                tasks.attach();
+                directory = new DirectoryUpdates(tasks::isCurrent, UniPlaylistView.this::isShown, UniPlaylistView.this::refresh);
+                subscription = tuneWeave.onUniPlaylistDirectoryChanged(MuiModApi::postToUiThread, directory::changed);
+                refresh();
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                directory.detach();
+                subscription.unregister();
+                directory = null;
+                subscription = null;
+                tasks.detach();
+            }
         });
     }
 
@@ -145,19 +189,23 @@ public final class UniPlaylistView extends LinearLayout {
 
     @Override protected void onVisibilityChanged(@icyllis.modernui.annotation.NonNull View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility == VISIBLE) revealCards();
+        if (visibility == VISIBLE) {
+            if (directory != null) directory.flush();
+            revealCards();
+        }
     }
 
     private LayoutParams commandParams() {
         return new LayoutParams(WRAP_CONTENT, dp(38));
     }
 
+    // Committed changes, including edits made in a detail page, all refresh via the store listener.
     private void showCreateDialog() {
         var binding = tasks.capture();
         if (!tasks.canMutate()) return;
         UniPlaylistMetadataDialog.show(getContext(), ".text.uniPlaylist.create", "", "",
                 (name, description) -> tasks.mutate(binding, () -> tuneWeave.createUniPlaylist(name, description),
-                        this::refresh, error -> showProgress(error.getMessage())));
+                        () -> {}, error -> showProgress(error.getMessage())));
     }
 
     private void showEditDialog(TuneWeaveUniPlaylist playlist) {
@@ -165,11 +213,11 @@ public final class UniPlaylistView extends LinearLayout {
         if (!tasks.canMutate()) return;
         UniPlaylistMetadataDialog.show(getContext(), ".text.uniPlaylist.edit", playlist.name(), playlist.description(),
                 (name, description) -> tasks.mutate(binding, () -> tuneWeave.updateUniPlaylist(playlist.reference(), name, description),
-                        this::refresh, error -> showProgress(error.getMessage())));
+                        () -> {}, error -> showProgress(error.getMessage())));
     }
 
     private void showMultiImportDialog() {
-        UniPlaylistImportDialog.showCreate(getContext(), this::refresh,
+        UniPlaylistImportDialog.showCreate(getContext(), () -> {},
                 error -> showProgress(error == null ? "" : error));
     }
 
@@ -186,7 +234,7 @@ public final class UniPlaylistView extends LinearLayout {
                 JsonObject document = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
                 tuneWeave.importUniPlaylistDocument(document);
             } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
-        }, this::refresh, error -> showProgress(error.getMessage()));
+        }, () -> {}, error -> showProgress(error.getMessage()));
     }
 
     private void export(TuneWeaveUniPlaylist playlist) {
@@ -214,7 +262,7 @@ public final class UniPlaylistView extends LinearLayout {
         new Modal(getContext(), title, text,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.delete"), (button, dialog) -> {
                     dialog.dismiss();
-                    tasks.mutate(binding, () -> tuneWeave.deleteUniPlaylist(playlist.reference()), this::refresh, error -> showProgress(error.getMessage()));
+                    tasks.mutate(binding, () -> tuneWeave.deleteUniPlaylist(playlist.reference()), () -> {}, error -> showProgress(error.getMessage()));
                 }),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.cancel"), (button, dialog) -> dialog.dismiss())).show();
     }
