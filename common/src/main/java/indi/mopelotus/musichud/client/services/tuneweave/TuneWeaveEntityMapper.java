@@ -154,7 +154,7 @@ final class TuneWeaveEntityMapper {
         if (track != null && track != MusicDetail.NONE) {
             tracks.put(track.getId(), track);
             TuneWeavePlatform platform = TuneWeaveReference.platformOrDefault(track.getSourceRef(), TuneWeavePlatform.NETEASE);
-            if (track.getDurationMillis() > 0) {
+            if (isWholeResource(track)) {
                 scopedTracks.put(new ScopedTrackKey(AccountScope.fromSession(session(platform)), track.getSourceRef()), track);
             }
         }
@@ -163,8 +163,16 @@ final class TuneWeaveEntityMapper {
     Album album(AccountScope scope, String reference) { return scopedAlbums.get(new ScopedReferenceKey(scope, reference)); }
     Artist artist(AccountScope scope, String reference) { return scopedArtists.get(new ScopedReferenceKey(scope, reference)); }
 
+    // A source reference alone cannot identify a video part, radio entry or local Uni occurrence.
+    private static boolean isWholeResource(MusicDetail track) {
+        return track.getDurationMillis() > 0 && track.getSourcePartRef().isBlank()
+                && !track.isCloudSource() && !track.isClientHostedUni();
+    }
+
     MusicDetail track(AccountScope scope, String reference) {
-        return scopedTracks.get(new ScopedTrackKey(scope, reference));
+        MusicDetail track = scopedTracks.get(new ScopedTrackKey(scope, reference));
+        // The playback selector may have changed after the original detail was cached.
+        return track != null && isWholeResource(track) && reference.equals(track.getSourceRef()) ? track : null;
     }
 
     synchronized void cachePlaylist(Playlist playlist) {
