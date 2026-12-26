@@ -8,9 +8,6 @@ import indi.mopelotus.musichud.interfaces.ClientConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 
 /** Registers the ModernUI-backed HUD. Only loaded when {@code ModernUiSupport} reports availability. */
@@ -32,25 +29,13 @@ public final class ClientUiBootstrap {
         }
         scene = HudScene.getInstance();
         clientConfig = ClientConfig.getInstance();
-        NeoForge.EVENT_BUS.addListener(ClientUiBootstrap::onRenderGui);
-        NeoForge.EVENT_BUS.addListener(ClientUiBootstrap::onRenderGuiLayer);
+        HudRenderEvents.register(NeoForge.EVENT_BUS, clientConfig::getHudOnTop,
+                graphics -> renderFrame(graphics, false), graphics -> renderFrame(graphics, true));
     }
 
-    private static void onRenderGui(RenderGuiEvent.Pre event) {
-        if (scene != null && !scene.isScreenOwnedPreview() && !clientConfig.getHudOnTop()) {
-            renderFrame(event.getGuiGraphics());
-        }
-    }
-
-    private static void onRenderGuiLayer(RenderGuiLayerEvent.Post event) {
-        if (scene != null && !scene.isScreenOwnedPreview() && clientConfig.getHudOnTop()
-                && event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS)) {
-            event.getGuiGraphics().nextStratum();
-            renderFrame(event.getGuiGraphics());
-        }
-    }
-
-    private static void renderFrame(GuiGraphicsExtractor graphics) {
+    private static void renderFrame(GuiGraphicsExtractor graphics, boolean aboveCamera) {
+        if (scene.isScreenOwnedPreview()) return;
+        if (aboveCamera) graphics.nextStratum();
         RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(graphics), scene);
     }
 }
