@@ -4,11 +4,35 @@ import indi.mopelotus.musichud.MusicHud;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Membership checks are independent; an unknown result must never be treated as absent. */
 final class PlaylistMembershipLoader {
     private PlaylistMembershipLoader() {}
+
+    /** UI-thread state. A submitted edit can finish after dismissal, but never under another account. */
+    static final class Session {
+        private final Supplier<Object> account;
+        private final Object owner;
+        private boolean closed;
+        private int generation;
+
+        Session(Supplier<Object> account) {
+            this.account = account;
+            this.owner = account.get();
+        }
+
+        boolean sameAccount() { return account.get() == owner; }
+        boolean isCurrent() { return !closed && sameAccount(); }
+        void close() { closed = true; }
+
+        BooleanSupplier begin() {
+            int ticket = ++generation;
+            return () -> ticket == generation && isCurrent();
+        }
+    }
 
     static <K> CompletableFuture<Map<K, Boolean>> load(Iterable<K> keys,
             Function<K, CompletableFuture<Boolean>> lookup) {
