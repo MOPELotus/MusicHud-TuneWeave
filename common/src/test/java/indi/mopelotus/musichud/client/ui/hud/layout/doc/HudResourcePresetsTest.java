@@ -103,6 +103,10 @@ class HudResourcePresetsTest {
                 assertEquals(info.parent() == null, draft.raw().has("root"));
                 assertEquals(info.parent() != null, draft.raw().has("overrides"));
                 checkIds(draft.document().root());
+                var platform = assertInstanceOf(NodeDoc.LeafDoc.class,
+                        HudPresetFixtures.findByName(draft.document().root(), "platform"), info.name());
+                assertEquals(HudElementKind.PLATFORM, platform.kind(), info.name());
+                assertEquals("platform", platform.style().text("visibleWhen"), info.name());
                 if (info.parent() != null) {
                     HudPresetRepository.Info infoed = r.info(info.parent());
                     if (infoed != null) {

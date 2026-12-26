@@ -23,6 +23,8 @@ import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.MusicCollectionDetailView;
+import indi.mopelotus.musichud.client.ui.components.MusicPlatformIcon;
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -139,7 +141,8 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setTooltipText(playlist.getName());
-        text.addView(name, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        MusicPlatformIcon.wrapTitle(text, name, new LayoutParams(MATCH_PARENT, WRAP_CONTENT), 16)
+                .bindCollection(playlist);
         TextView count = new TextView(getContext());
         count.setText(AccountChrome.trackCount(playlist.getMusicTrackCount()));
         count.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -297,7 +300,9 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
 
     private TextView playlistTitle(Playlist playlist) {
         TextView title = new TextView(getContext());
-        title.setText(playlist.getName());
+        var platform = PlatformIconUtils.fromReference(playlist.getSourceRef());
+        String prefix = platform == null ? "" : I18n.get(MusicHud.MOD_ID + ".platform." + platform.apiName()) + " · ";
+        title.setText(prefix + playlist.getName());
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         return title;
