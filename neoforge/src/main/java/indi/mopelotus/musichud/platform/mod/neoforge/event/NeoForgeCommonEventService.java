@@ -44,7 +44,11 @@ public class NeoForgeCommonEventService implements ICommonEventService {
 
     @SubscribeEvent
     public void onPlayerQuit(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof Player player) {
+        // 26.4.1 narrows the logout event's return type to ServerPlayer. The parent
+        // keeps the Player descriptor on both versions of the shared client jar.
+        PlayerEvent playerEvent = event;
+        Player player = playerEvent.getEntity();
+        if (player != null) {
             disconnectListeners.forEach(d -> d.accept(VanillaPlayerProxy.ofPlayer(player)));
         }
     }
