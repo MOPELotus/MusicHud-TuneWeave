@@ -1,6 +1,8 @@
 package indi.mopelotus.musichud.client.audio;
 
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -8,32 +10,39 @@ import java.util.function.Supplier;
 final class PlaybackDownloadProgress {
     static final long STALL_NANOS = 30_000_000_000L;
     private final LongSupplier clock;
+    private final BooleanSupplier cancelled;
     private long lastEnqueue;
-    private long drySince = Long.MIN_VALUE;
     private Thread reader;
     private boolean timedOut;
 
-    PlaybackDownloadProgress() { this(System::nanoTime); }
-    PlaybackDownloadProgress(LongSupplier clock) { this.clock = clock; reset(); }
-    synchronized void reset() {
-        lastEnqueue = clock.getAsLong();
-        drySince = Long.MIN_VALUE;
+    PlaybackDownloadProgress(LongSupplier clock) { this(clock, () -> false); }
+    PlaybackDownloadProgress(LongSupplier clock, BooleanSupplier cancelled) {
+        this.clock = clock;
+        this.cancelled = cancelled;
+        reset();
     }
+
+    synchronized void reset() { lastEnqueue = clock.getAsLong(); }
     void enqueued() { reset(); }
+
+    // Dry output enables the check. Both workers measure from the last PCM enqueue.
+    private boolean stalled(boolean dry) {
+        return dry && clock.getAsLong() - lastEnqueue >= STALL_NANOS;
+    }
+
     synchronized void beforeRead(boolean dry) {
-        if (dry && clock.getAsLong() - lastEnqueue >= STALL_NANOS)
+        if (stalled(dry))
             throw new IllegalStateException("Audio download made no playback progress for 30 seconds");
+    }
+
+    // A replacement decoder can stall on a partial prefill even after the previous one played.
+    void observeBuffering(PcmPlaybackBuffer pcm, PcmPlaybackBuffer.Token token) {
+        observePlayback(pcm.current(token) && !pcm.finished(token) && !pcm.readyToStart(token));
     }
 
     /** Dry-source watchdog from Ephern/MusicHud 7cd9e2fb PlaybackTask, scoped to one playback generation. */
     synchronized void observePlayback(boolean dry) {
-        if (!dry) {
-            drySince = Long.MIN_VALUE;
-            return;
-        }
-        long now = clock.getAsLong();
-        if (drySince == Long.MIN_VALUE) drySince = now;
-        if (reader != null && !timedOut && now - drySince >= STALL_NANOS && !reader.isInterrupted()) {
+        if (reader != null && !timedOut && stalled(dry) && !reader.isInterrupted()) {
             timedOut = true;
             reader.interrupt();
         }
@@ -60,8 +69,13 @@ final class PlaybackDownloadProgress {
         }
         if (expired) {
             // A decoder may return EOF, throw or even return late PCM after interruption.
-            // Consume only our own wake-up so the existing retry delay can run.
+            // The owner cancels its future before interrupting the worker. Check after
+            // clearing our wake-up so a concurrent stop cannot lose its interrupt.
             Thread.interrupted();
+            if (cancelled.getAsBoolean()) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException("Playback download was cancelled");
+            }
             var timeout = new TimeoutException("No playable audio for 30 seconds");
             if (failure != null) timeout.initCause(failure);
             throw new IllegalStateException(timeout);
