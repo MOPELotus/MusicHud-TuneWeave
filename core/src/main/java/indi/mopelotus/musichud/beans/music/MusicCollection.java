@@ -9,13 +9,8 @@ public interface MusicCollection extends IdentifiedBeans {
     String getImageThumbnailUrl(int size);
 
     static String thumbnailUrl(String source, int size) {
-        if (source == null || source.isBlank() || source.startsWith("data:")) {
-            return source == null ? "" : source;
-        }
-        if (source.contains(".music.126.net/")) {
-            return source + (source.contains("?") ? "&" : "?") + "param=" + size + "y" + size;
-        }
-        return source;
+        // Every view shares the source artwork. The client derives thumbnails from decoded pixels.
+        return source == null ? "" : source;
     }
     int getMusicTrackCount();
     PusherInfo getPusherInfo();
