@@ -18,7 +18,7 @@ import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginAttempt;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.UrlImageView;
-import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
+import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.image.QrImageUtils;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
@@ -28,7 +28,7 @@ import java.time.Duration;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/** Direct client-mode QR login; the Minecraft server never sees the credential. */
+/** Ephern/MusicHud Beta 1 QR form (LGPL-3.0) with client-owned TuneWeave login. */
 public class QRLoginView extends LinearLayout implements ILoginView {
     private LoginVerificationView verificationView;
     private boolean verifying;
@@ -36,7 +36,7 @@ public class QRLoginView extends LinearLayout implements ILoginView {
     private static final String[] QQ_LOGIN_TYPES = {"qq", "wechat", "mobile"};
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final Button loginButton;
-    private final PlatformSelector platformSelector;
+    private final TuneWeavePlatform platform;
     private final Spinner qqLoginTypeSpinner;
     private final UrlImageView qrImageView;
     private final TextView messageTextView;
@@ -47,59 +47,72 @@ public class QRLoginView extends LinearLayout implements ILoginView {
     private long generation;
 
     public QRLoginView(Context context) {
+        this(context, TuneWeaveClientService.getInstance().defaultPlatform());
+    }
+
+    QRLoginView(Context context, TuneWeavePlatform platform) {
         super(context);
+        this.platform = platform;
         setOrientation(LinearLayout.VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
 
-        LinearLayout platformLayout = new LinearLayout(context);
-        platformLayout.setOrientation(LinearLayout.HORIZONTAL);
-        platformLayout.setGravity(Gravity.CENTER);
-        platformSelector = new PlatformSelector(context, TuneWeavePlatform.NETEASE, TuneWeavePlatform.QQ, TuneWeavePlatform.BILIBILI, TuneWeavePlatform.SODA, TuneWeavePlatform.KUGOU);
-        platformSelector.setSelectedPlatform(tuneWeave.defaultPlatform());
-        platformSelector.setVisibility(GONE);
-        platformLayout.addView(platformSelector, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        qqLoginTypeSpinner = new Spinner(context);
-        qqLoginTypeSpinner.setAdapter(new ArrayAdapter<>(context, new String[]{
-                I18n.get(MusicHud.MOD_ID + ".login.qq"),
-                I18n.get(MusicHud.MOD_ID + ".login.wechat"),
-                I18n.get(MusicHud.MOD_ID + ".login.qqMusicClient")
-        }));
-        LayoutParams qqParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        qqParams.setMargins(dp(8), 0, 0, 0);
-        platformLayout.addView(qqLoginTypeSpinner, qqParams);
-        addView(platformLayout, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView textView = new TextView(context);
+        textView.setTextSize(Theme.TEXT_SIZE_LARGE);
+        textView.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        textView.setText(I18n.get(MusicHud.MOD_ID + ".text.login.qrCode"));
+        textView.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        TextView textView1 = new TextView(context);
+        textView1.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        textView1.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        textView1.setText(I18n.get(MusicHud.MOD_ID + ".text.login.description"));
+        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        params1.setMargins(0, dp(4), 0, 0);
+        textView1.setLayoutParams(params1);
 
         qrImageView = new UrlImageView(context);
-        qrImageView.setCornerRadius(0);
-        qrImageView.setTransitionDuration(0);
-        qrImageView.setVisibility(GONE);
-        LayoutParams imageParams = new LayoutParams(dp(224), dp(224));
-        imageParams.setMargins(0, dp(12), 0, 0);
-        addView(qrImageView, imageParams);
+        LayoutParams imageParams = new LayoutParams(dp(200), dp(200));
+        imageParams.setMargins(0, dp(32), 0, 0);
+        qrImageView.setLayoutParams(imageParams);
+        qrImageView.setCornerRadius(dp(8));
 
         loginButton = new Button(context);
-        AccountChrome.styleButton(loginButton, true);
+        loginButton.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        loginButton.setHeight(dp(36));
+        loginButton.setWidth(dp(84));
+        loginButton.setTextSize(Theme.TEXT_SIZE_NORMAL);
         loginButton.setText(I18n.get(MusicHud.MOD_ID + ".button.loadQRCode"));
-        LayoutParams buttonParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        buttonParams.setMargins(0, dp(8), 0, 0);
-        addView(loginButton, buttonParams);
 
         messageTextView = new TextView(context);
         messageTextView.setTextSize(Theme.TEXT_SIZE_NORMAL);
         messageTextView.setMaxWidth(dp(400));
-        messageTextView.setMinHeight(dp(24));
+        messageTextView.setMinHeight(36);
         messageTextView.setSingleLine(false);
-        messageTextView.setGravity(Gravity.CENTER_HORIZONTAL);
-        messageTextView.setVisibility(GONE);
         LayoutParams messageParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         messageParams.setMargins(0, dp(8), 0, 0);
-        addView(messageTextView, messageParams);
+        messageTextView.setLayoutParams(messageParams);
+        messageTextView.setVisibility(View.GONE);
+        messageTextView.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        InsetBackgroundFactory.builder()
+                .padding(new InsetBackgroundFactory.Padding(0, 0, 0, 0))
+                .cornerRadius(dp(4)).inset(dp(1))
+                .build()
+                .applyBackgroundTo(loginButton);
+        LayoutParams buttonParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        buttonParams.setMargins(0, dp(8), 0, 0);
+        loginButton.setLayoutParams(buttonParams);
+        addView(textView);
+        addView(textView1);
+        qqLoginTypeSpinner = new Spinner(context);
+        updateLoginTypes();
+        addView(qqLoginTypeSpinner, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        addView(loginButton);
+        addView(messageTextView);
+        addView(qrImageView);
         verificationView = new LoginVerificationView(context, this::verifyQr);
         addView(verificationView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         loginButton.setOnClickListener(view -> startLogin());
-        platformSelector.setOnPlatformSelectedListener(platform -> { reset(); updateLoginTypes(); });
-        updateLoginTypes();
         qrImageView.setLoading(false);
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
@@ -121,7 +134,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         qrImageView.clear();
         qrImageView.setVisibility(VISIBLE);
         messageTextView.setVisibility(GONE);
-        TuneWeavePlatform platform = selectedPlatform();
         TuneWeaveLoginAttempt token = attempt = tuneWeave.beginLogin(platform);
         long ticket = generation;
         String loginType = platform == TuneWeavePlatform.QQ
@@ -158,7 +170,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
     }
 
     private void updateLoginTypes() {
-        TuneWeavePlatform platform = selectedPlatform();
         qqLoginTypeSpinner.setVisibility(platform == TuneWeavePlatform.QQ || platform == TuneWeavePlatform.KUGOU ? VISIBLE : GONE);
         String[] labels = platform == TuneWeavePlatform.KUGOU
                 ? new String[]{I18n.get(MusicHud.MOD_ID + ".login.kugouStandard"), I18n.get(MusicHud.MOD_ID + ".login.kugouConcept"), I18n.get(MusicHud.MOD_ID + ".login.kugouWeb")}
@@ -221,10 +232,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         });
     }
 
-    private TuneWeavePlatform selectedPlatform() {
-        return platformSelector.getSelectedPlatform();
-    }
-
     private static String localizedPollMessage(String state, String fallback) {
         return switch (state == null ? "" : state) {
             case "waiting" -> I18n.get(MusicHud.MOD_ID + ".text.login.waitingForScan");
@@ -239,7 +246,6 @@ public class QRLoginView extends LinearLayout implements ILoginView {
         callbacks.post(MuiModApi::postToUiThread, generation, () -> {
             loginButton.setVisibility(busy ? GONE : VISIBLE);
             loginButton.setClickable(!busy);
-            platformSelector.setEnabled(!busy);
             qqLoginTypeSpinner.setClickable(!busy);
             if (busy) {
                 if (activeSession == null) qrImageView.setLoading(true);
