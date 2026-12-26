@@ -1,5 +1,7 @@
 package indi.mopelotus.musichud.utils;
 
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.*;
 import java.nio.file.attribute.FileTime;
 import java.util.UUID;
@@ -54,6 +56,23 @@ class TempServiceTest {
         live.close();
         assertFalse(Files.exists(active));
         assertThrows(IllegalStateException.class, () -> live.allocateAudio("late", ".cache"));
+    }
+
+    @Test void sessionCanCleanUpAfterTheModClassLoaderCloses() throws Exception {
+        URL core = TempService.class.getProtectionDomain().getCodeSource().getLocation();
+        AutoCloseable session;
+        Path owned;
+        try (var loader = new URLClassLoader(new URL[]{core}, ClassLoader.getPlatformClassLoader())) {
+            Class<?> service = loader.loadClass(TempService.class.getName());
+            var open = service.getMethod("openSession");
+            session = (AutoCloseable) open.invoke(null);
+            assertNotNull(session);
+            owned = (Path) open.getReturnType().getMethod("directory").invoke(session);
+            Files.writeString(Files.createDirectory(owned.resolve("audio")).resolve("payload"), "cached");
+        }
+        session.close();
+        assertFalse(Files.exists(owned));
+        assertTrue(Files.isDirectory(root));
     }
 
     @Test void sharedSessionAndNamespacesRemainIsolatedAndCloseIsIdempotent() throws Exception {

@@ -112,7 +112,7 @@ public final class TempService {
                 try (FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                     FileLock lock = channel.tryLock();
                     if (lock == null) continue;
-                    try (lock) { deletePayloads(sessionDir, lockPath); }
+                    try (lock) { Files.walkFileTree(sessionDir, payloadVisitor(sessionDir)); }
                 } catch (OverlappingFileLockException | IOException unavailable) {
                     continue;
                 }
@@ -153,8 +153,9 @@ public final class TempService {
         for (SessionImpl session : List.copyOf(liveSessions)) session.close();
     }
 
-    private static void deletePayloads(Path directory, Path lockPath) throws IOException {
-        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+    private static FileVisitor<Path> payloadVisitor(Path directory) {
+        Path lockPath = directory.resolve(LOCK_FILE_NAME);
+        return new SimpleFileVisitor<>() {
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if (!file.equals(lockPath)) Files.deleteIfExists(file);
                 return FileVisitResult.CONTINUE;
@@ -164,12 +165,12 @@ public final class TempService {
                 if (!visited.equals(directory)) Files.deleteIfExists(visited);
                 return FileVisitResult.CONTINUE;
             }
-        });
+        };
     }
 
     static void deleteTree(Path directory) {
         try {
-            deletePayloads(directory, directory.resolve(LOCK_FILE_NAME));
+            Files.walkFileTree(directory, payloadVisitor(directory));
             Files.deleteIfExists(directory.resolve(LOCK_FILE_NAME));
             Files.deleteIfExists(directory);
         } catch (IOException error) {
@@ -201,12 +202,15 @@ public final class TempService {
         private final Path directory;
         private final FileChannel lockChannel;
         private final FileLock lock;
+        private final FileVisitor<Path> cleanup;
         private volatile boolean closed;
 
         private SessionImpl(Path directory, FileChannel channel, FileLock lock) {
             this.directory = directory;
             this.lockChannel = channel;
             this.lock = lock;
+            // NeoForge can close the mod class loader before JVM shutdown hooks run.
+            this.cleanup = payloadVisitor(directory);
         }
 
         private static @Nullable SessionImpl lock(Path directory) {
@@ -255,7 +259,7 @@ public final class TempService {
             closed = true;
             liveSessions.remove(this);
             if (sharedSession == this) sharedSession = null;
-            try { deletePayloads(directory, directory.resolve(LOCK_FILE_NAME)); }
+            try { Files.walkFileTree(directory, cleanup); }
             catch (IOException error) { MusicHud.LOGGER.warn("Failed to remove temporary payloads", error); }
             try { lock.release(); } catch (IOException ignored) {}
             try { lockChannel.close(); } catch (IOException ignored) {}
