@@ -361,6 +361,18 @@ public class MusicPlayerServerService {
         playbackRefreshes.clear();
     }
 
+    /** A backend switch keeps the proxy session, including its stopped state and preview revision. */
+    public synchronized void sendBackendSnapshot(IPlayerClient player) {
+        if (!(playerRegistry.sessionToken(player.getUUID()) instanceof IPlayerClient registered)
+                || registered.connectionIdentity() != player.connectionIdentity() || !player.isConnected()) return;
+        var state = buildInitialStateFor(player);
+        serverNetworkService.sendToPlayer(player, new SyncCurrentPlayingMessage(
+                state.getPlaybackSession(), state.getNextIdle(), state.getPreviewRevision()));
+        serverNetworkService.sendToPlayer(player, new RefreshMusicQueueMessage(state.getQueue()));
+        serverNetworkService.sendToPlayer(player, new UpdateAllIdlePlaySourcesMessage(
+                state.getPlaylistSources(), state.getAlbumSources()));
+    }
+
     public synchronized void sendSyncPlayingStatusToPlayer(IPlayerClient player) {
         serverNetworkService.sendToPlayer(player,
                 new RefreshMusicQueueMessage(musicQueue));

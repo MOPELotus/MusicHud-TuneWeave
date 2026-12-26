@@ -98,10 +98,7 @@ public final class VelocityInitializer {
         if (!indi.mopelotus.musichud.server.ServerPlayerRegistry.getInstance().contains(player.getUniqueId())) return;
         var service = indi.mopelotus.musichud.server.api.MusicPlayerServerService.getInstance();
         var client = indi.mopelotus.musichud.platform.plugin.velocity.network.VelocityPlayerProxy.of(player);
-        networkManager.sendToPlayer(client, new indi.mopelotus.musichud.network.payloads.pushMessages.s2c.SyncCurrentPlayingMessage(
-                service.getCurrentPlaybackSession(), service.getNextIdleMusicDetail()));
-        networkManager.sendToPlayer(client, new indi.mopelotus.musichud.network.payloads.pushMessages.s2c.RefreshMusicQueueMessage(service.getMusicQueue()));
-        service.sendUpdateAllIdlePlaySourcesMessageTo(java.util.List.of(client));
+        service.sendBackendSnapshot(client);
     }
 
     @Subscribe

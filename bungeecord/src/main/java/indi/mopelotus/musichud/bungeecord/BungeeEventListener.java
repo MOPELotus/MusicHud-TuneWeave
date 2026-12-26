@@ -1,9 +1,6 @@
 package indi.mopelotus.musichud.bungeecord;
 
-import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.network.ProxyMessagePolicy;
-import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.RefreshMusicQueueMessage;
-import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.SyncCurrentPlayingMessage;
 import indi.mopelotus.musichud.platform.plugin.bungeecord.deployment.BungeeDeploymentGuard;
 import indi.mopelotus.musichud.platform.plugin.bungeecord.event.BungeeEventService;
 import indi.mopelotus.musichud.platform.plugin.bungeecord.network.BungeeNetworkManager;
@@ -17,9 +14,7 @@ import net.md_5.bungee.api.event.PlayerDisconnectEvent;
 import net.md_5.bungee.api.event.PluginMessageEvent;
 import net.md_5.bungee.api.event.ServerSwitchEvent;
 import net.md_5.bungee.api.plugin.Listener;
-import net.md_5.bungee.api.plugin.Plugin;
 import net.md_5.bungee.event.EventHandler;
-import java.util.List;
 import java.util.logging.Logger;
 
 public final class BungeeEventListener implements Listener {
@@ -56,13 +51,8 @@ public final class BungeeEventListener implements Listener {
         ProxiedPlayer player = event.getPlayer();
         networkManager.probeBackend(player);
         networkManager.afterBackendReady(player, 0, () -> {
-        if (!ServerPlayerRegistry.getInstance().contains(player.getUniqueId())) return;
-        var service = MusicPlayerServerService.getInstance();
-        var client = BungeePlayerProxy.of(player);
-        networkManager.sendToPlayer(client, new SyncCurrentPlayingMessage(
-                service.getCurrentPlaybackSession(), service.getNextIdleMusicDetail()));
-        networkManager.sendToPlayer(client, new RefreshMusicQueueMessage(service.getMusicQueue()));
-        service.sendUpdateAllIdlePlaySourcesMessageTo(List.of(client));
+            if (!ServerPlayerRegistry.getInstance().contains(player.getUniqueId())) return;
+            MusicPlayerServerService.getInstance().sendBackendSnapshot(BungeePlayerProxy.of(player));
         });
     }
 

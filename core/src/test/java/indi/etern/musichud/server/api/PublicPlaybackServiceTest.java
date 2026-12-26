@@ -10,7 +10,10 @@ import indi.mopelotus.musichud.network.payloads.S2CPayload;
 import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.PlaybackResourceFailureMessage;
 import indi.mopelotus.musichud.network.payloads.pushMessages.c2s.ResolvePlaybackResultMessage;
 import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.ResolvePlaybackRequestMessage;
+import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.RefreshMusicQueueMessage;
+import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.SyncCurrentPlayingMessage;
 import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.SwitchMusicMessage;
+import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.UpdateAllIdlePlaySourcesMessage;
 import indi.mopelotus.musichud.server.ServerPlayerRegistry;
 import indi.mopelotus.musichud.network.payloads.requestResponseCycle.RotateNextToPlayRequest;
 import indi.mopelotus.musichud.network.payloads.pushMessages.s2c.UpdateNextToPlayMessage;
@@ -219,6 +222,48 @@ class PublicPlaybackServiceTest {
         }
     }
 
+    @Test void backendSwitchCarriesTheRerolledPreviewAndFreezesTheQueue() throws Exception {
+        try (Harness h = new Harness()) {
+            var playing = h.startIdle(3);
+            var before = h.service.buildInitialStateFor(h.owner);
+            var request = new RotateNextToPlayRequest(playing.sessionId(), playing.sequence(), before.getPreviewRevision());
+            assertTrue(h.service.rotateNextToPlay(h.owner, request).extraData());
+            var state = h.service.buildInitialStateFor(h.owner);
+            h.sent.clear();
+            h.service.sendBackendSnapshot(h.owner);
+            assertEquals(3, h.sent.size());
+            var sync = assertInstanceOf(SyncCurrentPlayingMessage.class, h.sent.get(0));
+            assertSame(playing, sync.playbackSession());
+            assertEquals(state.getPreviewRevision(), sync.previewRevision());
+            assertTrue(sync.previewRevision() > 0);
+            assertSame(state.getNextIdle(), sync.nextIdle());
+            var queue = assertInstanceOf(RefreshMusicQueueMessage.class, h.sent.get(1));
+            assertInstanceOf(UpdateAllIdlePlaySourcesMessage.class, h.sent.get(2));
+            var track = MusicDetail.fromTuneWeave(8, "qq:track:8", "track", "Track", 60_000, Album.NONE, List.of());
+            h.service.pushMusicToQueue(track, new PusherInfo(h.owner.uuid(), h.owner.name()));
+            assertFalse(h.service.getMusicQueue().isEmpty());
+            assertTrue(queue.queue().isEmpty(), "Already sent queue must not follow later mutations");
+        }
+    }
+
+    @Test void delayedBackendSwitchRequiresTheRegisteredPhysicalConnectionEvenWhenStopped() {
+        try (Harness h = new Harness()) {
+            var replacement = new Player(h.listener.uuid(), "replacement");
+            h.service.sendBackendSnapshot(replacement);
+            assertTrue(h.sent.isEmpty());
+            ServerPlayerRegistry.getInstance().join(replacement);
+            try {
+                h.service.sendBackendSnapshot(h.listener);
+                assertTrue(h.sent.isEmpty());
+                h.service.sendBackendSnapshot(replacement);
+                assertEquals(3, h.sent.size());
+                assertFalse(h.syncSessions.remove().isActive());
+            } finally {
+                ServerPlayerRegistry.getInstance().leave(replacement);
+            }
+        }
+    }
+
     @Test
     void lateJoinAndResyncPreserveCurrentTimelineWithoutNewResolution() throws Exception {
         try (Harness h = new Harness()) {
@@ -320,6 +365,7 @@ class PublicPlaybackServiceTest {
         volatile Thread pusher;
         final BlockingQueue<PlaybackSession> syncSessions = new LinkedBlockingQueue<>();
         final BlockingQueue<PlaybackSession> listenerSessions = new LinkedBlockingQueue<>();
+        final List<S2CPayload> sent = new CopyOnWriteArrayList<>();
         final List<IdlePreview> previews = new CopyOnWriteArrayList<>();
         final List<UUID> resolvers = new CopyOnWriteArrayList<>();
         final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
@@ -371,6 +417,7 @@ class PublicPlaybackServiceTest {
 
         @Override
         public <T extends S2CPayload> void sendToPlayer(IPlayerClient player, T payload) {
+            sent.add(payload);
             if (payload instanceof ResolvePlaybackRequestMessage request) {
                 resolvers.add(player.getUUID());
                 if (failResolution) {
@@ -384,7 +431,7 @@ class PublicPlaybackServiceTest {
                     service.acceptPlaybackResolution(player, ResolvePlaybackResultMessage.success(
                             request.requestId(), request.revision(), new PlaybackResolution(track, resource)));
                 }
-            } else if (payload instanceof indi.mopelotus.musichud.network.payloads.pushMessages.s2c.SyncCurrentPlayingMessage sync) {
+            } else if (payload instanceof SyncCurrentPlayingMessage sync) {
                 syncSessions.add(sync.playbackSession());
             } else if (payload instanceof UpdateNextToPlayMessage update) {
                 previews.add(update.preview());
