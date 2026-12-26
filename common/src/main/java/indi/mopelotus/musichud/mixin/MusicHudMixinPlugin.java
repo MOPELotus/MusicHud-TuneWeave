@@ -30,6 +30,7 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
         targetClassName = targetClassName.replace('/', '.');
         // These implement this mod's Scene runtime, not a replacement for host internals.
         if (mixinClassName.endsWith(".UIManagerMixin")
+                || mixinClassName.endsWith(".UiFrameSwapMixin")
                 || mixinClassName.endsWith(".VulkanSampledCopyMixin")) return true;
         if (targetClassName.startsWith("icyllis.modernui.")
                 || targetClassName.startsWith("icyllis.arc3d.")) {

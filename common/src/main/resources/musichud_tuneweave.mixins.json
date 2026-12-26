@@ -19,6 +19,7 @@
     "GameRendererSceneAccessor",
     "GuiGraphicsSceneAccessor",
     "UIManagerMixin",
+    "UiFrameSwapMixin",
     "VulkanSampledCopyMixin",
     "CompanionFramerateMixin",
     "DynamicFpsCompanionMixin",
