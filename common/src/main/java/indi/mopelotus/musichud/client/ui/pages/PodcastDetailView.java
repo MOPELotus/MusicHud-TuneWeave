@@ -28,6 +28,7 @@ import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.utils.collections.ObservableSequencedSet;
 
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.*;
@@ -61,7 +62,8 @@ public final class PodcastDetailView extends LinearLayout implements RouterConta
         setOrientation(VERTICAL);
         subscriptionButton = PodcastMediaHeader.action(context,
                 source.subscribed() ? ".button.unsubscribe" : ".button.subscribe", v -> toggleSubscription());
-        header = new PodcastMediaHeader(context, ".text.programs.podcasts", false, subscriptionButton, this::refresh);
+        header = new PodcastMediaHeader(context, ".text.programs.podcasts", PlatformIconUtils.fromReference(source.reference()),
+                false, subscriptionButton, this::refresh);
         header.bind(source.name(), source.coverUrl(), metaText(source), source.description());
         addView(header, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         status = PodcastMediaHeader.status(context);

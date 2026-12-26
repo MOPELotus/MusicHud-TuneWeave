@@ -176,7 +176,13 @@ final class TuneWeaveAccountService {
         if (reference == null || reference.isBlank()) {
             return false;
         }
-        TuneWeavePlatform platform = TuneWeaveReference.platform(reference);
+        // Rendering a stale or unsupported playlist must not abort the rest of the list.
+        TuneWeavePlatform platform;
+        try {
+            platform = TuneWeaveReference.platform(reference);
+        } catch (IllegalArgumentException | TuneWeaveApiClient.TuneWeaveException invalidReference) {
+            return false;
+        }
         return reference.equals(favoritePlaylistReferences.get(favoriteKey(platform)));
     }
 
