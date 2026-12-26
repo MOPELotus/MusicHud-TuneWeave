@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.services.tuneweave;
 
 import com.google.gson.*;
+import indi.mopelotus.musichud.beans.user.SavedAccount;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.server.api.tuneweave.*;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ class AuthenticationBetaContractTest {
         final Queue<String> responses = new ArrayDeque<>();
         final List<String> paths = new ArrayList<>();
         final List<JsonObject> bodies = new ArrayList<>();
+        String savedUserId;
         Runnable beforeResponse = () -> {};
         final TuneWeaveGateway gateway;
         final TuneWeaveAuthenticationService auth;
@@ -24,7 +26,14 @@ class AuthenticationBetaContractTest {
                         case "getTuneWeaveBaseUrl" -> "http://127.0.0.1:7832";
                         case "getDefaultMusicPlatform" -> "migu";
                         case "getTuneWeaveCredential" -> credentials.getOrDefault(args[0], "");
-                        case "setTuneWeaveCredential", "storeLoginCredential", "storeLoginAccount" -> { credentials.put((String) args[0], (String) args[1]); yield null; }
+                        case "getSavedAccounts" -> savedUserId == null ? List.of()
+                                : List.of(new SavedAccount("selected", savedUserId, "", "", true));
+                        case "storeLoginAccount" -> {
+                            savedUserId = (String) args[2];
+                            credentials.put((String) args[0], (String) args[1]);
+                            yield null;
+                        }
+                        case "setTuneWeaveCredential", "storeLoginCredential" -> { credentials.put((String) args[0], (String) args[1]); yield null; }
                         case "clearTuneWeaveCredential" -> { credentials.remove(args[0]); yield null; }
                         case "save", "setDefaultMusicPlatform", "storeAccountProfile" -> null;
                         default -> throw new AssertionError(method.getName());
@@ -40,6 +49,76 @@ class AuthenticationBetaContractTest {
         void profile(String platform) { responses.add("{\"platform\":\"" + platform + "\",\"user_id\":\"42\",\"nickname\":\"User\",\"avatar_url\":\"https://example.test/a\",\"authenticated\":true}"); }
         void confirmed(String platform) { responses.add("{\"state\":\"confirmed\",\"caller_credential\":{\"format\":\"tuneweave_credential_v1\",\"platform\":\"" + platform + "\",\"value\":\"twc1_verified\"}}"); }
     }
+
+    private static final String QQ_SESSION = """
+            {"platform":"qq","user_id":"123456","authenticated":true,"nickname":null,"avatar_url":null}
+            """;
+    private static final String QQ_PROFILE = """
+            {"user":{"platform":"qq","id":"public-uin","ref":"qq:public-uin","name":"Music Fan",
+                     "avatar_url":"https://example.test/qq.png"}}
+            """;
+
+    @Test void qqMobileScanAndRestoreUseMusicIdForIdentityAndPublicProfileForDisplay() {
+        var f = new Fixture();
+        var attempt = f.auth.beginLogin(TuneWeavePlatform.QQ);
+        f.responses.add("""
+                {"transaction_id":"mobile-qr","url":"https://example.test/qr"}
+                """);
+        var qr = f.auth.startQrLogin(attempt, "mobile");
+        assertEquals("mobile", f.bodies.getFirst().get("login_type").getAsString());
+        f.responses.add("""
+                {"state":"scanned"}
+                """);
+        assertFalse(f.auth.pollQrLogin(qr).terminal());
+        assertTrue(f.credentials.isEmpty());
+
+        f.confirmed("qq");
+        f.responses.add(QQ_SESSION);
+        f.responses.add(QQ_PROFILE);
+        var confirmed = f.auth.pollQrLogin(qr);
+        assertEquals("confirmed", confirmed.state());
+        assertTrue(confirmed.profile().authenticated());
+        assertEquals("123456", confirmed.profile().userId());
+        assertEquals("123456", f.savedUserId);
+        assertEquals("Music Fan", confirmed.profile().nickname());
+        assertEquals("https://example.test/qq.png", confirmed.profile().avatarUrl());
+        assertEquals(List.of("/v1/auth/qr", "/v1/auth/qr/mobile-qr", "/v1/auth/qr/mobile-qr",
+                "/v1/auth/session", "/v1/account/profile"), f.paths);
+        assertTrue(f.auth.isCurrent(attempt));
+
+        f.responses.add(QQ_SESSION);
+        f.responses.add(QQ_PROFILE);
+        assertEquals(confirmed.profile(), f.auth.loadSession(TuneWeavePlatform.QQ));
+    }
+
+    @Test void qqProfileCannotOverridePlatformOrSelectedAccount() {
+        for (String profile : List.of(QQ_PROFILE.replace("\"qq\"", "\"netease\""),
+                QQ_PROFILE.replace("qq:public-uin", "qq:another-user"),
+                QQ_PROFILE.replace("qq:public-uin", "netease:public-uin"),
+                QQ_PROFILE.replace("\"ref\":\"qq:public-uin\",", ""),
+                QQ_PROFILE.replace("\"public-uin\"", "[\"public-uin\"]"),
+                QQ_PROFILE.replace("\"qq:public-uin\"", "[\"qq:public-uin\"]"),
+                QQ_PROFILE.replace("\"public-uin\"", "true").replace("qq:public-uin", "qq:true"),
+                QQ_PROFILE.replace("public-uin", "line\\nbreak"),
+                QQ_PROFILE.replace("public-uin", "x".repeat(513)))) {
+            var f = new Fixture();
+            f.responses.add(QQ_SESSION);
+            f.responses.add(profile);
+            f.credentials.put("qq", "twc1_previous");
+            f.savedUserId = "123456";
+            assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(TuneWeavePlatform.QQ));
+            assertNull(f.auth.cachedSession(TuneWeavePlatform.QQ));
+        }
+        var f = new Fixture();
+        f.credentials.put("qq", "twc1_previous");
+        f.savedUserId = "654321";
+        f.responses.add(QQ_SESSION);
+        f.responses.add(QQ_PROFILE);
+        assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(TuneWeavePlatform.QQ));
+        assertNull(f.auth.cachedSession(TuneWeavePlatform.QQ));
+        assertEquals("654321", f.savedUserId);
+    }
+
     @Test void passwordChallengesUseDedicatedRouteAndOnlyCommitConfirmedCredentials() {
         for (var platform : List.of(TuneWeavePlatform.KUWO, TuneWeavePlatform.MIGU)) {
             Fixture f = new Fixture(); var attempt = f.auth.beginLogin(platform);
