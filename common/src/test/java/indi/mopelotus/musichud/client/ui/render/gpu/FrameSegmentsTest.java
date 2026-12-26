@@ -15,6 +15,7 @@ class FrameSegmentsTest {
         assertTrue(frames.discardUnclaimed().isEmpty());
         // The UI starts B while the renderer is saving OpenGL state for A.
         frames.append("B background");
+        assertTrue(frames.swap(false).isEmpty());
         assertEquals(List.of("A background", "A page"), frames.take());
         assertTrue(frames.take().isEmpty());
         frames.append("B page");
