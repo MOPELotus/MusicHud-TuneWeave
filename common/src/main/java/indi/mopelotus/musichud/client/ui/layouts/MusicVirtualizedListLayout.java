@@ -6,8 +6,16 @@ import indi.mopelotus.musichud.beans.music.MusicDetail;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 import indi.mopelotus.musichud.client.ui.components.MusicListItem;
 
+import java.util.function.Consumer;
+import java.util.function.Function;
+
 public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetail, MusicListItem> {
     public MusicVirtualizedListLayout(Context context) {
+        this(context, MusicListFactory::createItem, item -> {});
+    }
+
+    public MusicVirtualizedListLayout(Context context, Function<ViewGroup, MusicListItem> create,
+                                      Consumer<MusicListItem> onBound) {
         super(context, new Adapter<>() {
             @Override
             public long idOf(MusicDetail item) {
@@ -16,7 +24,7 @@ public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetai
 
             @Override
             public MusicListItem createItem(ViewGroup parent) {
-                return MusicListFactory.createItem(parent);
+                return create.apply(parent);
             }
 
             @Override
@@ -29,6 +37,7 @@ public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetai
                 // MusicDetail equality only compares ids. A refresh can replace the metadata.
                 if (view.getMusicDetail() != null && view.getMusicDetail() != item) view.clearData();
                 view.bindData(item);
+                onBound.accept(view);
             }
 
             @Override
