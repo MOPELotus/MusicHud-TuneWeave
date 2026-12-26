@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class HudPresenter {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
+    private static final long LYRIC_DELAY_NANOS = 300_000_000L;
     private static final DateTimeFormatter LONG_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter SHORT_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("mm:ss");
     private static volatile HudPresenter instance;
@@ -114,17 +115,14 @@ public final class HudPresenter {
         String text = lyricLine == null ? "" : lyricLine.getText();
         String translatedText = lyricLine == null ? "" : lyricLine.getTranslatedText();
         long scrollMillis = -1;
-        long delayMillis = 0;
         if (lyricLine != null) {
             Duration duration = lyricLine.getDuration();
             if (duration == null && source.duration() != null)
                 duration = source.duration().minus(lyricLine.getStartTime());
             if (duration != null) scrollMillis = Math.max(0, (long) (duration.toMillis() * .75));
-            delayMillis = indi.mopelotus.musichud.client.utils.lyrics.LyricTiming.delayMillis(
-                    source.playedAt(java.time.ZonedDateTime.now()), lyricLine.getStartTime());
         }
         scheduleLyricLines(new ScrollingLyricLineRenderer.Line(lyricLine, text, scrollMillis),
-                new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, scrollMillis), source, delayMillis);
+                new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, scrollMillis), source);
     }
 
     public void close() {
@@ -318,11 +316,10 @@ public final class HudPresenter {
     }
 
     private void scheduleLyricLines(ScrollingLyricLineRenderer.Line line1, ScrollingLyricLineRenderer.Line line2,
-                                    NowPlayingInfo.PlaybackSnapshot source, long delayMillis) {
+                                    NowPlayingInfo.PlaybackSnapshot source) {
         synchronized (lyricLock) {
             if (closed || !sameSession(source, nowPlayingInfo.snapshot())) return;
-            lyricQueue.add(new QueuedLyric(line1, line2, System.nanoTime()
-                    + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(delayMillis), lyricGeneration.get(), source));
+            lyricQueue.add(new QueuedLyric(line1, line2, System.nanoTime(), lyricGeneration.get(), source));
         }
         if (lyricWorkerRunning.compareAndSet(false, true)) {
             MusicHud.EXECUTOR.execute(this::drainLyricQueue);
@@ -336,7 +333,7 @@ public final class HudPresenter {
         try {
             QueuedLyric queued;
             while ((queued = lyricQueue.poll()) != null) {
-                long remaining = queued.enqueueNanos() - System.nanoTime();
+                long remaining = queued.enqueueNanos() + LYRIC_DELAY_NANOS - System.nanoTime();
                 if (remaining > 0) {
                     try {
                         //noinspection BusyWait

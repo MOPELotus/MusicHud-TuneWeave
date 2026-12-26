@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 import javax.tools.ToolProvider;
 import java.net.URL;
@@ -59,6 +60,13 @@ class HudLyricPublicationTest {
                 import java.util.concurrent.*;
                 import java.util.concurrent.atomic.*;
                 public final class HudPresenter {
+                    public static long clockNanos, requestedSleepNanos;
+                    public static boolean blockSleep;
+                    public static long nanoTime() { return clockNanos; }
+                    public static void sleep(long millis, int nanos) throws InterruptedException {
+                        requestedSleepNanos = TimeUnit.MILLISECONDS.toNanos(millis) + nanos;
+                        if (blockSleep) Thread.sleep(TimeUnit.MINUTES.toMillis(1));
+                    }
                     public final NowPlayingInfo nowPlayingInfo=new NowPlayingInfo();
                     public final ConcurrentLinkedQueue<QueuedLyric> lyricQueue=new ConcurrentLinkedQueue<>();
                     public final AtomicBoolean lyricWorkerRunning=new AtomicBoolean();
@@ -93,16 +101,40 @@ class HudLyricPublicationTest {
         ClassNode shell = new ClassNode();
         new ClassReader(Files.readAllBytes(shellFile)).accept(shell, 0);
         Set<String> methods = Set.of("sameSession", "scheduleLyricLines", "drainLyricQueue", "invalidateLyrics");
-        production.methods.stream().filter(method -> methods.contains(method.name)).forEach(shell.methods::add);
+        production.methods.stream().filter(method -> methods.contains(method.name)).forEach(method -> {
+            // Control only elapsed time and sleep. Scheduling, retirement and publication are production code.
+            for (var instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && (
+                        call.owner.equals("java/lang/System") && call.name.equals("nanoTime")
+                        || call.owner.equals("java/lang/Thread") && call.name.equals("sleep"))) {
+                    call.owner = shell.name;
+                }
+            }
+            shell.methods.add(method);
+        });
         ClassWriter writer = new ClassWriter(0);
         shell.accept(writer);
         Files.write(shellFile, writer.toByteArray());
     }
 
+    @Test void lyricDelayRunsFromEnqueueAndDoesNotAccumulateWhenTheWorkerStartsLate() throws Exception {
+        for (long elapsed : new long[]{0, 175, 300, 900}) {
+            try (Scene scene = new Scene()) {
+                scene.schedule("line");
+                var type = scene.presenter.getClass();
+                type.getField("clockNanos").setLong(null, TimeUnit.MILLISECONDS.toNanos(elapsed));
+                scene.tasks().remove().run();
+                assertEquals(TimeUnit.MILLISECONDS.toNanos(Math.max(0, 300 - elapsed)),
+                        type.getField("requestedSleepNanos").getLong(null));
+                assertEquals(1, scene.count("publications"));
+            }
+        }
+    }
+
     @Test void queuedPublicationRejectsChangedSessionAndClose() throws Exception {
         for (boolean close : new boolean[]{false, true}) {
             try (Scene scene = new Scene()) {
-                scene.schedule("old", 0);
+                scene.schedule("old");
                 if (close) scene.presenter.getClass().getField("closed").setBoolean(scene.presenter, true);
                 else scene.switchSession();
                 scene.tasks().remove().run();
@@ -113,9 +145,9 @@ class HudLyricPublicationTest {
 
     @Test void retirementRejectsQueuedLineEvenWhenTrackIdentityIsUnchanged() throws Exception {
         try (Scene scene = new Scene()) {
-            scene.schedule("old", 0);
+            scene.schedule("old");
             scene.invalidate();
-            scene.schedule("new", 0);
+            scene.schedule("new");
             scene.tasks().remove().run();
             assertEquals(1, scene.count("clears"));
             assertEquals(1, scene.count("publications"));
@@ -125,15 +157,18 @@ class HudLyricPublicationTest {
 
     @Test void retirementWakesAnObsoleteDeadlineBeforePublishingNewTrack() throws Exception {
         try (Scene scene = new Scene()) {
-            scene.schedule("old", TimeUnit.MINUTES.toMillis(1));
+            var block = scene.presenter.getClass().getField("blockSleep");
+            block.setBoolean(null, true);
+            scene.schedule("old");
             Thread worker = Thread.ofPlatform().daemon().start(scene.tasks().remove());
             try {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
                 while (worker.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) Thread.onSpinWait();
                 assertEquals(Thread.State.TIMED_WAITING, worker.getState());
+                block.setBoolean(null, false);
                 scene.invalidate();
                 scene.switchSession();
-                scene.schedule("new", 0);
+                scene.schedule("new");
                 worker.join(1000);
                 assertFalse(worker.isAlive(), "The old track's deadline blocked the new track");
                 while (!scene.tasks().isEmpty()) scene.tasks().remove().run();
@@ -153,13 +188,13 @@ class HudLyricPublicationTest {
             presenter = loadClass(PRESENTER).getConstructor().newInstance();
             info = presenter.getClass().getField("nowPlayingInfo").get(presenter);
         }
-        void schedule(String text, long delay) throws Exception {
+        void schedule(String text) throws Exception {
             Class<?> line = loadClass(LINE);
             Object value = line.getConstructor(String.class).newInstance(text);
             Object snapshot = info.getClass().getMethod("snapshot").invoke(info);
-            var method = presenter.getClass().getDeclaredMethod("scheduleLyricLines", line, line, snapshot.getClass(), long.class);
+            var method = presenter.getClass().getDeclaredMethod("scheduleLyricLines", line, line, snapshot.getClass());
             method.setAccessible(true);
-            method.invoke(presenter, value, value, snapshot, delay);
+            method.invoke(presenter, value, value, snapshot);
         }
         void invalidate() throws Exception { presenter.getClass().getMethod("invalidateLyrics").invoke(presenter); }
         void switchSession() throws Exception {

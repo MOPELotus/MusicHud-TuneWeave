@@ -63,11 +63,13 @@ class HudResourcePresetsTest {
         Files.writeString(dir.resolve("local.json"), local.json().toString());
         var early = new HudPresetRepository(dir, current(), true);
         assertFalse(early.ready());
+        assertTrue(early.isFallback("horizontal", early.effective("horizontal").uuid()));
         assertNull(early.info(PARENT));
         assertSame(early.resolve(DEFAULT_UUID).result(), early.load(PARENT));
 
         var ready = new HudPresetRepository(dir, catalog(), true);
         assertTrue(ready.ready());
+        assertFalse(ready.isFallback("horizontal", ready.effective("horizontal").uuid()));
         assertSame(ready.resolve(PARENT).result(), ready.load(PARENT));
         assertTrue(ready.load(CHILD_ID).issues().stream()
                 .anyMatch(issue -> issue.message().contains("Missing preset " + CHILD_ID)));
