@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 
 /**
@@ -26,6 +27,9 @@ final class SharedImageBitmaps {
             .weigher((Weigher<String, SourceEntry>) (key, entry) -> entry.weightBytes())
             .build();
     private final ImageRequests<String, SourceEntry> decodes = new ImageRequests<>();
+    private final AtomicLong cacheHits = new AtomicLong();
+    private final AtomicLong cacheDecodes = new AtomicLong();
+    private final AtomicLong cacheDerivations = new AtomicLong();
     private volatile boolean stopped;
     private final Object lifecycle = new Object();
 
@@ -40,17 +44,21 @@ final class SharedImageBitmaps {
         }
         if (cached != null) {
             synchronized (cached) {
+                cacheHits.incrementAndGet();
                 return CompletableFuture.completedFuture(borrow(url, cached, requestW, requestH, squareCrop));
             }
         }
-        return decodes.get(url, () -> decode.apply(url, CANONICAL_MAX).thenApply(bitmap -> {
-            SourceEntry loaded = new SourceEntry();
-            loaded.pixelArt = ImageSampling.isPixelArt(bitmap);
-            loaded.canonical = ImageDownscale.resize(bitmap, CANONICAL_MAX, CANONICAL_MAX, false);
-            loaded.canonicalBytes = (long) loaded.canonical.getWidth() * loaded.canonical.getHeight() * 4;
-            publish(url, loaded);
-            return loaded;
-        })).thenApply(entry -> {
+        return decodes.get(url, () -> {
+            cacheDecodes.incrementAndGet();
+            return decode.apply(url, CANONICAL_MAX).thenApply(bitmap -> {
+                SourceEntry loaded = new SourceEntry();
+                loaded.pixelArt = ImageSampling.isPixelArt(bitmap);
+                loaded.canonical = ImageDownscale.resize(bitmap, CANONICAL_MAX, CANONICAL_MAX, false);
+                loaded.canonicalBytes = (long) loaded.canonical.getWidth() * loaded.canonical.getHeight() * 4;
+                publish(url, loaded);
+                return loaded;
+            });
+        }).thenApply(entry -> {
             synchronized (entry) {
                 if (stopped) throw new CancellationException("Artwork is shutting down");
                 return borrow(url, entry, requestW, requestH, squareCrop);
@@ -69,6 +77,7 @@ final class SharedImageBitmaps {
         Bitmap derived = entry.derived.get(key);
         if (derived != null && !derived.isClosed()) return derived;
         derived = ImageDownscale.derive(canonical, minW, minH, squareCrop);
+        cacheDerivations.incrementAndGet();
         entry.derived.put(key, derived);
         while (entry.derived.size() > MAX_DERIVED_VARIANTS) {
             Iterator<DerivedKey> eldest = entry.derived.keySet().iterator();
@@ -90,6 +99,11 @@ final class SharedImageBitmaps {
         }
     }
 
+    /** No per-entry locks on the render thread. The initial full-size decode never needs promotion. */
+    String describeCache(long uiUploads) {
+        return " | img: urls=" + sources.size() + " hit=" + cacheHits.get() + " decode=" + cacheDecodes.get()
+                + " promote=0 filter=" + cacheDerivations.get() + " ui=" + uiUploads;
+    }
 
     boolean isPixelArt(String url) {
         SourceEntry entry = sources.getIfPresent(url);
