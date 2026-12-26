@@ -193,6 +193,14 @@ final class TuneWeaveEntityMapper {
                 scopeForReference(removed.getSourceRef()), removed.getSourceRef()));
     }
 
+    // The request supplies the ID namespace, but cache lookups use the returned reference.
+    // Check both agree before creating nested entries or touching any account's cache.
+    private static void requireResourcePlatform(TuneWeavePlatform platform, String reference) {
+        if (!reference.startsWith(platform.apiName() + ":") || TuneWeaveReference.id(reference).isBlank()) {
+            throw new IllegalArgumentException("Missing or mismatched TuneWeave resource identifier");
+        }
+    }
+
     Playlist toPlaylist(TuneWeavePlatform platform, JsonObject object) {
         return toPlaylist(platform, object, true);
     }
@@ -201,6 +209,10 @@ final class TuneWeaveEntityMapper {
         String reference = string(object, "ref");
         if (reference == null || reference.isBlank()) reference = string(object, "reference");
         if (reference == null || reference.isBlank()) return Playlist.EMPTY;
+        if (!reference.equals("account:favorite_tracks:" + platform.apiName())
+                && !(platform == TuneWeavePlatform.BILIBILI && TuneWeaveReference.isBilibiliFavoritesPlaceholder(reference))) {
+            requireResourcePlatform(platform, reference);
+        }
 
         JsonObject creatorObject = object.has("creator") && object.get("creator").isJsonObject()
                 ? object.getAsJsonObject("creator") : new JsonObject();
@@ -275,8 +287,8 @@ final class TuneWeaveEntityMapper {
         requireCurrentContext();
         String reference = string(object, "ref", string(object, "reference", ""));
         if (reference.isBlank()) return Album.NONE;
-        if (track != null && (reference.length() > 512 || !reference.startsWith(platform.apiName() + ":")
-                || TuneWeaveReference.id(reference).isBlank())) {
+        requireResourcePlatform(platform, reference);
+        if (track != null && reference.length() > 512) {
             throw new IllegalArgumentException("Invalid track album reference");
         }
         LinkedHashSet<Artist> albumArtists = new LinkedHashSet<>();
@@ -332,6 +344,7 @@ final class TuneWeaveEntityMapper {
     synchronized Artist toArtist(TuneWeavePlatform platform, JsonObject object) {
         requireCurrentContext();
         String reference = string(object, "ref", string(object, "reference", ""));
+        if (!reference.isBlank()) requireResourcePlatform(platform, reference);
         String name = string(object, "name", reference);
         Artist artist = new Artist(stableId(platform,
                 "artist:" + (reference.isBlank() ? name : reference)), name,
@@ -353,6 +366,7 @@ final class TuneWeaveEntityMapper {
         JsonObject object = mergeSnapshot(input);
         String reference = string(object, "ref", string(object, "reference", ""));
         if (reference.isBlank()) return MusicDetail.NONE;
+        requireResourcePlatform(platform, reference);
 
         List<Artist> trackArtists = new ArrayList<>();
         JsonElement artistData = object.get("artists");
@@ -412,7 +426,8 @@ final class TuneWeaveEntityMapper {
     }
     TuneWeaveCloudTrack toCloudTrack(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", "");
-        if (!reference.startsWith(platform.apiName() + ":") || reference.length() > 512)
+        requireResourcePlatform(platform, reference);
+        if (reference.length() > 512)
             throw new IllegalArgumentException("Invalid cloud reference");
         JsonObject trackData = object.has("track") && object.get("track").isJsonObject()
                 ? object.getAsJsonObject("track") : object;
@@ -430,6 +445,7 @@ final class TuneWeaveEntityMapper {
 
     TuneWeavePodcast toPodcast(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", string(object, "reference", ""));
+        requireResourcePlatform(platform, reference);
         JsonObject creator = unwrap(object.get("creator"));
         return new TuneWeavePodcast(reference, string(object, "name", reference),
                 string(object, "description", ""), string(object, "cover_url", ""),
@@ -441,6 +457,7 @@ final class TuneWeaveEntityMapper {
 
     TuneWeavePodcastEpisode toPodcastEpisode(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", string(object, "reference", ""));
+        requireResourcePlatform(platform, reference);
         JsonObject creator = unwrap(object.get("creator"));
         JsonObject audio = unwrap(object.get("audio"));
         return new TuneWeavePodcastEpisode(reference,
@@ -467,6 +484,7 @@ final class TuneWeaveEntityMapper {
     TuneWeaveRadioStation toRadioStation(
             TuneWeavePlatform platform, JsonObject object, String fallbackCategory) {
         String reference = string(object, "ref", string(object, "reference", ""));
+        requireResourcePlatform(platform, reference);
         return new TuneWeaveRadioStation(reference,
                 string(object, "name", reference), string(object, "description", ""),
                 string(object, "cover_url", ""), string(object, "category", fallbackCategory),
@@ -477,6 +495,7 @@ final class TuneWeaveEntityMapper {
     MusicDetail toVideoTrack(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", string(object, "reference", ""));
         if (reference.isBlank()) return MusicDetail.NONE;
+        requireResourcePlatform(platform, reference);
         JsonObject snapshot = object.has("snapshot") && object.get("snapshot").isJsonObject()
                 ? object.getAsJsonObject("snapshot") : new JsonObject();
         List<Artist> creators = ItemMapping.map("video artists", videoCreatorInfos(object, snapshot),
@@ -493,8 +512,9 @@ final class TuneWeaveEntityMapper {
         return result;
     }
 
-    TuneWeaveVideo toVideoInfo(JsonObject object) {
+    TuneWeaveVideo toVideoInfo(TuneWeavePlatform platform, JsonObject object) {
         String reference = string(object, "ref", "");
+        requireResourcePlatform(platform, reference);
         List<TuneWeaveVideoCreator> creators =
                 videoCreatorInfos(object, new JsonObject());
         JsonObject extensions = object.has("extensions") && object.get("extensions").isJsonObject()
