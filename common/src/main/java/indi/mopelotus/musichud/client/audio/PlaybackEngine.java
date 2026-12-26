@@ -71,7 +71,13 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
     private volatile AudioDecoder currentDecoder;
     private volatile AudioPlaybackInfo audioInfo;
 
-    AudioPlaybackInfo audioInfo() { return audioInfo; }
+    /** A replay and a resource refresh both publish a new canonical detail, even with the same song ID. */
+    AudioPlaybackInfo audioInfo(MusicDetail expected) {
+        PlaybackSession owner = currentPlaybackSession;
+        if (!owner.isActive() || owner.musicDetail() != expected) return null;
+        AudioPlaybackInfo info = audioInfo;
+        return !disposed && owner == currentPlaybackSession ? info : null;
+    }
     private final PlaybackDecoderSlot decoderSlot = new PlaybackDecoderSlot();
     private final PlaybackStartGate startGate = new PlaybackStartGate();
     private final PcmPlaybackBuffer pcm = new PcmPlaybackBuffer(AUDIO_BUFFER_CAPACITY);
@@ -143,6 +149,11 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Public playback session is not active"));
         }
+        // A starter can pass the handoff check, then lose this engine's monitor to a later revision.
+        PlaybackSession previous = session();
+        if (previous.isActive() && previous.supersedes(playbackSession)) {
+            return CompletableFuture.failedFuture(new CancellationException("Playback revision was superseded"));
+        }
         earlyEofRecovery.activate(playbackSession.sessionId());
         boolean newSession = !playbackSession.sessionId().equals(currentPlaybackSession.sessionId());
         if (newSession || !playbackSession.resourceInfo().getResolvedTrackReference().equals(currentPlaybackSession.resourceInfo().getResolvedTrackReference())) {
@@ -209,10 +220,11 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         downloadFuture = new CompletableFuture<>();
         playingFuture = new CompletableFuture<>();
         CompletableFuture<?> download = downloadFuture;
+        PlaybackDownloadProgress progress = new PlaybackDownloadProgress();
         downloadThreadFuture = MusicHud.EXECUTOR.submit(() -> {
             Thread.currentThread().setName("MHWorker-Downloader");
             try {
-                downloadAudioWithRetry(startTime != null, ready, generation);
+                downloadAudioWithRetry(startTime != null, ready, generation, progress);
             } catch (Exception error) {
                 synchronized (this) {
                     if (generation != playbackGeneration.get() || download != downloadFuture) return;
@@ -230,13 +242,14 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         ready.thenRun(() -> {
             synchronized (this) {
                 if (generation != playbackGeneration.get() || download != downloadFuture || disposed) return;
-                playThreadFuture = MusicHud.EXECUTOR.submit(() -> playAudio(started, generation));
+                playThreadFuture = MusicHud.EXECUTOR.submit(() -> playAudio(started, generation, progress));
             }
         });
         return started;
     }
 
-    private void playAudio(CompletableFuture<ZonedDateTime> started, long generation) {
+    private void playAudio(CompletableFuture<ZonedDateTime> started, long generation,
+                           PlaybackDownloadProgress progress) {
         CompletableFuture<?> playing;
         PcmPlaybackController controller;
         synchronized (this) {
@@ -269,6 +282,11 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                             && currentDecoder != null && currentDecoder.hasDownmixedChannels())
                         throw new IllegalStateException("The source layout cannot be rendered as discrete multichannel audio");
                     result = controller.tick(position, outputMode, gain, muted);
+                    if (began) {
+                        var token = pcm.token();
+                        progress.observePlayback(result == PcmPlaybackController.Result.BUFFERING
+                                && !downloadFuture.isDone() && !pcm.finished(token) && pcm.empty(token));
+                    }
                     switch (result) {
                         case PLAYING -> {
                             // Local playback starts its timeline with actual output,
@@ -349,7 +367,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
     @SuppressWarnings("BusyWait")
     private void downloadAudioWithRetry(boolean forceSync,
                                         CompletableFuture<Void> downloadInitializedFuture,
-                                        long generation) {
+                                        long generation, PlaybackDownloadProgress progress) {
         CompletableFuture<?> currentPlayingFuture = playingFuture;
         CompletableFuture<?> currentDownloadFuture = downloadFuture;
         PcmPlaybackBuffer.Token decoderToken = pcm.token();
@@ -412,11 +430,11 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     audioInfo = AudioPlaybackInfo.capture(currentMusicDetail, musicResourceInfo, decoder);
                     playedBytes = 0;
                     decoderToken = pcm.reset(generation);
+                    progress.reset();
                     downloadInitializedFuture.complete(null);
                     if (status.get() != Status.ERROR && status.get() != Status.RETRYING) setStatus(Status.BUFFERING);
                 }
 
-                PlaybackDownloadProgress progress = new PlaybackDownloadProgress();
                 if (forceSyncInternal) {
                     syncPlaying(currentDownloadFuture, decoder, generation, progress, decoderToken);
                 }
@@ -426,7 +444,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                 int initialBuffers = 0;
                 while (!currentDownloadFuture.isDone() && currentDownloadFuture == downloadFuture && initialBuffers < BUFFER_COUNT * 2) {
                     progress.beforeRead(pcm.empty(decoderToken));
-                    byte[] audioData = decoder.readChunk(BUFFER_SIZE);
+                    byte[] audioData = progress.read(() -> decoder.readChunk(BUFFER_SIZE));
                     if (audioData == null) break;
                     if (currentDownloadFuture.isDone() || currentDownloadFuture != downloadFuture) break;
 
@@ -445,7 +463,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     syncPlaying(currentDownloadFuture, decoder, generation, progress, decoderToken);
 
                     progress.beforeRead(pcm.empty(decoderToken));
-                    byte[] audioData = decoder.readChunk(BUFFER_SIZE);
+                    byte[] audioData = progress.read(() -> decoder.readChunk(BUFFER_SIZE));
                     if (audioData == null) break;
 
                     if (currentPlayingFuture.isDone() || currentDownloadFuture != downloadFuture) break;
@@ -577,7 +595,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         while (!download.isDone() && download == downloadFuture && generation == playbackGeneration.get()) {
             long remaining = targetFrames - playedBytes / frameSize;
             if (remaining <= 0) return;
-            if (PlaybackSeekPolicy.advance(decoder, playedBytes / frameSize, targetFrames)) {
+            if (progress.read(() -> PlaybackSeekPolicy.advance(decoder, playedBytes / frameSize, targetFrames))) {
                 synchronized (this) {
                     if (generation != playbackGeneration.get() || download != downloadFuture) return;
                     playedBytes = Math.multiplyExact(targetFrames, frameSize);
@@ -587,7 +605,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
             // Do not decode an unbounded allocation after a long pause, and never request a partial frame.
             long request = Math.min(remaining, BUFFER_SIZE / frameSize) * frameSize;
             progress.beforeRead(pcm.empty(token));
-            byte[] chunk = decoder.readChunk(request);
+            byte[] chunk = progress.read(() -> decoder.readChunk(request));
             if (chunk == null) return;
             synchronized (this) {
                 if (generation != playbackGeneration.get() || download != downloadFuture) return;
