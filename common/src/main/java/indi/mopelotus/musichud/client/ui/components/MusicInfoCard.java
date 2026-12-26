@@ -24,6 +24,8 @@ import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -36,6 +38,8 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
  */
 @Getter
 public class MusicInfoCard extends ViewGroup {
+    private static final DateTimeFormatter TIME_WITH_HOUR = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter TIME_WITHOUT_HOUR = DateTimeFormatter.ofPattern("mm:ss");
     private MusicDetail boundMusic;
     private final icyllis.modernui.widget.ImageView platformIcon;
     private static final int COMPACT_COVER_DP = 58;
@@ -370,15 +374,20 @@ public class MusicInfoCard extends ViewGroup {
         float progress = duration == 0 ? 0 : Math.min(1f, (float) elapsed / duration);
         progressBar.setProgressFraction(progress);
         if (refreshText) {
-            playedTimeText.setText(formatTime(elapsed));
-            totalTimeText.setText(formatTime(duration));
+            playedTimeText.setText(formatTime(elapsed, duration));
+            totalTimeText.setText(formatTime(duration, duration));
         }
     }
 
-    private static String formatTime(long millis) {
+    static String formatTime(long millis, long durationMillis) {
         long seconds = millis / 1000;
-        return seconds >= 3600 ? String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                : String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+        // Keep both labels at the same precision throughout a long track, including its first hour.
+        DateTimeFormatter formatter = durationMillis >= 3_600_000 ? TIME_WITH_HOUR : TIME_WITHOUT_HOUR;
+        if (seconds >= 86_400) {
+            // LocalTime wraps at midnight for long recordings.
+            return String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        }
+        return formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds));
     }
 
     private static boolean isPodcastOrRadio(MusicDetail music) {
