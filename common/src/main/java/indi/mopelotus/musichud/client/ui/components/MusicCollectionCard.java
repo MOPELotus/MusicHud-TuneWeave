@@ -1,6 +1,5 @@
 package indi.mopelotus.musichud.client.ui.components;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.ShapeDrawable;
@@ -54,10 +53,12 @@ public class MusicCollectionCard extends LinearLayout {
     private TextView albumTypeView;
 
     private final LinearLayout content;
+    private final FlexWrapLayout row1;
+    private final LinearLayout row2;
     private final int albumSize;
     private final boolean isPrivatePlaylistToUser;
     private int backgroundPadding = dp(6);
-    private int imageCornerRadius = dp(8);
+    private int imageCornerRadius = dp(4);
 
     public MusicCollectionCard(Context context, MusicCollection musicCollection) {
         this(context, musicCollection, musicCollection.getPusherInfo(), 0);
@@ -67,17 +68,19 @@ public class MusicCollectionCard extends LinearLayout {
         super(context);
         this.musicCollection = musicCollection;
 
-        setOrientation(VERTICAL);
+        this.albumSize = albumSize > 0 ? albumSize : dp(160);
 
-        LayoutParams params = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        setLayoutParams(params);
+        setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER);
+        setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         imageView = new UrlImageView(context);
-        this.albumSize = albumSize > 0 ? albumSize : dp(160);
-        LayoutParams imageParams = new LinearLayout.LayoutParams(this.albumSize, this.albumSize);
-        imageParams.setMargins(0, 0, 0, dp(4));
+        LayoutParams imageParams = new LinearLayout.LayoutParams(this.albumSize, this.albumSize, 0);
+        imageParams.gravity = Gravity.CENTER;
         imageView.setAspectRatio(1);
         addView(imageView, imageParams);
+
+        addView(new View(context), new LinearLayout.LayoutParams(dp(8), dp(4), 0));
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override
@@ -100,14 +103,13 @@ public class MusicCollectionCard extends LinearLayout {
         });
         content = new LinearLayout(context);
         content.setOrientation(VERTICAL);
-        addView(content);
-        imageView.setCornerRadius(dp(8));
+        addView(content, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1f));
 
-        FlexWrapLayout row1 = new FlexWrapLayout(context);
+        row1 = new FlexWrapLayout(context);
         row1.setLineGravity(Gravity.TOP);
         content.addView(row1, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        LinearLayout row2 = new LinearLayout(context);
+        row2 = new LinearLayout(context);
         row2.setOrientation(HORIZONTAL);
         row2.setBaselineAligned(false);
         row2.setGravity(Gravity.TOP);
@@ -192,6 +194,7 @@ public class MusicCollectionCard extends LinearLayout {
         nameView.setTextColor(Theme.NORMAL_TEXT_COLOR);
         nameView.setSingleLine(false);
         nameView.setMaxLines(4);
+        nameView.setMinLines(2);
         isPrivatePlaylistToUser =
                 musicCollection instanceof Playlist playlist && playlist.getPrivacy() == Privacy.PRIVATE
                         && !playlist.getCreator().equals(ProfileConfigData.getInstance().getProfile());
@@ -203,7 +206,7 @@ public class MusicCollectionCard extends LinearLayout {
         if (pusherInfo == null || pusherInfo.equals(PusherInfo.EMPTY)
                 || (localPlayer != null && pusherInfo.getPlayerUUID().equals(localPlayer.getUUID()))) {
             buttons.addView(new IdlePlaySourceWidget(context, musicCollection, dp(22)),
-                    new LayoutParams(WRAP_CONTENT, dp(22)));
+                    new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
             if (musicCollection instanceof Playlist playlist
                     && tuneWeave.supportsFavoriteIntelligence(playlist)) {
@@ -217,6 +220,7 @@ public class MusicCollectionCard extends LinearLayout {
             PusherWidget pusherRow = new PusherWidget(context);
             pusherRow.bind(pusherInfo);
             buttons.addView(pusherRow, new LayoutParams(dp(22), dp(22)));
+            backgroundFactory.applyBackgroundTo(pusherRow);
         }
 
         if (!isPrivatePlaylistToUser) {
@@ -264,27 +268,33 @@ public class MusicCollectionCard extends LinearLayout {
 
     @Override
     public void setOrientation(int orientation) {
+        //noinspection MagicConstant
         super.setOrientation(orientation);
-        if (content != null) applyContentMetrics();
+        applyContentMetrics();
     }
 
+    /**
+     * Vertical pins the card to the image width so rows wrap instead of widening it; horizontal
+     * keeps a wrapping card and lets the content fill at least the image height.
+     */
     private void applyContentMetrics() {
-        boolean horizontal = getOrientation() == HORIZONTAL;
-        var imageParams = new LayoutParams(albumSize, albumSize);
-        imageParams.setMargins(0, 0, horizontal ? dp(8) : 0, horizontal ? 0 : dp(4));
-        imageParams.gravity = Gravity.CENTER_VERTICAL;
-        imageView.setLayoutParams(imageParams);
-        content.setMinimumHeight(horizontal ? albumSize : dp(54));
-        content.setLayoutParams(new LayoutParams(horizontal ? 0 : albumSize, WRAP_CONTENT, horizontal ? 1 : 0));
-        nameView.setMaxWidth(horizontal ? Integer.MAX_VALUE : albumSize);
-        nameView.setMinLines(horizontal ? 1 : 2);
-        nameView.setMaxLines(horizontal ? 2 : 4);
-        nameView.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
-        if (horizontal != (content.getChildAt(0) == nameView.getParent())) {
-            View first = content.getChildAt(0);
-            content.removeViewAt(0);
-            content.addView(first, 1);
+        if (content == null) {
+            return;
         }
+        boolean horizontal = getOrientation() == HORIZONTAL;
+        content.setMinimumWidth(horizontal ? 0 : albumSize);
+        content.setMinimumHeight(horizontal ? albumSize : dp(54));
+        content.removeAllViews();
+        if (horizontal) {
+            content.addView(row2);
+            content.addView(row1);
+        } else {
+            content.addView(row1);
+            content.addView(row2);
+        }
+        setLayoutParams(new LayoutParams(
+                horizontal ? WRAP_CONTENT : albumSize + 2 * (backgroundPadding + dp(1)),
+                WRAP_CONTENT));
     }
 
     private static String playlistIcon(Playlist playlist) {
