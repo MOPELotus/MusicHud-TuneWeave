@@ -18,32 +18,25 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 public class AccountBaseView extends LinearLayout {
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
     @Getter
     static volatile AccountBaseView instance;
     private AccountView accountView;
 
     public AccountBaseView(Context context) {
         super(context);
-        try {
-            instance = this;
-            var baseParams = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
-            setLayoutParams(baseParams);
-            setOrientation(LinearLayout.HORIZONTAL);
+        setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        setOrientation(LinearLayout.HORIZONTAL);
+    }
 
-            addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View v) {
-                    instance = AccountBaseView.this;
-                }
-                @Override public void onViewDetachedFromWindow(View v) {
-                    if (instance == AccountBaseView.this) instance = null;
-                }
-            });
-            refresh();
-        } catch (Exception e) {
-            instance = null;
-            throw e;
-        }
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refresh();
+        instance = this;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (instance == this) instance = null;
+        super.onDetachedFromWindow();
     }
 
     /** A different account store invalidates the current login form even when both stores are empty. */
@@ -59,6 +52,7 @@ public class AccountBaseView extends LinearLayout {
 
     public void refreshFromSession(boolean finishAccountFlow) {
         Context context = getContext();
+        ClientConfig clientConfig = ClientConfig.getInstance();
         boolean enabled = clientConfig.getEnable();
 
         boolean available = enabled && (MusicHud.getConnectStatus() == MusicHud.ConnectStatus.CONNECTED

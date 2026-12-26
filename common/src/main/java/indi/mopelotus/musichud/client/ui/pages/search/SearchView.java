@@ -68,7 +68,7 @@ public class SearchView extends FrameLayout {
     private EditText searchTextInput;
     private PlatformDropdown platformSelector;
     private SearchResultTabPage searchResultTabPage;
-    private final ScopedViewTasks capabilities = ClientViewTasks.create();
+    private ScopedViewTasks capabilities;
     private Unregister loginChanges;
     private SearchType restoreType;
     private TextView capabilityStatus;
@@ -78,12 +78,15 @@ public class SearchView extends FrameLayout {
 
     public SearchView(Context context) {
         super(context);
-        instance = this;
-        refresh();
     }
 
     public void refresh() {
         if (isAttachedToWindow()) capabilities.attach();
+        rebuildContent();
+        if (isAttachedToWindow()) loadSearchCapabilities();
+    }
+
+    private void rebuildContent() {
         cancelSearches();
         Context context = getContext();
         removeAllViews();
@@ -166,8 +169,6 @@ public class SearchView extends FrameLayout {
             restoreType = null;
             loadSearchCapabilities();
         });
-        if (isAttachedToWindow()) loadSearchCapabilities();
-
     }
 
     void showSearchHint(CharSequence category) {
@@ -191,6 +192,11 @@ public class SearchView extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        // A cached root can first attach long after the tab click that created it.
+        if (capabilities == null) {
+            capabilities = ClientViewTasks.create();
+            rebuildContent();
+        }
         instance = this;
         capabilities.attach();
         loginChanges = ClientViewTasks.refreshOnLogin(capabilities, this::refreshAccountIfShown);
