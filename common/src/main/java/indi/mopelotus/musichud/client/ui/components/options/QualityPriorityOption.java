@@ -120,10 +120,7 @@ public class QualityPriorityOption extends LinearLayout {
         root.addView(rows, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         scroll.addView(root, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.title"));
-
-        Modal modal = new Modal(context, title, scroll,
+        Modal modal = Modal.titled(context, I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.title"), scroll,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.done"),
                         (button, m) -> m.dismiss()));
         new PriorityEditor(context, rows, scroll);
@@ -139,6 +136,17 @@ public class QualityPriorityOption extends LinearLayout {
 
         private DragLockScrollView(Context context) {
             super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            // Keep the upstream 420dp viewport, bounded by the modal on small screens.
+            int mode = MeasureSpec.getMode(heightMeasureSpec);
+            if (mode != MeasureSpec.EXACTLY) {
+                int height = mode == MeasureSpec.UNSPECIFIED ? dp(420) : Math.min(dp(420), MeasureSpec.getSize(heightMeasureSpec));
+                heightMeasureSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
         private void setDragLocked(boolean locked) {
