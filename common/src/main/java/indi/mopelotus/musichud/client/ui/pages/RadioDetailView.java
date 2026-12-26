@@ -16,6 +16,7 @@ import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.MusicListFactory;
 
+import indi.mopelotus.musichud.client.utils.image.PlatformIconUtils;
 import net.minecraft.client.resources.language.I18n;
 
 import java.util.List;
@@ -46,7 +47,8 @@ public final class RadioDetailView extends LinearLayout implements RouterContain
         setOrientation(VERTICAL);
         subscriptionButton = PodcastMediaHeader.action(context,
                 source.subscribed() ? ".button.unsubscribe" : ".button.subscribe", v -> toggleSubscription());
-        header = new PodcastMediaHeader(context, ".text.programs.radio", false, subscriptionButton, this::refresh);
+        header = new PodcastMediaHeader(context, ".text.programs.radio", PlatformIconUtils.fromReference(source.reference()),
+                false, subscriptionButton, this::refresh);
         header.bind(source.name(), source.coverUrl(), metaText(source), source.description());
         addView(header, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         status = PodcastMediaHeader.status(context);

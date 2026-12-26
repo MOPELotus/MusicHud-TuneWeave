@@ -24,6 +24,7 @@ import indi.mopelotus.musichud.client.services.music.MusicService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.resources.language.I18n;
@@ -60,6 +61,7 @@ public class MusicListItem extends LinearLayout {
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("mm:ss");
     @Getter
     private UrlImageView albumImageView;
+    private MusicPlatformIcon platformIcon;
     private MarqueeTextView musicName;
     private LinearLayout row3;
     private boolean compact;
@@ -118,6 +120,7 @@ public class MusicListItem extends LinearLayout {
         row1.setGravity(Gravity.CENTER_VERTICAL);
         musicTexts.addView(row1, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
+        platformIcon = MusicPlatformIcon.prepend(row1, 16);
         musicName = new MarqueeTextView(context);
         musicName.setTextSize(Theme.TEXT_SIZE_LARGE);
         musicName.setTextColor(Theme.NORMAL_TEXT_COLOR);
@@ -303,6 +306,7 @@ public class MusicListItem extends LinearLayout {
 
     public void clearData() {
         albumImageView.clear();
+        platformIcon.bind(null);
         musicName.setText("");
         feeLabel.setText("");
         feeLabel.setVisibility(GONE);
@@ -336,6 +340,12 @@ public class MusicListItem extends LinearLayout {
         }
     }
 
+    public void setUnavailableTitle(TuneWeavePlatform platform, String title) {
+        if (musicDetail != null) return;
+        platformIcon.bindPlatform(platform);
+        musicName.setText(title);
+    }
+
     public void bindData(MusicDetail musicDetail) {
         if (musicDetail == null || musicDetail == MusicDetail.NONE) {
             clearData();
@@ -346,6 +356,7 @@ public class MusicListItem extends LinearLayout {
         Album album = musicDetail.getAlbum();
         albumImageView.loadUrl(album.getThumbnailPicUrl(dp(imageSize)));
 
+        platformIcon.bind(musicDetail);
         musicName.setText(musicDetail.getName());
         Fee fee1 = musicDetail.getFee();
         if (fee1 == Fee.VIP || fee1 == Fee.SEPARATELY_PURCHASE) {

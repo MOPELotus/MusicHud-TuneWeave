@@ -314,7 +314,8 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
             countText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
             countText.setTextSize(Theme.TEXT_SIZE_NORMAL);
 
-            textColumn.addView(nameText);
+            MusicPlatformIcon.wrapTitle(textColumn, nameText, new LayoutParams(MATCH_PARENT, WRAP_CONTENT), 14)
+                    .bindCollection(playlist);
             textColumn.addView(countText);
 
             LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(COVER_SIZE_DP), dp(COVER_SIZE_DP));

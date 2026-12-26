@@ -10,6 +10,7 @@ import indi.mopelotus.musichud.beans.music.PlaybackSource;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveCloudTrack;
 import indi.mopelotus.musichud.client.ui.dto.CloudTrackEntry;
 import indi.mopelotus.musichud.client.ui.layouts.VirtualizedListLayout;
+import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,6 +64,43 @@ class MusicListItemLayoutTest {
             assertActionSizes(actions, row.dp(40));
             measure(row, 0);
             assertSame(row, actions.getParent());
+        }
+    }
+
+    @Test void recycledRowsShowTheCurrentProviderEvenWhenPlatformActionsAreDisabled() throws Exception {
+        try (var environment = environment()) {
+            View row = row(environment);
+            View icon = field(row, "platformIcon");
+            var unavailable = row.getClass().getMethod("setUnavailableTitle", TuneWeavePlatform.class, String.class);
+            var bind = row.getClass().getMethod("bindData", MusicDetail.class);
+            row.getClass().getMethod("setPlatformActionsEnabled", boolean.class).invoke(row, false);
+            unavailable.invoke(row, TuneWeavePlatform.KUGOU, "Unavailable");
+            assertEquals(View.VISIBLE, icon.getVisibility());
+            assertEquals("musichud_tuneweave.platform.kugou", icon.getContentDescription().toString());
+            assertNull(call(row, "getMusicDetail"));
+            for (var provider : List.of("qq", "netease")) {
+                var track = MusicDetail.fromTuneWeave(1, provider + ":track:1", "track", "Title", 3000, null, List.of());
+                bind.invoke(row, track);
+                unavailable.invoke(row, TuneWeavePlatform.KUWO, "Stale");
+                assertEquals(View.VISIBLE, icon.getVisibility());
+                assertEquals("musichud_tuneweave.platform." + provider, icon.getContentDescription().toString());
+                assertEquals(icon.getContentDescription(), icon.getTooltipText());
+                measure(row, 320);
+                assertEquals(row.dp(16), icon.getMeasuredWidth());
+            }
+            bind.invoke(row, MusicDetail.fromTuneWeave(2, "", "track", "Unknown", 3000, null, List.of()));
+            assertEquals(View.GONE, icon.getVisibility());
+            assertNull(icon.getContentDescription());
+            assertNull(icon.getTooltipText());
+            unavailable.invoke(row, TuneWeavePlatform.MIGU, "Stale");
+            assertEquals(View.GONE, icon.getVisibility());
+            call(row, "clearData");
+            unavailable.invoke(row, TuneWeavePlatform.MIGU, "Pending");
+            assertEquals(View.VISIBLE, icon.getVisibility());
+            call(row, "clearData");
+            assertEquals(View.GONE, icon.getVisibility());
+            assertNull(icon.getContentDescription());
+            assertNull(icon.getTooltipText());
         }
     }
 
@@ -237,7 +275,7 @@ class MusicListItemLayoutTest {
                 }
                 """);
         return new StaggeredLyricLifecycleTest.Environment(fixtures, context, sources,
-                Set.of(COMPONENT + "MusicListItem", COMPONENT + "MusicListFactory", COMPONENT + "CloudTrackItem", COMPONENT + "PlaybackSourceLink",
+                Set.of(COMPONENT + "MusicPlatformIcon", COMPONENT + "MusicListItem", COMPONENT + "MusicListFactory", COMPONENT + "CloudTrackItem", COMPONENT + "PlaybackSourceLink",
                         ROOT + "client.ui.layouts.MusicVirtualizedListLayout"));
     }
 }
