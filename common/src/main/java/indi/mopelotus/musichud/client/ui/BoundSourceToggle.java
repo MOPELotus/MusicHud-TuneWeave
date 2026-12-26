@@ -23,25 +23,38 @@ public final class BoundSourceToggle {
         return request(target, Runnable::run, null);
     }
 
-    public synchronized Runnable request(boolean target, Executor ui, Consumer<Boolean> onFailure) {
+    public Runnable request(boolean target, Executor ui, Consumer<Boolean> restore) {
+        return request(target, ui, restore, () -> {});
+    }
+
+    public synchronized Runnable request(boolean target, Executor ui, Consumer<Boolean> restore, Runnable onFailure) {
         IIdlePlaySourceCollectionState captured = source;
         long expectedBinding = binding, expectedRequest = ++request;
+        if (captured == null) return () -> {};
+        var apply = captured.prepareChange(() -> {
+            if (captured.isContained() == target) return;
+            if (target) captured.add(); else captured.remove();
+        });
         return () -> {
             synchronized (BoundSourceToggle.this) {
-                if (captured == null || source != captured || binding != expectedBinding || request != expectedRequest) return;
-                if (captured.isContained() == target) return;
+                if (source != captured || binding != expectedBinding || request != expectedRequest) return;
+                boolean failed = false;
                 try {
-                    if (target) captured.add(); else captured.remove();
+                    if (apply.getAsBoolean()) return;
                 } catch (RuntimeException failure) {
-                    if (onFailure == null) throw failure;
-                    ui.execute(() -> {
-                        synchronized (BoundSourceToggle.this) {
-                            // A later click or a recycled button owns its own visual state.
-                            if (binding == expectedBinding && request == expectedRequest)
-                                onFailure.accept(captured.isContained());
-                        }
-                    });
+                    if (restore == null) throw failure;
+                    failed = true;
                 }
+                if (restore == null) return;
+                boolean showFailure = failed;
+                ui.execute(() -> {
+                    synchronized (BoundSourceToggle.this) {
+                        // A later click or a recycled button owns its own visual state.
+                        if (binding != expectedBinding || request != expectedRequest) return;
+                        restore.accept(captured.isContained());
+                        if (showFailure) onFailure.run();
+                    }
+                });
             }
         };
     }
