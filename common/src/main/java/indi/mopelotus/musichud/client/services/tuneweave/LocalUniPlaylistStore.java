@@ -84,7 +84,7 @@ final class LocalUniPlaylistStore {
         if (description != null) description = normalizedDescription(description);
         if (name != null) document.addProperty("name", name);
         if (description != null) document.addProperty("description", description);
-        document.addProperty("updated_at_ms", System.currentTimeMillis());
+        markUpdated(document);
         saveAndNotifyDirectory();
         return normalizeDocument(document);
     }
@@ -160,17 +160,20 @@ final class LocalUniPlaylistStore {
     }
 
     synchronized JsonObject exportDocument(String reference) {
-        return normalizeDocument(find(reference));
+        return UniPlaylistDocument.portable(normalizeDocument(find(reference)));
     }
 
     synchronized JsonObject importDocument(JsonObject source) {
+        if (requiredLong(source, "updated_at_ms") < requiredLong(source, "created_at_ms")) {
+            throw new IllegalArgumentException("Playlist document timestamps are invalid");
+        }
         JsonObject document = normalizeDocument(source);
         Set<String> ids = new HashSet<>();
         list().forEach(value -> ids.add(value.get("id").getAsString()));
         if (ids.contains(document.get("id").getAsString())) {
             document.addProperty("id", newId("pl_"));
         }
-        document.addProperty("updated_at_ms", System.currentTimeMillis());
+        markUpdated(document);
         database().getAsJsonArray("playlists").add(document);
         saveAndNotifyDirectory();
         return normalizeDocument(document);
@@ -187,7 +190,7 @@ final class LocalUniPlaylistStore {
         }
         try {
             JsonObject loaded = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (!loaded.has("schema_version") || loaded.get("schema_version").getAsInt() != SCHEMA_VERSION
+            if (!loaded.has("schema_version") || requiredLong(loaded, "schema_version") != SCHEMA_VERSION
                     || !loaded.has("playlists") || !loaded.get("playlists").isJsonArray()) {
                 throw new IllegalStateException("Unsupported local playlist database format");
             }
@@ -260,12 +263,17 @@ final class LocalUniPlaylistStore {
         result.addProperty("name", requiredName(requiredString(source, "name")));
         result.addProperty("description", normalizedDescription(optionalString(source, "description")));
         long created = requiredLong(source, "created_at_ms");
-        long updated = requiredLong(source, "updated_at_ms");
-        if (created < 0 || updated < created) throw new IllegalArgumentException("Playlist document timestamps are invalid");
+        // Older clients could save a local wall clock earlier than an imported creation or item time.
+        // Repair the read copy only. Import still rejects a reversed creation/update pair.
+        long updated = Math.max(created, requiredLong(source, "updated_at_ms"));
         result.addProperty("created_at_ms", created);
-        result.addProperty("updated_at_ms", updated);
         JsonArray items = new JsonArray();
-        for (JsonObject raw : validStoredItems(sourceItems)) items.add(normalizeItem(raw, items.size(), true));
+        for (JsonObject raw : validStoredItems(sourceItems)) {
+            var item = normalizeItem(raw, items.size(), true);
+            updated = Math.max(updated, item.get("added_at_ms").getAsLong());
+            items.add(item);
+        }
+        result.addProperty("updated_at_ms", updated);
         result.addProperty("item_count", items.size());
         result.add("items", items);
         JsonObject extensions = new JsonObject();
@@ -280,7 +288,7 @@ final class LocalUniPlaylistStore {
         result.addProperty("id", preserveIdentity ? requiredString(source, "id") : newId("item_"));
         result.addProperty("position", position);
         String kind = requiredString(source, "kind");
-        if (!Set.of("track", "video", "podcast_episode", "radio_station").contains(kind)) {
+        if (!Set.of("track", "video", "mv", "podcast_episode", "radio_station").contains(kind)) {
             throw new IllegalArgumentException("Unsupported local playlist item kind");
         }
         result.addProperty("kind", kind);
@@ -298,10 +306,16 @@ final class LocalUniPlaylistStore {
         JsonObject result = new JsonObject();
         result.addProperty("title", requiredString(source, "title"));
         result.add("artists", copyStringArray(source, "artists"));
-        copyNullable(source, result, "album");
-        copyNullable(source, result, "duration_ms");
-        copyNullable(source, result, "isrc");
-        copyNullable(source, result, "cover_url");
+        result.addProperty("album", optionalString(source, "album"));
+        if (!source.has("duration_ms") || source.get("duration_ms").isJsonNull()) {
+            result.add("duration_ms", com.google.gson.JsonNull.INSTANCE);
+        } else {
+            long duration = requiredLong(source, "duration_ms");
+            if (duration > Integer.MAX_VALUE) throw new IllegalArgumentException("Unsupported playlist item duration");
+            result.addProperty("duration_ms", duration);
+        }
+        result.addProperty("isrc", optionalString(source, "isrc"));
+        result.addProperty("cover_url", optionalString(source, "cover_url"));
         result.add("version_tags", copyStringArray(source, "version_tags"));
         result.add("extensions", copyKnownObject(source, "extensions", SNAPSHOT_EXTENSION_KEYS));
         return result;
@@ -324,10 +338,6 @@ final class LocalUniPlaylistStore {
             result.add(value.getAsString());
         });
         return result;
-    }
-
-    private static void copyNullable(JsonObject source, JsonObject target, String key) {
-        target.add(key, source.has(key) ? source.get(key).deepCopy() : com.google.gson.JsonNull.INSTANCE);
     }
 
     private static void requireOnlyKeys(JsonObject object, Set<String> allowed, String name) {
@@ -353,12 +363,23 @@ final class LocalUniPlaylistStore {
     }
 
     private static String optionalString(JsonObject object, String key) {
-        return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : null;
+        var value = object.get(key);
+        if (value == null || value.isJsonNull()) return null;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Expected text for " + key);
+        }
+        return value.getAsString();
     }
 
     private static long requiredLong(JsonObject object, String key) {
-        if (!object.has(key) || object.get(key).isJsonNull()) throw new IllegalArgumentException("Missing " + key);
-        return object.get(key).getAsLong();
+        var value = object.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Missing or invalid " + key);
+        }
+        // Gson's getAsLong silently truncates fractions and wraps out-of-range JSON integers.
+        long number = Long.parseLong(value.getAsString());
+        if (number < 0) throw new IllegalArgumentException("Negative " + key);
+        return number;
     }
 
     private static String requiredName(String name) {
@@ -395,7 +416,13 @@ final class LocalUniPlaylistStore {
 
     private static void touch(JsonObject document, int count) {
         document.addProperty("item_count", count);
-        document.addProperty("updated_at_ms", System.currentTimeMillis());
+        markUpdated(document);
+    }
+
+    private static void markUpdated(JsonObject document) {
+        // Imports and clock rollbacks can put the previous edit ahead of this machine's clock.
+        long previous = Math.max(requiredLong(document, "created_at_ms"), requiredLong(document, "updated_at_ms"));
+        document.addProperty("updated_at_ms", Math.max(System.currentTimeMillis(), previous));
     }
 
     private static JsonObject emptyDatabase() {
