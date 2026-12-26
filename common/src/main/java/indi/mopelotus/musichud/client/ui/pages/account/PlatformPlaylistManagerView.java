@@ -21,6 +21,7 @@ import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.beans.music.Playlist;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.pages.PlaylistDirectoryUpdates;
 import indi.mopelotus.musichud.client.ui.components.Modal;
 import indi.mopelotus.musichud.client.ui.components.MusicCollectionDetailView;
 import indi.mopelotus.musichud.client.ui.components.MusicPlatformIcon;
@@ -42,6 +43,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private final indi.mopelotus.musichud.client.ui.layouts.ViewportListLayout<Playlist, LinearLayout> rows;
     private final Button createButton;
+    private PlaylistDirectoryUpdates directory;
     private java.util.Set<String> capabilities = java.util.Set.of();
     private record Loaded(java.util.Set<String> capabilities, List<Playlist> playlists) {}
     private final TextView status;
@@ -94,13 +96,33 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         addView(status, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { tasks.attach(); refresh(); }
-            @Override public void onViewDetachedFromWindow(View v) { tasks.detach(); }
+            @Override public void onViewAttachedToWindow(View v) {
+                tasks.attach();
+                Object account = tasks.capture().account();
+                directory = new PlaylistDirectoryUpdates(
+                        () -> tasks.isCurrent() && tasks.capture().account() == account,
+                        PlatformPlaylistManagerView.this::isShown, () -> loadPlaylists(true));
+                refresh();
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                directory.detach();
+                directory = null;
+                tasks.detach();
+            }
         });
     }
 
+    @Override
+    protected void onVisibilityChanged(@icyllis.modernui.annotation.NonNull View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        if (visibility == VISIBLE && directory != null) directory.flush();
+    }
+
     private void refresh() {
-        boolean refresh = !tasks.failed();
+        loadPlaylists(!tasks.failed());
+    }
+
+    private void loadPlaylists(boolean refresh) {
         var platform = tuneWeave.defaultPlatform();
         showStatus(I18n.get(MusicHud.MOD_ID + ".text.platformPlaylist.loading"));
         tasks.<Loaded>load(progress -> {
@@ -158,7 +180,7 @@ public final class PlatformPlaylistManagerView extends LinearLayout {
         row.setOnClickListener(v -> {
             var router = RouterContainer.getInstance();
             if (router != null && tasks.isCurrent(binding))
-                router.pushNavigate(new MusicCollectionDetailView(getContext(), playlist, true));
+                router.pushNavigate(new MusicCollectionDetailView(getContext(), playlist, true, directory::changed));
         });
         Button more = action(".button.more", v -> showActions(playlist, index));
         row.addView(more, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));

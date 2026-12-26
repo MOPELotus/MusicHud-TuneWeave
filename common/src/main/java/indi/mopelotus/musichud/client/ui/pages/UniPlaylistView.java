@@ -28,7 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -41,36 +40,8 @@ public final class UniPlaylistView extends LinearLayout {
     private final TextView progress;
     private final TextView count;
     private boolean pendingReveal;
-    private DirectoryUpdates directory;
+    private PlaylistDirectoryUpdates directory;
     private Unregister subscription;
-
-    /** A cached parent stays attached while detail edits finish. Signals belong to one attachment. */
-    static final class DirectoryUpdates {
-        private final BooleanSupplier current, shown;
-        private final Runnable refresh;
-        private boolean dirty, detached;
-
-        DirectoryUpdates(BooleanSupplier current, BooleanSupplier shown, Runnable refresh) {
-            this.current = current;
-            this.shown = shown;
-            this.refresh = refresh;
-        }
-
-        void changed() {
-            if (detached || !current.getAsBoolean()) return;
-            dirty = true;
-            flush();
-        }
-
-        void flush() {
-            if (dirty && !detached && current.getAsBoolean() && shown.getAsBoolean()) {
-                dirty = false;
-                refresh.run();
-            }
-        }
-
-        void detach() { detached = true; }
-    }
 
     public UniPlaylistView(Context context) {
         super(context);
@@ -114,7 +85,7 @@ public final class UniPlaylistView extends LinearLayout {
         addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {
                 tasks.attach();
-                directory = new DirectoryUpdates(tasks::isCurrent, UniPlaylistView.this::isShown, UniPlaylistView.this::refresh);
+                directory = new PlaylistDirectoryUpdates(tasks::isCurrent, UniPlaylistView.this::isShown, UniPlaylistView.this::refresh);
                 subscription = tuneWeave.onUniPlaylistDirectoryChanged(MuiModApi::postToUiThread, directory::changed);
                 refresh();
             }
