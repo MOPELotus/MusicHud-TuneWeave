@@ -9,6 +9,7 @@ import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import net.minecraft.client.resources.language.I18n;
 
@@ -81,7 +82,7 @@ final class RecommendationCalendarView extends LinearLayout {
         button.setText(forward ? "›" : "‹");
         button.setTextSize(Theme.TEXT_SIZE_LARGER);
         String description = text(forward ? "newer" : "older");
-        button.setTooltipText(description);
+        Tooltip.attach(button, description);
         button.setContentDescription(description);
         button.setOnClickListener(v -> { model.move(forward); render(); });
         row.addView(button, new LayoutParams(dp(40), dp(40)));

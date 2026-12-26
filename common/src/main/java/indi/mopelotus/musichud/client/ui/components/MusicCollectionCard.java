@@ -37,8 +37,6 @@ public class MusicCollectionCard extends LinearLayout {
     private static final String ICON_AUDIO_LINES = "/assets/musichud_tuneweave/textures/gui/icons/audio_lines.png";
     private static final String ICON_DISC_ALBUM = "/assets/musichud_tuneweave/textures/gui/icons/disc_album.png";
     private static final String ICON_LAYOUT_GRID = "/assets/musichud_tuneweave/textures/gui/icons/layout_grid.png";
-    private static final MusicService musicService = MusicService.getInstance();
-    private static final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     @Getter
     MusicCollection musicCollection;
     private long lifecycleGeneration;
@@ -65,6 +63,19 @@ public class MusicCollectionCard extends LinearLayout {
     }
 
     public MusicCollectionCard(Context context, MusicCollection musicCollection, PusherInfo pusherInfo, int albumSize) {
+        this(context, musicCollection, pusherInfo, albumSize, null);
+    }
+
+    private record Preview(String coverUrl, String name, String metadata, String iconPath) {}
+
+    /** Reuses the album layout for catalogs with their own identity, navigation and actions. */
+    public static MusicCollectionCard preview(Context context, int albumSize, String coverUrl, String name,
+                                               String metadata, String iconPath) {
+        return new MusicCollectionCard(context, null, null, albumSize, new Preview(coverUrl, name, metadata, iconPath));
+    }
+
+    private MusicCollectionCard(Context context, MusicCollection musicCollection, PusherInfo pusherInfo,
+                                int albumSize, Preview preview) {
         super(context);
         this.musicCollection = musicCollection;
 
@@ -82,7 +93,7 @@ public class MusicCollectionCard extends LinearLayout {
 
         addView(new View(context), new LinearLayout.LayoutParams(dp(8), dp(4), 0));
 
-        addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+        if (preview == null) addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
                 ++lifecycleGeneration;
@@ -120,7 +131,13 @@ public class MusicCollectionCard extends LinearLayout {
         LayoutParams textParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         textParams.setMargins(dp(2), dp(2.5f), 0, 0);
         row1.addView(texts, textParams);
-        if (musicCollection instanceof Playlist playlist) {
+        if (preview != null) {
+            TextView metadata = new TextView(context);
+            metadata.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            metadata.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+            metadata.setText(buildCountText(preview.metadata(), preview.iconPath()));
+            texts.addView(metadata, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
+        } else if (musicCollection instanceof Playlist playlist) {
             {
                 musicTrackCountView = new TextView(context);
                 musicTrackCountView.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -169,22 +186,21 @@ public class MusicCollectionCard extends LinearLayout {
                 .cornerRadius(dp(4))
                 .padding(new InsetBackgroundFactory.Padding(dp(2), dp(2), dp(2), dp(2)))
                 .build();
-        {
+        if (preview == null) {
             ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
             backgroundFactory.applyBackgroundTo(toggleSubscribeButton);
             buttons.addView(toggleSubscribeButton, new LayoutParams(row2.dp(22), row2.dp(22), 0));
-            Profile currentProfile = Profile.getCurrent();
-            if (currentProfile == null || currentProfile.equals(Profile.ANONYMOUS)) {
-                toggleSubscribeButton.setVisibility(GONE);
-            } else if (musicCollection instanceof Playlist playlist) {
-                if (playlist.getCreator().getUserId() == currentProfile.getUserId()) {
+            if (musicCollection instanceof Playlist playlist) {
+                Profile currentProfile = Profile.getCurrent();
+                if (currentProfile == null || currentProfile.equals(Profile.ANONYMOUS)
+                        || playlist.getCreator().getUserId() == currentProfile.getUserId()) {
                     toggleSubscribeButton.setVisibility(GONE);
                 } else {
-                    var subscribeState = musicService.getPlaylistSubscribeState(playlist);
+                    var subscribeState = MusicService.getInstance().getPlaylistSubscribeState(playlist);
                     toggleSubscribeButton.bindState(subscribeState);
                 }
             } else if (musicCollection instanceof Album album) {
-                var subscribeState = musicService.getAlbumSubscribeState(album);
+                var subscribeState = MusicService.getInstance().getAlbumSubscribeState(album);
                 toggleSubscribeButton.bindState(subscribeState);
             }
         }
@@ -202,6 +218,15 @@ public class MusicCollectionCard extends LinearLayout {
         params1.setMargins(dp(2), 0, dp(2), 0);
         row2.addView(nameView, params1);
 
+        if (preview != null) {
+            applyCorner();
+            applyContentMetrics();
+            imageView.loadUrl(preview.coverUrl() == null || preview.coverUrl().isBlank() ? MusicHud.ICON_BASE64 : preview.coverUrl());
+            nameView.setText(preview.name());
+            setFocusable(true);
+            return;
+        }
+
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (pusherInfo == null || pusherInfo.equals(PusherInfo.EMPTY)
                 || (localPlayer != null && pusherInfo.getPlayerUUID().equals(localPlayer.getUUID()))) {
@@ -209,7 +234,7 @@ public class MusicCollectionCard extends LinearLayout {
                     new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
             if (musicCollection instanceof Playlist playlist
-                    && tuneWeave.supportsFavoriteIntelligence(playlist)) {
+                    && TuneWeaveClientService.getInstance().supportsFavoriteIntelligence(playlist)) {
                 ToggleFavoriteIntelligenceButton intelligenceButton =
                         new ToggleFavoriteIntelligenceButton(context);
                 backgroundFactory.applyBackgroundTo(intelligenceButton);
@@ -298,7 +323,7 @@ public class MusicCollectionCard extends LinearLayout {
     }
 
     private static String playlistIcon(Playlist playlist) {
-        return tuneWeave.isFavoritePlaylist(playlist)
+        return TuneWeaveClientService.getInstance().isFavoritePlaylist(playlist)
                 ? "/assets/musichud_tuneweave/textures/gui/icons/heart_filled.png"
                 : playlist.isPersonalized() ? "/assets/musichud_tuneweave/textures/gui/icons/radio.png" : ICON_LIST_MUSIC;
     }
@@ -361,7 +386,7 @@ public class MusicCollectionCard extends LinearLayout {
         }
     }
 
-    private void onCollectionUpdateNotified() {
+    private void onCollectionUpdateNotified(boolean operateByRemoteSelf) {
         if (!refreshPending.compareAndSet(false, true)) {
             return;
         }
@@ -375,14 +400,14 @@ public class MusicCollectionCard extends LinearLayout {
         long id = collection.getId();
         CompletableFuture<? extends MusicCollection> future;
         if (collection instanceof Album) {
-            future = musicService.loadAlbumDetail(id, true);
+            future = MusicService.getInstance().loadAlbumDetail(id, false);
         } else {
-            future = musicService.loadPlaylistDetail(id, true);
+            future = MusicService.getInstance().loadPlaylistDetail(id, false);
         }
         future.whenComplete((latest, throwable) -> {
             if (generation != lifecycleGeneration) return;
             refreshPending.set(false);
-            if (throwable != null || latest == null) return;
+            if (throwable != null || !MusicCollections.isUsable(latest) || latest.getId() != id) return;
             MuiModApi.postToUiThread(() -> {
                 if (generation != lifecycleGeneration || !isAttachedToWindow()
                         || scope != indi.mopelotus.musichud.client.services.music.MusicEntityCache.captureGeneration()) return;
