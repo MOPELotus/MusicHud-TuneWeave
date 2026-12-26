@@ -36,7 +36,7 @@ public record AddToIdlePlaySourceMessage(IdlePlaySource idlePlaySource, MusicCol
         public void register() {
             INetworkRegister.getInstance().autoRegisterPayload(
                     AddToIdlePlaySourceMessage.class, CODEC,
-                    ServerDataPacketVThreadExecutor.execute((message, player) -> {
+                    ServerDataPacketVThreadExecutor.executeOrdered((message, player) -> {
                         IdlePlaySource idlePlaySource = message.idlePlaySource;
                         MusicPlayerServerService.getInstance().addIdlePlaySource(message.collection(), idlePlaySource.getMode(), PusherInfo.ofPlayer(player));
                     })
