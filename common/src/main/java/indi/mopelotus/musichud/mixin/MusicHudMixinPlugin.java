@@ -29,7 +29,8 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
         // Fabric remapping can encode string targets as internal JVM names.
         targetClassName = targetClassName.replace('/', '.');
         // These implement this mod's Scene runtime, not a replacement for host internals.
-        if (mixinClassName.endsWith(".UIManagerMixin")) return true;
+        if (mixinClassName.endsWith(".UIManagerMixin")
+                || mixinClassName.endsWith(".UiFrameSwapMixin")) return true;
         if (targetClassName.startsWith("icyllis.modernui.")
                 || targetClassName.startsWith("icyllis.arc3d.")) {
             // Lumen owns its implementation. Compatibility injections are only for official hosts.
