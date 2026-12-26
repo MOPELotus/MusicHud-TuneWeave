@@ -5,7 +5,6 @@ import icyllis.modernui.graphics.Image;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
 import icyllis.modernui.view.Gravity;
-import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.beans.music.Artist;
@@ -13,8 +12,15 @@ import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 
+import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+
 public class ArtistCard extends LinearLayout {
-    public static final int imageSize = 100;
+    public static final int imageSize = 140;
+    private final InsetBackgroundFactory backgroundFactory = InsetBackgroundFactory.builder()
+            .cornerRadius(dp(12))
+            .inset(dp(1))
+            .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8))).build();
     private UrlImageView albumImage;
     private TextView artistName;
     private TextView productionsCounts;
@@ -27,8 +33,8 @@ public class ArtistCard extends LinearLayout {
 
     private void initView(Context context) {
         setOrientation(VERTICAL);
-        setGravity(Gravity.CENTER_HORIZONTAL);
-        LayoutParams layoutParams = new LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
+        setGravity(Gravity.CENTER_VERTICAL);
+        LayoutParams layoutParams = new LayoutParams(dp(imageSize + 20), WRAP_CONTENT);
         setLayoutParams(layoutParams);
 
         albumImage = new UrlImageView(context);
@@ -42,14 +48,13 @@ public class ArtistCard extends LinearLayout {
 
         artistName = new TextView(context);
         artistName.setSingleLine(false);
-        artistName.setMaxLines(2);
-        artistName.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
-        artistName.setPadding(0, dp(6), 0, dp(2));
-        artistName.setMaxWidth(dp(100));
-        artistName.setTextSize(Theme.TEXT_SIZE_LARGE);
+        artistName.setMaxLines(4);
+        artistName.setTextSize(Theme.TEXT_SIZE_NORMAL);
         artistName.setTextColor(Theme.NORMAL_TEXT_COLOR);
         artistName.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-        texts.addView(artistName);
+        LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        params.setMargins(0, dp(4), 0, 0);
+        texts.addView(artistName, params);
 
         productionsCounts = new TextView(context);
         productionsCounts.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -57,11 +62,7 @@ public class ArtistCard extends LinearLayout {
         productionsCounts.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         texts.addView(productionsCounts);
 
-        InsetBackgroundFactory background = InsetBackgroundFactory.builder()
-                .cornerRadius(dp(12))
-                .inset(dp(1))
-                .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8))).build();
-        background.applyBackgroundTo(this);
+        backgroundFactory.applyBackgroundTo(this);
 
         setClickable(true);
         setOnClickListener((view) -> {
