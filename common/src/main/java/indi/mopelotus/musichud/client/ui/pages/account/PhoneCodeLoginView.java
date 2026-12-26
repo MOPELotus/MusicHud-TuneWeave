@@ -4,6 +4,7 @@ import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.*;
 import indi.mopelotus.musichud.MusicHud;
@@ -13,7 +14,7 @@ import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveClientService;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveChallengeSession;
 import indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginAttempt;
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
-import indi.mopelotus.musichud.client.ui.components.PlatformSelector;
+import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 import net.minecraft.client.resources.language.I18n;
 
@@ -23,9 +24,9 @@ import java.time.ZonedDateTime;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
+/** Ephern/MusicHud Beta 1 SMS form (LGPL-3.0) with TuneWeave challenge continuation. */
 public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
     private indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveBrowserVerification browser;
-    private CheckBox allowAccountCreation;
     private LoginVerificationView verificationView;
     private indi.mopelotus.musichud.client.services.tuneweave.TuneWeaveLoginProgress progress;
     private final EditText phoneTextInput;
@@ -33,7 +34,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
     private final TextView messageTextView;
     private final EditText phoneRegionInput;
     private final Button sendCodeButton;
-    private final PlatformSelector platformSelector;
+    private final TuneWeavePlatform platform;
     private final TuneWeaveClientService tuneWeave = TuneWeaveClientService.getInstance();
     private ZonedDateTime lastSentCodeTime;
     private Button loginButton;
@@ -46,31 +47,48 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
     private volatile TuneWeaveChallengeSession challengeSession;
 
     public PhoneCodeLoginView(Context context) {
+        this(context, TuneWeaveClientService.getInstance().defaultPlatform());
+    }
+
+    PhoneCodeLoginView(Context context, TuneWeavePlatform platform) {
         super(context);
+        this.platform = platform;
         setOrientation(LinearLayout.VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        platformSelector = new PlatformSelector(context, TuneWeavePlatform.NETEASE, TuneWeavePlatform.QQ, TuneWeavePlatform.KUGOU, TuneWeavePlatform.KUWO, TuneWeavePlatform.MIGU);
-        platformSelector.setSelectedPlatform(tuneWeave.defaultPlatform());
-        platformSelector.setVisibility(GONE);
-        LayoutParams platformParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        platformParams.setMargins(0, dp(12), 0, 0);
-        addView(platformSelector, platformParams);
+        TextView textView = new TextView(context);
+        textView.setTextSize(Theme.TEXT_SIZE_LARGE);
+        textView.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        textView.setText(I18n.get(MusicHud.MOD_ID + ".text.login.deviceCode"));
+        textView.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        addView(textView);
 
-        LinearLayout content = new LinearLayout(context);
+        TextView textView1 = new TextView(context);
+        textView1.setTextSize(Theme.TEXT_SIZE_NORMAL);
+        textView1.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        textView1.setText(I18n.get(MusicHud.MOD_ID + ".text.login.description"));
+        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        params1.setMargins(0, dp(4), 0, 0);
+        textView1.setLayoutParams(params1);
+        addView(textView1);
+
+        LinearLayout content = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = dp(320);
+                if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                    width = Math.min(width, MeasureSpec.getSize(widthSpec));
+                }
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        content.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         content.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(content);
-        allowAccountCreation = new CheckBox(context);
-        allowAccountCreation.setText(I18n.get(MusicHud.MOD_ID + ".text.login.allowAccountCreation"));
-        allowAccountCreation.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        content.addView(allowAccountCreation, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        updateAccountCreationOption();
 
         LinearLayout layout1 = new LinearLayout(context);
         layout1.setOrientation(LinearLayout.HORIZONTAL);
         LayoutParams layout1p = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        layout1p.setMargins(0, dp(4), 0, 0);
+        layout1p.setMargins(0, dp(32), 0, 0);
         layout1.setLayoutParams(layout1p);
         content.addView(layout1);
 
@@ -83,7 +101,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
         TextView plus = new TextView(context);
         plus.setTextSize(Theme.TEXT_SIZE_LARGE);
-        plus.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        plus.setTextColor(Theme.NORMAL_TEXT_COLOR);
         plus.setText("+");
         plus.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         LayoutParams params2 = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0);
@@ -92,52 +110,67 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
 
         phoneRegionInput = new EditText(context, null, R.attr.editTextStyle);
         phoneRegionInput.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
-        phoneRegionInput.setLayoutParams(new LinearLayout.LayoutParams(dp(60), WRAP_CONTENT));
+        phoneRegionInput.setTextSize(Theme.TEXT_SIZE_LARGE);
+        phoneRegionInput.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        phoneRegionInput.setLayoutParams(new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
         phoneRegionInput.setSingleLine();
         phoneRegionInput.setText("86");
         layout1.addView(phoneRegionInput);
 
         phoneTextInput = new EditText(context, null, R.attr.editTextOutlinedStyle);
         phoneTextInput.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
+        phoneTextInput.setTextSize(Theme.TEXT_SIZE_LARGE);
+        phoneTextInput.setTextColor(Theme.NORMAL_TEXT_COLOR);
         phoneTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.phone"));
         phoneTextInput.setSingleLine();
-        LayoutParams params = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
+        LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1);
         params.setMargins(0, 0, 0, dp(2));
         layout1.addView(phoneTextInput, params);
 
+        var bf1 = InsetBackgroundFactory.builder()
+                .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
+                .cornerRadius(dp(4))
+                .build();
+
+        sendCodeButton = new Button(context);
+        bf1.applyBackgroundTo(sendCodeButton);
+        sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
+        sendCodeButton.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        sendCodeButton.setTextSize(Theme.TEXT_SIZE_LARGE);
+        sendCodeButton.setOnClickListener(v -> sendCode());
+        LayoutParams params3 = new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 0);
+        params3.setMargins(dp(8), 0, 0, 0);
+        layout1.addView(sendCodeButton, params3);
+
         codeTextInput = new EditText(context, null, R.attr.editTextOutlinedStyle);
+        codeTextInput.setTextSize(Theme.TEXT_SIZE_LARGE);
+        codeTextInput.setTextColor(Theme.NORMAL_TEXT_COLOR);
         codeTextInput.setTextAlignment(TEXT_ALIGNMENT_TEXT_START);
         codeTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.code"));
         codeTextInput.setSingleLine();
-        LayoutParams codeP = new LayoutParams(0, WRAP_CONTENT, 1);
-        codeP.setMargins(0, 0, 0, dp(2));
-        layout2.addView(codeTextInput, codeP);
-
-        sendCodeButton = new Button(context);
-        AccountChrome.styleButton(sendCodeButton, false);
-        sendCodeButton.setMinWidth(dp(96));
-        sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
-        LayoutParams params3 = new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 0);
-        params3.setMargins(dp(8), 0, 0, 0);
-        sendCodeButton.setLayoutParams(params3);
-        sendCodeButton.setOnClickListener(v -> sendCode());
-        layout2.addView(sendCodeButton);
+        layout2.addView(codeTextInput, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         loginButton = new Button(context);
         loginButton.setText(I18n.get(MusicHud.MOD_ID + ".button.login"));
-        LayoutParams loginP = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        loginButton.setTextSize(Theme.TEXT_SIZE_LARGE);
+        LayoutParams loginP = new LayoutParams(dp(128), WRAP_CONTENT);
         loginP.setMargins(0, dp(16), 0, 0);
         loginButton.setLayoutParams(loginP);
         loginButton.setOnClickListener(v -> verifyCode());
-        AccountChrome.styleButton(loginButton, true);
+        var bf2 = InsetBackgroundFactory.builder()
+                .padding(new InsetBackgroundFactory.Padding(dp(16), dp(8), dp(16), dp(8)))
+                .cornerRadius(dp(4))
+                .build();
+        bf2.applyBackgroundTo(loginButton);
         content.addView(loginButton);
+
         verificationView = new LoginVerificationView(context, this::advanceChallenge);
         content.addView(verificationView, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         messageTextView = new TextView(context);
         messageTextView.setTextSize(Theme.TEXT_SIZE_NORMAL);
         messageTextView.setMaxWidth(dp(400));
-        messageTextView.setMinHeight(dp(24));
+        messageTextView.setMinHeight(36);
         messageTextView.setSingleLine(false);
         LayoutParams messageParams = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         messageParams.setMargins(0, dp(8), 0, 0);
@@ -155,13 +188,6 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
                 invalidateLogin();
             }
         });
-        platformSelector.setOnPlatformSelectedListener(platform -> { reset(); allowAccountCreation.setChecked(true); updateAccountCreationOption(); });
-    }
-
-    private void updateAccountCreationOption() {
-        var platform = selectedPlatform();
-        allowAccountCreation.setChecked(true);
-        allowAccountCreation.setVisibility(GONE);
     }
 
     private void setSendingButtonDisable() {
@@ -174,22 +200,14 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         sendCodeButton.setClickable(true);
     }
 
-    private TuneWeavePlatform selectedPlatform() {
-        return platformSelector.getSelectedPlatform();
-    }
-
     private void sendCode() {
         if (sending || verifying || scheduledRefreshTask != null) return;
         SmsLoginInput input;
         try { input = new SmsLoginInput(phoneTextInput.getText().toString().trim(), phoneRegionInput.getText().toString().trim()); }
         catch (IllegalArgumentException error) { errorText(I18n.get(MusicHud.MOD_ID + ".text.phoneFormatError")); return; }
-        boolean allowCreation = selectedPlatform() == TuneWeavePlatform.KUWO || selectedPlatform() == TuneWeavePlatform.KUGOU;
-        if (selectedPlatform() == TuneWeavePlatform.KUWO && !allowCreation) {
-            errorText(I18n.get(MusicHud.MOD_ID + ".text.login.kuwoCreationRequired")); return;
-        }
+        boolean allowCreation = platform == TuneWeavePlatform.KUWO || platform == TuneWeavePlatform.KUGOU;
         invalidateLogin();
         submittedInput = input;
-        var platform = selectedPlatform();
         TuneWeaveLoginAttempt token = attempt = tuneWeave.beginLogin(platform);
         long ticket = generation;
         sending = true;
@@ -225,7 +243,7 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
         if (sending || verifying) return;
         var session = challengeSession;
         var token = attempt;
-        if (session == null || session.platform() != selectedPlatform() || !tuneWeave.isLoginCurrent(token)) {
+        if (session == null || session.platform() != platform || !tuneWeave.isLoginCurrent(token)) {
             errorText(I18n.get(MusicHud.MOD_ID + ".text.sendCodeFirst")); return;
         }
         String action = body.has("action") ? body.get("action").getAsString() : "submit_code";
