@@ -164,9 +164,6 @@ public final class HudPresetRepository {
                     // Pre-UUID configs may still refer to this file after a display-name edit.
                     String file = path.getFileName().toString();
                     raw.addProperty("legacyFilename", file.substring(0, file.length() - ".json".length()));
-                    var builtin = resources.sources.get(HudPresetResources.DEFAULT_UUID).json();
-                    if (!raw.has("quick") && !raw.has("parent") && builtin.has("quick"))
-                        raw.add("quick", builtin.get("quick"));
                 }
                 String uuid = HudPresetResources.normalize(raw, "uuid");
                 // A published preset may leave an older local copy behind. Only explicitly marked files can replace it.
@@ -178,8 +175,11 @@ public final class HudPresetRepository {
                 if (!raw.has("name")) raw.addProperty("name", path.getFileName().toString().replaceFirst("[.]json$", ""));
                 raw.get("name").getAsString();
                 if (raw.has("parent")) HudPresetResources.normalize(raw, "parent");
-                if (legacy && !new HudLayoutJsonCodec().read(raw, path.toString()).ok())
-                    throw new IllegalArgumentException("invalid legacy layout");
+                if (legacy || LEGACY_UUID.equals(uuid) && !raw.has("parent")) {
+                    var layout = new HudLayoutJsonCodec().read(raw, path.toString());
+                    if (!layout.ok()) throw new IllegalArgumentException("invalid legacy layout");
+                    addLegacyQuickControls(raw, layout.document());
+                }
                 if (legacy && !write(path, raw)) throw new IOException("UUID migration failed");
                 entries.put(uuid, new Entry(path, raw));
             } catch (RuntimeException | IOException ex) {
@@ -236,10 +236,30 @@ public final class HudPresetRepository {
         return safeFile(path) && ClientDataFileStore.writeNewString(path, HudLayoutJsonCodec.stringify(json));
     }
 
+    /** Older layouts used names as IDs. Translate the default pins before the draft filters absent nodes. */
+    private void addLegacyQuickControls(JsonObject raw, HudLayoutDocument document) {
+        var builtin = resources.sources.get(HudPresetResources.DEFAULT_UUID).json();
+        if (!builtin.has("quick") || raw.has("parent")
+                || raw.has("quick") && !raw.get("quick").equals(builtin.get("quick"))) return;
+        var source = new PresetDraft(builtin, null);
+        JsonArray quick = source.quick();
+        for (var entry : quick) {
+            var pin = entry.getAsJsonObject();
+            String id = PresetDraft.Key.of(pin).node();
+            if (id.isEmpty() || HudLayoutEdits.findNode(document.root(), id) != null) continue;
+            NodeDoc node = HudLayoutEdits.findNode(source.document().root(), id);
+            if (node == source.document().root()) pin.addProperty("node", document.root().id());
+            else if (node != null && HudLayoutEdits.findNode(document.root(), node.name()) != null)
+                pin.addProperty("node", node.name());
+        }
+        raw.add("quick", quick);
+    }
+
     /** Keep the pre-Beta TuneWeave default independent of the upstream default's UUID. */
     public boolean migrateLegacyDefault(indi.mopelotus.musichud.interfaces.ClientConfig config) {
         if (!ready() || !DEFAULT_ALIAS.equals(config.getActiveLayout())) return true;
         if (entries.containsKey(LEGACY_UUID)) {
+            if (!LEGACY_UUID.equals(effective(LEGACY_UUID).uuid())) return false;
             config.setActiveLayout(LEGACY_UUID);
             config.setHudLayoutMigrated(true);
             config.save();
@@ -259,6 +279,7 @@ public final class HudPresetRepository {
             raw.addProperty("uuid", LEGACY_UUID);
             raw.addProperty("name", "default");
             raw.addProperty("legacyFilename", DEFAULT_ALIAS);
+            addLegacyQuickControls(raw, document);
             if (!writeNew(dir.resolve("default.json"), raw)) return false;
             reload();
             if (!entries.containsKey(LEGACY_UUID)) return false;
@@ -275,12 +296,13 @@ public final class HudPresetRepository {
     public Info info(String id) {
         if (id == null || id.isBlank()) id = HudPresetResources.DEFAULT_UUID;
         if (!entries.containsKey(id)) {
+            for (var e : entries.entrySet())
+                if (!resources.sources.containsKey(e.getKey())
+                        && e.getValue().path.getFileName().toString().equals(id + ".json")) return info(e.getKey());
             for (var e : entries.entrySet()) {
-                if (resources.sources.containsKey(e.getKey())) continue;
                 JsonElement alias = e.getValue().json.get("legacyFilename");
-                if (e.getValue().path.getFileName().toString().equals(id + ".json")
-                        || alias != null && alias.isJsonPrimitive() && id.equals(alias.getAsString()))
-                    return info(e.getKey());
+                if (!resources.sources.containsKey(e.getKey()) && alias != null && alias.isJsonPrimitive()
+                        && id.equals(alias.getAsString())) return info(e.getKey());
             }
             for (var source : resources.sources.entrySet()) {
                 if (source.getValue().path().equals("hud/layout/" + id + ".json")) return info(source.getKey());
@@ -366,11 +388,23 @@ public final class HudPresetRepository {
         return draft;
     }
 
+    /** A local file can also be named horizontal.json. Internal fallback always uses the resource identity. */
+    public PresetDraft defaultPreset() {
+        return resolve(HudPresetResources.DEFAULT_UUID);
+    }
+
+    /** A temporary fallback must not replace an old config key before its layout can be recovered. */
+    public boolean isFallback(String requested, String active) {
+        if (!ready() || DEFAULT_ALIAS.equals(requested) && HudPresetResources.DEFAULT_UUID.equals(active)) return true;
+        Info info = info(requested);
+        return info == null || !active.equals(info.uuid());
+    }
+
     public PresetDraft effective(String id) {
         try {
             return resolve(id);
         } catch (RuntimeException ex) {
-            return resolve(DEFAULT_ID);
+            return defaultPreset();
         }
     }
 
@@ -403,12 +437,12 @@ public final class HudPresetRepository {
     public HudLayoutJsonCodec.LoadResult load(String id) {
         // Config loading can precede the first resource reload. Only the bundled default
         // exists in this snapshot; HudScene retries the configured ID after publication.
-        if (!ready()) return resolve(DEFAULT_ID).result();
+        if (!ready()) return defaultPreset().result();
         try {
             return resolve(id).result();
         } catch (RuntimeException ex) {
             LOG.log(System.Logger.Level.WARNING, "Using built-in HUD for " + id, ex);
-            var fallback = resolve(DEFAULT_ID).result();
+            var fallback = defaultPreset().result();
             return new HudLayoutJsonCodec.LoadResult(fallback.document(), List.of(LayoutIssue.warning("$", ex.toString())));
         }
     }
