@@ -27,7 +27,7 @@ import java.util.concurrent.Executor;
 /** Client-owned, credential-free storage for TuneWeave Uni Playlist V1 documents. */
 final class LocalUniPlaylistStore {
     private static final int SCHEMA_VERSION = 1;
-    private static final int MAX_ITEMS = 100_000;
+    static final int MAX_ITEMS = 100_000;
     private static final String LOCAL_PREFIX = "local:";
     private static final Set<String> DOCUMENT_KEYS = Set.of(
             "format", "id", "name", "description", "item_count", "created_at_ms",
