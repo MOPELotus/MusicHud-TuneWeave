@@ -21,7 +21,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.*;
 public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
     private static final String[] TYPES = {"username", "phone", "email"};
     private final TuneWeaveClientService service = TuneWeaveClientService.getInstance();
-    private final TuneWeavePlatform platform = service.defaultPlatform();
+    private final TuneWeavePlatform platform;
     private final CallbackGeneration callbacks = new CallbackGeneration();
     private final Spinner principalType;
     private final EditText principal, password;
@@ -34,7 +34,12 @@ public class PhonePasswordLoginView extends LinearLayout implements ILoginView {
     private boolean busy;
 
     public PhonePasswordLoginView(Context context) {
+        this(context, TuneWeaveClientService.getInstance().defaultPlatform());
+    }
+
+    PhonePasswordLoginView(Context context, TuneWeavePlatform platform) {
         super(context); LoginFeaturePolicy.requireEnabled(LoginFeaturePolicy.LoginMethod.PASSWORD);
+        this.platform = platform;
         setOrientation(VERTICAL); setGravity(Gravity.CENTER_HORIZONTAL);
         if (platform != TuneWeavePlatform.KUWO && platform != TuneWeavePlatform.MIGU)
             throw new IllegalArgumentException("Password form is only available for Kuwo and Migu");
