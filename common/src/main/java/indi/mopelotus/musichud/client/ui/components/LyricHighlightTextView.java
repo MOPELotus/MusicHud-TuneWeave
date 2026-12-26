@@ -14,18 +14,19 @@ import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.lyric.LyricHighlightCalculator;
+import indi.mopelotus.musichud.client.utils.ui.GraphemeProgress;
 import indi.mopelotus.musichud.client.utils.ui.SmoothBumpInterpolator;
 import indi.mopelotus.musichud.client.utils.ui.SpringInterpolator;
 import lombok.NonNull;
 import lombok.Setter;
 
-import indi.mopelotus.musichud.client.utils.ui.GraphemeProgress;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 public class LyricHighlightTextView extends TextView {
-    private static final int animationDurationMillis = 300;
+    private static final int FULL_LINE_HIGHLIGHT_DELAY = 300;
+    private static final int ANIMATION_DURATION_MILLIS = 300;
     private static final int RAISE_ANIMATION_DURATION = 1000;
     private static final float BLOOM_STAGGER_RATE = 0.2f;
     private static final float BLOOM_FADE_IN = 0.3f;
@@ -124,6 +125,11 @@ public class LyricHighlightTextView extends TextView {
         statusUpdateProcessing = true;
     }
 
+    static float fullLineHighlightFraction(Duration playedDuration, Duration statusUpdateTime) {
+        return (float) (getMillisBetween(playedDuration, statusUpdateTime) - FULL_LINE_HIGHLIGHT_DELAY)
+                / ANIMATION_DURATION_MILLIS;
+    }
+
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         TextPaint textPaint = getPaint();
@@ -138,7 +144,7 @@ public class LyricHighlightTextView extends TextView {
 
         if (status == HighlightStatus.DONE) {
             if (statusUpdateProcessing) {
-                float fraction = (float) getMillisBetween(playedDuration, statusUpdateTime) / animationDurationMillis;
+                float fraction = (float) getMillisBetween(playedDuration, statusUpdateTime) / ANIMATION_DURATION_MILLIS;
                 if (0 < fraction && fraction < 1) {
                     super.setTextColor(ColorEvaluator.evaluate(fraction, Theme.EMPHASIZE_LYRIC_COLOR, Theme.FADE_LYRIC_COLOR));
                 } else if (fraction >= 1) {
@@ -165,10 +171,9 @@ public class LyricHighlightTextView extends TextView {
 
         if (!lyricLine.isWordByWord() || phrases == null || phrases.isEmpty()) {
             if (statusUpdateProcessing) {
-                float fraction = indi.mopelotus.musichud.client.utils.lyrics.LyricTiming.highlightFraction(
-                        playedDuration, lyricLine.getStartTime(), animationDurationMillis);
+                float fraction = fullLineHighlightFraction(playedDuration, statusUpdateTime);
                 if (0 <= fraction && fraction < 1) {
-                    setTextColor(ColorEvaluator.evaluate(fraction, Theme.FADE_LYRIC_COLOR, Theme.EMPHASIZE_LYRIC_COLOR));
+                    setTextColor(ColorEvaluator.evaluate(fraction, Color.toArgb(getCurrentTextColor()), Theme.EMPHASIZE_LYRIC_COLOR));
                 } else if (fraction >= 1) {
                     setTextColor(Theme.EMPHASIZE_LYRIC_COLOR);
                     statusUpdateProcessing = false;
@@ -556,7 +561,7 @@ public class LyricHighlightTextView extends TextView {
         phrase.spans().forEach(span -> span.setYOffset(yOffset));
     }
 
-    private long getMillisBetween(Duration duration1, Duration duration2) {
+    private static long getMillisBetween(Duration duration1, Duration duration2) {
         return duration1.minus(duration2).toMillis();
     }
 

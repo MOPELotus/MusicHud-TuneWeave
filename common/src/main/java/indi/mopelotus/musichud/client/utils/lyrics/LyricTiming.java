@@ -2,20 +2,11 @@ package indi.mopelotus.musichud.client.utils.lyrics;
 
 import java.time.Duration;
 
-/** Presentation timing uses the lyric timestamp, never the early scroll notification. */
+/** Matching translated lines to the original lyric timeline. */
 public final class LyricTiming {
     public static final long TRANSLATION_MATCH_TOLERANCE_MILLIS = 80;
 
     private LyricTiming() {}
-
-    public static float highlightFraction(Duration played, Duration start, long animationMillis) {
-        if (animationMillis <= 0) throw new IllegalArgumentException("Invalid animation duration");
-        return Math.clamp((float) played.minus(start).toMillis() / animationMillis, 0f, 1f);
-    }
-
-    public static long delayMillis(Duration played, Duration start) {
-        return Math.max(0, start.minus(played).toMillis());
-    }
 
     /** Closest original-line timestamp within tolerance; QQ LRC translations are often ~10ms off QRC. */
     public static Duration nearest(Duration target, Iterable<Duration> candidates, long toleranceMillis) {
