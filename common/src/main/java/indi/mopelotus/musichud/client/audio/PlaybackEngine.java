@@ -52,9 +52,14 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
     private static final Logger LOGGER = MusicHud.getLogger(PlaybackEngine.class);
     private final ClientConfig clientConfig;
 
-    PlaybackEngine() { this(ClientConfig.getInstance()); }
+    private final PlaybackSpectrumSession spectrum;
 
-    PlaybackEngine(ClientConfig clientConfig) { this.clientConfig = Objects.requireNonNull(clientConfig); }
+    PlaybackEngine(ClientConfig clientConfig) { this(clientConfig, null); }
+
+    PlaybackEngine(ClientConfig clientConfig, PlaybackSpectrumSession spectrum) {
+        this.clientConfig = Objects.requireNonNull(clientConfig);
+        this.spectrum = spectrum;
+    }
     private final AtomicReference<Status> status = new AtomicReference<>(Status.IDLE);
     private EarlyEofRecovery earlyEofRecovery = new EarlyEofRecovery();
     private final AtomicLong playbackGeneration = new AtomicLong();
@@ -95,7 +100,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
 
     /** Retire all old device/decoder work; only account-bound listening bookkeeping survives. */
     synchronized PlaybackEngine replaceForRecovery(PlaybackSession expected) {
-        PlaybackEngine replacement = new PlaybackEngine(clientConfig);
+        PlaybackEngine replacement = new PlaybackEngine(clientConfig, spectrum);
         if (recovery != null && expected.sessionId().equals(recovery.session().sessionId())) {
             // The previous replacement may still be waiting for its asynchronous starter.
             replacement.recovery = recovery;
@@ -237,7 +242,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
         synchronized (this) {
             if (generation != playbackGeneration.get() || disposed) return;
             playing = playingFuture;
-            controller = new PcmPlaybackController(pcm, OpenAlPlaybackDevice.LWJGL, listeningLedger, generation);
+            controller = new PcmPlaybackController(pcm, OpenAlPlaybackDevice.LWJGL, listeningLedger, generation, System::nanoTime, spectrum);
             playbackController = controller;
         }
         boolean began = false;
@@ -249,8 +254,9 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     long position = serverStartTime == null ? 0 : Math.max(0, Duration.between(serverStartTime, ZonedDateTime.now()).toMillis());
                     // Read the configured sliders: Dynamic FPS modifies getSoundSourceVolume
                     // with focus/idle multipliers, which must not duck our independent music.
+                    boolean muted = clientConfig.getMuted();
                     float gain = PlaybackGain.calculate((float)clientConfig.getSoundVolume(),
-                            clientConfig.getMixWithVanillaSoundVolume(), clientConfig.getMuted(),
+                            clientConfig.getMixWithVanillaSoundVolume(), muted,
                             Minecraft.getInstance().options.getSoundSourceOptionInstance(SoundSource.MASTER).get().floatValue(),
                             Minecraft.getInstance().options.getSoundSourceOptionInstance(SoundSource.MUSIC).get().floatValue(), mixGain);
                     if (Float.compare(lastGain, gain) != 0) {
@@ -262,7 +268,7 @@ final class PlaybackEngine implements PlaybackHandoff.Lane {
                     if (outputMode == indi.mopelotus.musichud.beans.music.AudioOutputMode.DISCRETE_ONLY
                             && currentDecoder != null && currentDecoder.hasDownmixedChannels())
                         throw new IllegalStateException("The source layout cannot be rendered as discrete multichannel audio");
-                    result = controller.tick(position, outputMode, gain);
+                    result = controller.tick(position, outputMode, gain, muted);
                     switch (result) {
                         case PLAYING -> {
                             // Local playback starts its timeline with actual output,
