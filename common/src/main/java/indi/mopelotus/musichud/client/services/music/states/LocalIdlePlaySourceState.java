@@ -109,11 +109,13 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         recoveries.put(key, result);
         try {
             executor.execute(() -> {
-                synchronized (LocalIdlePlaySourceState.this) {
-                    if (generation != loadGeneration || recoveries.get(key) != result) return;
-                }
                 try {
-                    loadSource(source).whenComplete((collection, error) -> {
+                    CompletableFuture<? extends MusicCollection> loading;
+                    synchronized (LocalIdlePlaySourceState.this) {
+                        if (generation != loadGeneration || recoveries.get(key) != result) return;
+                        loading = loadSource(source);
+                    }
+                    loading.whenComplete((collection, error) -> {
                         synchronized (LocalIdlePlaySourceState.this) {
                             if (generation != loadGeneration || recoveries.get(key) != result) return;
                             recoveries.remove(key);
@@ -148,7 +150,12 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
                 try { executor.execute(() -> {
                     for (IdlePlaySource idlePlaySource : idlePlaySources) {
                         try {
-                            var loading = loadSource(idlePlaySource);
+                            CompletableFuture<? extends MusicCollection> loading;
+                            synchronized (LocalIdlePlaySourceState.this) {
+                                // Capture the request's account under the same lock as the switch.
+                                if (generation != loadGeneration) return;
+                                loading = loadSource(idlePlaySource);
+                            }
                             loading.thenAcceptAsync(musicCollection -> {
                                 synchronized (LocalIdlePlaySourceState.this) {
                                     // A failed sibling makes the batch retryable, but must not
@@ -233,8 +240,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
             sources.add(collection);
             notifyAdd(collection);
             notifyChange(collection);
-            configuredSources.get().add(idlePlaySource);
-            saveConfig.run();
+            if (configuredSources.get().add(idlePlaySource)) saveConfig.run();
         }
         send.accept(new AddToIdlePlaySourceMessage(idlePlaySource, collection));
         clearError(idlePlaySource);
@@ -273,15 +279,32 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     }
 
     @Override
+    public synchronized void clearForAccountSwitch() {
+        reset();
+        var previous = java.util.List.copyOf(sources);
+        sources.clear();
+        for (var collection : previous) {
+            var source = new IdlePlaySource(collection.getId(), collection.getClass());
+            try {
+                send.accept(new RemoveFromIdlePlaySourceMessage(source));
+            } catch (RuntimeException failure) {
+                logger.warn("Unable to withdraw an idle source during account switch");
+            }
+            notifyRemove(collection);
+            notifyChange(collection);
+        }
+    }
+
+    @Override
     public synchronized void reset() {
+        loadGeneration++;
+        loaded = false;
         pendingAdds.clear();
         var canceled = java.util.List.copyOf(recoveries.values());
         recoveries.clear();
-        canceled.forEach(future -> future.complete(false));
         var errors = java.util.List.copyOf(loadErrors.keySet());
         loadErrors.clear();
+        canceled.forEach(future -> future.complete(false));
         errors.forEach(source -> indi.mopelotus.musichud.utils.collections.ListenerDispatch.notifyEach(errorListeners, listener -> listener.accept(source)));
-        loadGeneration++;
-        loaded = false;
     }
 }
