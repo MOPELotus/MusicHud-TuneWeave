@@ -305,6 +305,78 @@ class PublicPlaybackServiceTest {
         }
     }
 
+    private static Playlist idlePlaylist(long playlistId, long trackId) {
+        var source = Playlist.fromTuneWeave(playlistId, "netease:playlist:" + playlistId,
+                "Source " + playlistId, "", 1, 0, indi.mopelotus.musichud.beans.user.Profile.ANONYMOUS);
+        source.getTracks().add(MusicDetail.fromTuneWeave(trackId, "netease:track:" + trackId,
+                "track", "Track " + trackId, 60_000, Album.NONE, List.of()));
+        return source;
+    }
+
+    @Test void replacingOrRemovingTheSelectedSourceUpdatesOnlyThePreview() throws Exception {
+        try (Harness h = new Harness()) {
+            var current = h.startIdle(1);
+            var owner = new PusherInfo(h.owner.uuid(), h.owner.name());
+            var before = h.service.buildInitialStateFor(h.listener);
+            h.service.addIdlePlaySource(idlePlaylist(43, 1), owner);
+            assertTrue(h.previews.isEmpty(), "An unrelated source must not reroll the preview");
+            h.service.removeIdlePlaySource(42, Playlist.class, owner);
+            var reassigned = h.service.buildInitialStateFor(h.listener);
+            assertEquals("netease:playlist:43", reassigned.getNextIdle().getPlaybackSource().reference());
+            assertEquals(before.getPreviewRevision() + 1, reassigned.getPreviewRevision());
+            h.service.addIdlePlaySource(idlePlaylist(43, 2), indi.mopelotus.musichud.beans.api.IdlePlayMode.SEQUENTIAL, owner);
+            var replaced = h.service.buildInitialStateFor(h.listener);
+            assertEquals("netease:track:2", replaced.getNextIdle().getSourceRef());
+            assertEquals("SEQUENTIAL", replaced.getNextIdle().getPlaybackSource().mode());
+            h.service.removeAllIdlePlaySource(owner);
+            var cleared = h.service.buildInitialStateFor(h.listener);
+            assertSame(MusicDetail.NONE, cleared.getNextIdle());
+            assertEquals(before.getPreviewRevision() + 3, cleared.getPreviewRevision());
+            assertEquals(6, h.previews.size());
+            assertSame(MusicDetail.NONE, h.previews.getLast().music());
+            assertSame(current, cleared.getPlaybackSession());
+            assertTrue(h.sessions.isEmpty());
+            assertEquals(1, h.resolvers.size());
+        }
+    }
+
+    @Test void addingTheFirstIdleSourceDuringManualPlaybackPublishesItsPreview() throws Exception {
+        try (Harness h = new Harness()) {
+            var current = h.start();
+            h.service.addIdlePlaySource(idlePlaylist(42, 9), new PusherInfo(h.owner.uuid(), h.owner.name()));
+            assertEquals(2, h.previews.size());
+            assertTrue(h.previews.getFirst().matches(current));
+            assertEquals("netease:track:9", h.previews.getFirst().music().getSourceRef());
+            assertSame(current, h.service.buildInitialStateFor(h.listener).getPlaybackSession());
+        }
+    }
+
+    @Test void leavingOwnerReroutesThePreviewToASurvivingSource() throws Exception {
+        try (Harness h = new Harness()) {
+            var current = h.startIdle(1);
+            h.service.addIdlePlaySource(idlePlaylist(43, 8), new PusherInfo(h.listener.uuid(), h.listener.name()));
+            ServerPlayerRegistry.getInstance().leave(h.owner);
+            h.service.onPlayersChanged();
+            h.service.onPlayersChanged();
+            assertEquals(1, h.previews.size(), "Only the remaining player needs the new preview, once");
+            assertEquals(h.listener.uuid(), h.previews.getFirst().music().getPusherInfo().getPlayerUUID());
+            assertSame(current, h.service.buildInitialStateFor(h.listener).getPlaybackSession());
+        }
+    }
+
+    @Test void sourceReplacementDuringResolveIsPublishedWithTheIncomingSession() throws Exception {
+        try (Harness h = new Harness()) {
+            h.duringResolve = () -> h.service.addIdlePlaySource(idlePlaylist(42, 7),
+                    new PusherInfo(h.owner.uuid(), h.owner.name()));
+            var playing = h.startIdle(1);
+            assertEquals("netease:track:1", playing.musicDetail().getSourceRef());
+            var state = h.service.buildInitialStateFor(h.listener);
+            assertEquals("netease:track:7", state.getNextIdle().getSourceRef());
+            assertTrue(h.previews.isEmpty(), "Do not publish a preview against the outgoing session");
+            assertEquals(1, h.resolvers.size());
+        }
+    }
+
     @Test void rerollIsOwnerOnlyAndDoesNotResolveOrReplaceCurrentSession() throws Exception {
         try (Harness h = new Harness()) {
             PlaybackSession playing = h.startIdle(3);
@@ -371,6 +443,7 @@ class PublicPlaybackServiceTest {
         final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
         final MusicPlayerServerService service;
         volatile boolean failResolution;
+        Runnable duringResolve = () -> {};
 
         Harness() {
             service = new MusicPlayerServerService(forbidden(ServerConfig.class),
@@ -420,6 +493,7 @@ class PublicPlaybackServiceTest {
             sent.add(payload);
             if (payload instanceof ResolvePlaybackRequestMessage request) {
                 resolvers.add(player.getUUID());
+                duringResolve.run();
                 if (failResolution) {
                     service.acceptPlaybackResolution(player, ResolvePlaybackResultMessage.failure(
                             request.requestId(), request.revision(), "unavailable"));
