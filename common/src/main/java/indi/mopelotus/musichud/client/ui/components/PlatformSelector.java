@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 
 /** Compact branded platform switcher used wherever a TuneWeave route is selected. */
 public final class PlatformSelector extends LinearLayout {
+    public static final int ICON_SIZE_DP = 20;
     private static final ColorStateList SEGMENT_STATES = new ColorStateList(
             new int[][]{
                     new int[]{R.attr.state_checked},
@@ -56,11 +57,11 @@ public final class PlatformSelector extends LinearLayout {
             if (!java.util.Arrays.asList(platforms).contains(platform)) continue;
             CheckableImageButton button = new CheckableImageButton(context);
             button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            Image image = PlatformIconUtils.image(platform, dp(20));
+            Image image = PlatformIconUtils.image(platform, dp(ICON_SIZE_DP));
             if (image != null) {
                 button.setImageDrawable(new InsetDrawable(
                         new indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable(
-                                context.getResources(), image, dp(20), dp(20)), dp(3)));
+                                context.getResources(), image, dp(ICON_SIZE_DP), dp(ICON_SIZE_DP)), dp(3)));
             }
             button.setTooltipText(I18n.get(MusicHud.MOD_ID + ".platform." + platform.apiName()));
             InsetBackgroundFactory.builder()
@@ -100,7 +101,7 @@ public final class PlatformSelector extends LinearLayout {
         if (image != null) {
             button.setImageDrawable(new InsetDrawable(
                     new indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable(
-                            getContext().getResources(), image, dp(20), dp(20)), dp(3)));
+                            getContext().getResources(), image, dp(ICON_SIZE_DP), dp(ICON_SIZE_DP)), dp(3)));
         }
         button.setTooltipText(label);
         button.setContentDescription(label);
