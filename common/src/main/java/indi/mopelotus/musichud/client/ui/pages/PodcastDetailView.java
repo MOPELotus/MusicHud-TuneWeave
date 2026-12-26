@@ -131,9 +131,9 @@ public final class PodcastDetailView extends LinearLayout implements RouterConta
                     .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4)))
                     .build().applyBackgroundTo(this);
             setOnClickListener(v -> { if (current()) play(episode); });
-            Button details = PodcastMediaHeader.action(getContext(), ".button.details",
+            addActionButton("/assets/musichud_tuneweave/textures/gui/icons/ellipsis.png",
+                    I18n.get(MusicHud.MOD_ID + ".button.details"),
                     v -> { if (current()) loadEpisodeDetails(episode); });
-            getButtonsLayout().addView(details, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(40)));
             publication = new TextView(getContext());
             publication.setTextSize(Theme.TEXT_SIZE_NORMAL);
             publication.setTextColor(Theme.SECONDARY_TEXT_COLOR);

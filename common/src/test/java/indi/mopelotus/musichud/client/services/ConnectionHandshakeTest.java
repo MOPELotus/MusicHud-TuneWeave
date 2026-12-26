@@ -120,6 +120,29 @@ class ConnectionHandshakeTest {
         assertTrue(fixture.events.isEmpty());
     }
 
+    @Test void isolationCannotRestoreALocalSessionAfterDisableOrDetach() {
+        for (String change : List.of("disabled", "disallowed", "connection", "player")) {
+            Fixture f = new Fixture(!change.equals("disallowed"));
+            f.handshake.begin();
+            f.handshake.receive(ConnectResponse.current(true), f.player);
+            Object player = f.player, connection = f.connection;
+            switch (change) {
+                case "disabled" -> f.enabled = false;
+                case "connection" -> f.connection = null;
+                case "player" -> f.player = null;
+            }
+            f.handshake.isolate();
+            f.enabled = true;
+            f.player = player;
+            f.connection = connection;
+            f.drain();
+            assertEquals(ConnectionMode.DISCONNECTED, f.mode, change);
+            assertEquals(0, f.initialStates, change);
+            assertEquals(0, f.localJoins, change);
+            assertFalse(f.events.contains("restore"), change);
+        }
+    }
+
     @Test void reconnectingFromRejectedIsolationCanBecomeExternalAndIgnoresTheOldResponse() {
         Fixture fixture = new Fixture(true);
         fixture.handshake.begin();

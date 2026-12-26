@@ -33,6 +33,12 @@ public final class ApePcmDecoder implements PcmDecoder {
   }
 
   @Override
+  public SourceInfo sourceInfo() {
+    return new SourceInfo(decoder.bits, 0, BitrateMode.UNKNOWN, 0, 0)
+        .withFrames(decoder.totalSamples, decoder.sampleRate);
+  }
+
+  @Override
   public PcmFormat format() {
     return format;
   }

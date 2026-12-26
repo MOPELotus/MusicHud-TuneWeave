@@ -78,7 +78,12 @@ public final class AudioQualityModal {
         addRow(content, label("sampleRate"), AudioInfoFormat.sampleRate(stream.sampleRate()));
         if (stream.bitsPerSample() > 0)
             addRow(content, label("bitDepth"), AudioInfoFormat.bitDepth(stream.bitsPerSample()));
-        addRow(content, label("bitrate"), AudioInfoFormat.bitrate(stream.bitrateBps()));
+        String bitrate = AudioInfoFormat.bitrate(stream.bitrateBps());
+        if (stream.container() == FormatType.MP3 && stream.bitrateModeKnown()) {
+            String mode = label(stream.variableBitrate() ? "vbr" : "cbr");
+            bitrate = stream.bitrateBps() > 0 ? bitrate + " · " + mode : mode;
+        }
+        addRow(content, label("bitrate"), bitrate);
         addRow(content, label("duration"), AudioInfoFormat.duration(stream.durationMs()));
     }
 

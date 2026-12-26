@@ -44,7 +44,11 @@ public final class QueueSnapshotPublication {
         }
     }
 
-    public void invalidate() {
-        synchronized (lock) { revision++; }
+    /** Detach an old queue and notify its observers before accepting a new session. */
+    public void clear() {
+        synchronized (lock) {
+            revision++;
+            publish.accept(new ArrayDeque<>());
+        }
     }
 }
