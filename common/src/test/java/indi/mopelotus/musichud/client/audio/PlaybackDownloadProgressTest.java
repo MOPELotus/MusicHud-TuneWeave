@@ -2,6 +2,8 @@ package indi.mopelotus.musichud.client.audio;
 
 import org.junit.jupiter.api.Test;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -18,7 +20,7 @@ class PlaybackDownloadProgressTest {
         progress.enqueued(); progress.beforeRead(true);
     }
 
-    @Test void blockedReadIsInterruptedAtThirtyDrySecondsAndLateResultsEnterTheRetryPath() throws Exception {
+    @Test void blockedReadIsInterruptedAtThirtySecondsWithoutEnqueueAndLateResultsEnterTheRetryPath() throws Exception {
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             for (String outcome : new String[]{"eof", "pcm", "error"}) {
                 var clock = new AtomicLong();
@@ -43,10 +45,7 @@ class PlaybackDownloadProgressTest {
                     assertEquals("retry", progress.read(() -> "retry"));
                 });
                 assertTrue(reading.await(5, TimeUnit.SECONDS));
-                clock.set(2 * PlaybackDownloadProgress.STALL_NANOS);
-                progress.observePlayback(false);
-                progress.observePlayback(true);
-                clock.addAndGet(PlaybackDownloadProgress.STALL_NANOS - 1);
+                clock.set(PlaybackDownloadProgress.STALL_NANOS - 1);
                 progress.observePlayback(true);
                 assertFalse(worker.isDone());
                 clock.incrementAndGet();
@@ -56,10 +55,10 @@ class PlaybackDownloadProgressTest {
         }
     }
 
-    @Test void resumedPlaybackNewPcmAndDecoderReplacementEachRestartTheDryInterval() {
+    @Test void newPcmAndDecoderReplacementEachRestartTheEnqueueInterval() {
         var clock = new AtomicLong();
         var progress = new PlaybackDownloadProgress(clock::get);
-        for (Runnable reset : new Runnable[]{() -> progress.observePlayback(false), progress::enqueued, progress::reset}) {
+        for (Runnable reset : new Runnable[]{progress::enqueued, progress::reset}) {
             progress.observePlayback(true);
             clock.addAndGet(PlaybackDownloadProgress.STALL_NANOS);
             reset.run();
@@ -72,6 +71,70 @@ class PlaybackDownloadProgressTest {
         }
     }
 
+    @Test void queuedPlaybackDefersTheWatchdogWithoutRestartingTheClock() {
+        var clock = new AtomicLong();
+        var progress = new PlaybackDownloadProgress(clock::get);
+        clock.set(2 * PlaybackDownloadProgress.STALL_NANOS);
+        var timeout = assertThrows(IllegalStateException.class, () -> progress.read(() -> {
+            progress.beforeRead(false);
+            progress.observePlayback(false);
+            assertFalse(Thread.currentThread().isInterrupted());
+            assertThrows(IllegalStateException.class, () -> progress.beforeRead(true));
+            progress.observePlayback(true);
+            return "late";
+        }));
+        assertInstanceOf(TimeoutException.class, timeout.getCause());
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test void partialPrefillIsWatchedOnInitialStartupAndAfterDecoderReplacement() throws Exception {
+        var clock = new AtomicLong();
+        var progress = new PlaybackDownloadProgress(clock::get);
+        var pcm = new PcmPlaybackBuffer(4);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var previous = pcm.token();
+            var token = pcm.reset(1);
+            progress.reset();
+            assertTrue(pcm.offer(token, new PcmPlaybackBuffer.Chunk(new byte[16], 0x1103, 8000, 0)));
+            progress.enqueued();
+            clock.addAndGet(PlaybackDownloadProgress.STALL_NANOS);
+            var timeout = assertThrows(IllegalStateException.class, () -> progress.read(() -> {
+                progress.observeBuffering(pcm, previous);
+                assertFalse(Thread.currentThread().isInterrupted());
+                progress.observeBuffering(pcm, token);
+                return "late";
+            }));
+            assertInstanceOf(TimeoutException.class, timeout.getCause());
+
+            assertTrue(pcm.offer(token, new PcmPlaybackBuffer.Chunk(new byte[3200], 0x1103, 8000, 4)));
+            progress.enqueued();
+            clock.addAndGet(PlaybackDownloadProgress.STALL_NANOS);
+            assertEquals("ready", progress.read(() -> {
+                progress.observeBuffering(pcm, token);
+                return "ready";
+            }));
+        }
+    }
+
+    @Test void ownerCancellationAfterWatchdogWakeupWinsOverTimeout() throws Exception {
+        var clock = new AtomicLong();
+        var download = new CompletableFuture<Void>();
+        var progress = new PlaybackDownloadProgress(clock::get, download::isCancelled);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            workers.submit(() -> {
+                assertThrows(CancellationException.class, () -> progress.read(() -> {
+                    clock.set(PlaybackDownloadProgress.STALL_NANOS);
+                    progress.observePlayback(true);
+                    assertTrue(Thread.interrupted(), "Decoder received the watchdog interrupt");
+                    download.cancel(true);
+                    Thread.currentThread().interrupt();
+                    return "late";
+                }));
+                assertTrue(Thread.interrupted(), "Owner cancellation must survive the decoder returning");
+            }).get(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void oldGenerationCannotInterruptANewReadOrSwallowExternalCancellation() throws Exception {
         var clock = new AtomicLong();
         var old = new PlaybackDownloadProgress(clock::get);
@@ -81,8 +144,8 @@ class PlaybackDownloadProgressTest {
                 old.read(() -> "complete");
                 old.observePlayback(true);
                 clock.addAndGet(PlaybackDownloadProgress.STALL_NANOS);
-                var cancellation = new java.util.concurrent.CancellationException();
-                assertSame(cancellation, assertThrows(java.util.concurrent.CancellationException.class, () -> current.read(() -> {
+                var cancellation = new CancellationException();
+                assertSame(cancellation, assertThrows(CancellationException.class, () -> current.read(() -> {
                     old.observePlayback(true);
                     assertFalse(Thread.currentThread().isInterrupted());
                     Thread.currentThread().interrupt();
