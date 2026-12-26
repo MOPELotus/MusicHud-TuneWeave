@@ -22,7 +22,7 @@ public class MusicTrackState implements IMusicTrackState {
     private final Executor executor;
 
     public MusicTrackState(MusicDetail musicDetail) {
-        this(musicDetail, () -> CompletableFuture.supplyAsync(TuneWeaveClientService.getInstance().prepareFavoritePlaylist(musicDetail), MusicHud.EXECUTOR),
+        this(musicDetail, () -> MusicService.getInstance().loadFavoritePlaylist(musicDetail),
                 id -> MusicService.getInstance().loadPlaylistDetail(id, false),
                 selected -> TuneWeaveClientService.getInstance().prepareFunction(playlist -> {
                     TuneWeaveClientService.getInstance().modifyPlaylistTracks(playlist, musicDetail, selected); return null;
