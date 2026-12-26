@@ -17,6 +17,7 @@ class AuthenticationBetaContractTest {
         final List<String> paths = new ArrayList<>();
         final List<JsonObject> bodies = new ArrayList<>();
         String savedUserId;
+        String savedNickname = "";
         Runnable beforeResponse = () -> {};
         final TuneWeaveGateway gateway;
         final TuneWeaveAuthenticationService auth;
@@ -27,7 +28,7 @@ class AuthenticationBetaContractTest {
                         case "getDefaultMusicPlatform" -> "migu";
                         case "getTuneWeaveCredential" -> credentials.getOrDefault(args[0], "");
                         case "getSavedAccounts" -> savedUserId == null ? List.of()
-                                : List.of(new SavedAccount("selected", savedUserId, "", "", true));
+                                : List.of(new SavedAccount("selected", savedUserId, savedNickname, "", true));
                         case "storeLoginAccount" -> {
                             savedUserId = (String) args[2];
                             credentials.put((String) args[0], (String) args[1]);
@@ -117,6 +118,84 @@ class AuthenticationBetaContractTest {
         assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(TuneWeavePlatform.QQ));
         assertNull(f.auth.cachedSession(TuneWeavePlatform.QQ));
         assertEquals("654321", f.savedUserId);
+    }
+
+    @Test void publicProfilesOnOtherPlatformsMustMatchTheAuthenticatedUser() {
+        for (var platform : TuneWeavePlatform.values()) {
+            if (platform == TuneWeavePlatform.QQ) continue;
+            String name = platform.apiName();
+            var f = new Fixture();
+            f.credentials.put(name, "twc1_previous");
+            f.savedUserId = "42";
+            String session = """
+                    {"platform":"%s","user_id":"42","authenticated":true}
+                    """.formatted(name);
+            String profile = """
+                    {"user":{"platform":"%s","id":"42","ref":"%s:42","name":"Listener"}}
+                    """.formatted(name, name);
+            f.responses.add(session);
+            f.responses.add(profile);
+            assertEquals("Listener", f.auth.loadSession(platform).nickname(), name);
+            f.responses.add(session);
+            f.responses.add(profile.replace("42", "43"));
+            assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.loadSession(platform), name);
+            assertEquals("42", f.savedUserId);
+            assertEquals("twc1_previous", f.credentials.get(name));
+        }
+    }
+
+    @Test void missingDisplayServiceDoesNotLoseAVerifiedLoginOrMixSavedProfiles() {
+        for (var platform : TuneWeavePlatform.values()) {
+            var f = new Fixture();
+            String name = platform.apiName();
+            f.savedUserId = "other";
+            f.savedNickname = "Other account";
+            f.beforeResponse = () -> {
+                if (f.paths.getLast().equals("/v1/account/profile"))
+                    throw new TuneWeaveApiClient.TuneWeaveException("timeout", 504, "upstream_timeout", true, JsonNull.INSTANCE);
+            };
+            String session = """
+                    {"platform":"%s","user_id":"42","authenticated":true}
+                    """.formatted(name);
+            f.responses.add("{\"transaction_id\":\"test\",\"state\":\"waiting\"}");
+            f.confirmed(name);
+            f.responses.add(session);
+            var loggedIn = switch (platform) {
+                case KUWO, MIGU -> f.auth.verifySmsLogin(f.auth.startSmsLogin(f.auth.beginLogin(platform),
+                        "13800000000", "86", platform == TuneWeavePlatform.KUWO),
+                        platform == TuneWeavePlatform.KUWO ? "01234" : "012345");
+                default -> f.auth.pollQrLogin(f.auth.startQrLogin(platform, null)).profile();
+            };
+            assertTrue(loggedIn.authenticated(), name);
+            assertEquals("42", f.savedUserId);
+            assertNotEquals("Other account", loggedIn.nickname());
+            f.savedNickname = "Saved nickname";
+            f.responses.add(session);
+            var restored = new TuneWeaveAuthenticationService(f.gateway, new HashMap<>()).loadSession(platform);
+            assertEquals("Saved nickname", restored.nickname(), name);
+            assertEquals("42", restored.userId());
+        }
+    }
+
+    @Test void supplementalProfileFailureCannotHideAuthErrorsOrPendingCredentialUpdates() {
+        for (var failure : List.of(
+                new TuneWeaveApiClient.TuneWeaveException("expired", 401, "authentication_required", true, JsonNull.INSTANCE),
+                new TuneWeaveApiClient.TuneWeaveException("conflict", 409, "conflict", true, JsonNull.INSTANCE),
+                new TuneWeaveApiClient.TuneWeaveException("invalid response", 502, "upstream_error", false, JsonNull.INSTANCE),
+                new TuneWeaveApiClient.TuneWeaveException("rotation", 504, "upstream_timeout", true, JsonNull.INSTANCE,
+                        Map.of("qq", "twc1_rotated")))) {
+            var f = new Fixture();
+            f.responses.add("{\"transaction_id\":\"test\"}");
+            f.confirmed("qq");
+            f.responses.add(QQ_SESSION);
+            f.beforeResponse = () -> {
+                if (f.paths.getLast().equals("/v1/account/profile")) throw failure;
+            };
+            var qr = f.auth.startQrLogin(TuneWeavePlatform.QQ, "mobile");
+            assertThrows(TuneWeaveApiClient.TuneWeaveException.class, () -> f.auth.pollQrLogin(qr));
+            assertTrue(f.credentials.isEmpty());
+            assertNull(f.auth.cachedSession(TuneWeavePlatform.QQ));
+        }
     }
 
     @Test void passwordChallengesUseDedicatedRouteAndOnlyCommitConfirmedCredentials() {
