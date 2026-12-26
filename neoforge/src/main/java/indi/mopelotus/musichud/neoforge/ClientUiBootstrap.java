@@ -1,0 +1,55 @@
+package indi.mopelotus.musichud.neoforge;
+
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
+import indi.mopelotus.musichud.client.ui.render.RenderRuntime;
+import indi.mopelotus.musichud.client.ui.render.VanillaSceneGraphics;
+import indi.mopelotus.musichud.client.ui.hud.layout.doc.HudPresetReloadListener;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
+import net.minecraft.client.gui.GuiGraphics;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.common.NeoForge;
+
+/** Registers the ModernUI-backed HUD. Only loaded when {@code ModernUiSupport} reports availability. */
+public final class ClientUiBootstrap {
+    private static HudScene scene;
+    private static ClientConfig clientConfig;
+
+    private ClientUiBootstrap() {
+    }
+
+    static void registerReloadListener(IEventBus bus) {
+        bus.addListener((RegisterClientReloadListenersEvent event) ->
+                event.registerReloadListener(new HudPresetReloadListener()));
+    }
+
+    public static void ensureStarted() {
+        if (scene != null) {
+            return;
+        }
+        scene = HudScene.getInstance();
+        clientConfig = ClientConfig.getInstance();
+        NeoForge.EVENT_BUS.addListener(ClientUiBootstrap::onRenderGui);
+        NeoForge.EVENT_BUS.addListener(ClientUiBootstrap::onRenderGuiLayer);
+    }
+
+    private static void onRenderGui(RenderGuiEvent.Pre event) {
+        if (scene != null && !scene.isScreenOwnedPreview() && !clientConfig.getHudOnTop()) {
+            renderFrame(event.getGuiGraphics());
+        }
+    }
+
+    private static void onRenderGuiLayer(RenderGuiLayerEvent.Post event) {
+        if (scene != null && !scene.isScreenOwnedPreview() && clientConfig.getHudOnTop()
+                && event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS)) {
+            renderFrame(event.getGuiGraphics());
+        }
+    }
+
+    private static void renderFrame(GuiGraphics graphics) {
+        RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(graphics), scene);
+    }
+}

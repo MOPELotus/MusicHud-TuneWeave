@@ -14,7 +14,7 @@ class HudLayoutDocumentTest {
 
     @Test
     void packagedPresetRoundTripsIncludingTheTuneWeaveSource() {
-        var result = HudPresetRepository.loadBuiltIn("default");
+        var result = HudPresetFixtures.legacyDefault();
         assertTrue(result.ok(), result::firstError);
         var doc = result.document();
         var platform = assertInstanceOf(NodeDoc.LeafDoc.class, HudLayoutEdits.findNode(doc.root(), "platform"));
@@ -27,7 +27,7 @@ class HudLayoutDocumentTest {
 
     @Test
     void detachedFixedElementsCanBeReinsertedWithoutMutatingEarlierSnapshots() {
-        var original = HudPresetRepository.loadBuiltIn("default").document();
+        var original = HudPresetFixtures.legacyDefault().document();
         var wrapped = HudLayoutEdits.wrap(original, "platform", FlexDirection.ROW);
         String wrapper = wrapped.selectedId();
         assertNotNull(wrapper);
@@ -45,19 +45,24 @@ class HudLayoutDocumentTest {
 
     @Test
     void invalidMovesAndNameConflictsPreserveTheTree() {
-        var doc = HudPresetRepository.loadBuiltIn("default").document();
+        var doc = HudPresetFixtures.legacyDefault().document();
         var parent = HudLayoutEdits.parentOf(doc, "platform");
         var wrapped = HudLayoutEdits.wrap(doc, "platform", FlexDirection.COLUMN);
         var next = wrapped.document();
         assertSame(next, HudLayoutEdits.moveTo(next, parent, wrapped.selectedId(), 0).document());
         assertSame(next, HudLayoutEdits.remove(next, next.root().id()).document());
-        assertEquals("platform_1", HudLayoutEdits.rename(next, wrapped.selectedId(), "platform").selectedId());
+        var renamed = HudLayoutEdits.rename(next, wrapped.selectedId(), "platform");
+        assertEquals(wrapped.selectedId(), renamed.selectedId());
+        assertEquals("platform_1", HudLayoutEdits.findNode(renamed.document().root(), renamed.selectedId()).name());
     }
 
     @Test
     void rejectsInvalidNumbersTypesAndExcessiveNestingWithoutThrowing() {
         for (String json : List.of(
                 "{\"root\":{\"id\":\"r\"},\"scale\":1e999}",
+                "{\"root\":{\"id\":\"r\"},\"version\":null}",
+                "{\"root\":{\"id\":\"r\"},\"version\":{}}",
+                "{\"root\":{\"id\":\"r\"},\"scale\":null}",
                 "{\"root\":{\"id\":\"r\"},\"scale\":-1}",
                 "{\"root\":{\"id\":\"r\"},\"version\":1.9}",
                 "{\"root\":{\"id\":\"r\",\"width\":\"1e99px\"}}",
@@ -76,7 +81,7 @@ class HudLayoutDocumentTest {
 
     @Test
     void wrapDepthLimitAppliesToBothImmediatePreviewAndLoadedFiles() {
-        var doc = HudPresetRepository.loadBuiltIn("default").document();
+        var doc = HudPresetFixtures.legacyDefault().document();
         for (int i = 0; i < 15; i++) {
             doc = HudLayoutEdits.wrap(doc, "platform", FlexDirection.COLUMN).document();
         }

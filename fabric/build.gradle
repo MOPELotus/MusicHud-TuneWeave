@@ -90,6 +90,10 @@ dependencies {
 
     modImplementation "maven.modrinth:modmenu:$rootProject.modmenu_version"
 
+    // Upstream 1.21.1 optional backend; compile only, never bundled or required at runtime.
+    modCompileOnly('maven.modrinth:vulkanmod:2eqroDKD') { transitive = false }
+    compileOnly "org.lwjgl:lwjgl-vulkan:$rootProject.lwjgl_version"
+
     compileOnly "io.github.mopelotus.modernui:ModernUI-Lumen-Fabric:$rootProject.modernui_fork_version@jar"
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
         exclude group: "org.slf4j", module: "slf4j-api"

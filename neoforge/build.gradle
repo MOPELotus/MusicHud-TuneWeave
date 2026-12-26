@@ -125,6 +125,7 @@ dependencies {
     compileOnly "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
     compileOnly(project(path: ":processor"))
 
+    compileOnly "org.lwjgl:lwjgl-vulkan:$rootProject.lwjgl_version"
     compileOnly "io.github.mopelotus.modernui:ModernUI-Lumen-NeoForge:$rootProject.modernui_fork_version@jar"
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
         exclude group: "org.slf4j", module: "slf4j-api"
@@ -194,7 +195,7 @@ processResources {
     inputs.property 'version', project.version
     inputs.property 'modernUiDownload', rootProject.distribution == 'cf'
             ? 'https://www.curseforge.com/minecraft/mc-mods/modernui-lumen'
-            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.12'
+            : 'https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.17'
 
     filesMatching('META-INF/neoforge.mods.toml') {
         expand version: inputs.properties.version, modernUiDownload: inputs.properties.modernUiDownload

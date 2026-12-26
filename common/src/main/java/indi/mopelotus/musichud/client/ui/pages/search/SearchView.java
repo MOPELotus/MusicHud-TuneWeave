@@ -1,14 +1,12 @@
 package indi.mopelotus.musichud.client.ui.pages.search;
 
 import icyllis.modernui.R;
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.KeyEvent;
-import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.EditText;
@@ -32,6 +30,7 @@ import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.mopelotus.musichud.client.utils.ui.PanelStyle;
+import indi.mopelotus.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
 import indi.mopelotus.musichud.server.api.tuneweave.TuneWeavePlatform;
 
@@ -102,36 +101,25 @@ public class SearchView extends FrameLayout {
         capabilityStatus.setOnClickListener(v -> loadSearchCapabilities());
         addView(capabilityStatus, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
 
-        // Reserve space for the input when the provider exposes all five categories.
-        // Switching GUI scale only reflows the views, preserving focus and the active query.
+        topBar = new LinearLayout(context);
+        topBar.setGravity(Gravity.CENTER);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout searchWidget = new LinearLayout(context);
+        searchWidget.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.addView(searchWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         tabSlot = new FrameLayout(context);
         tabSlot.setVisibility(GONE);
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        tabsParams.setMargins(0, 0, dp(8), 0);
+        searchWidget.addView(tabSlot, tabsParams);
         LinearLayout searchBar = new LinearLayout(context);
-        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setOrientation(LinearLayout.HORIZONTAL);
         searchBar.setClickable(true);
         styleBar(searchBar);
-        topBar = new LinearLayout(context) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int width = Math.min(MeasureSpec.getSize(widthSpec), dp(720));
-                int tabs = tabSlot.getChildAt(0) instanceof SegmentedBar bar ? bar.getItemCount() : 0;
-                boolean stacked = tabs > 0 && width < dp(360 + 40 * tabs);
-                int direction = stacked ? VERTICAL : HORIZONTAL;
-                if (getOrientation() != direction) setOrientation(direction);
-                LinearLayout.LayoutParams field = (LinearLayout.LayoutParams) searchBar.getLayoutParams();
-                field.width = stacked ? MATCH_PARENT : 0;
-                field.weight = stacked ? 0 : 1;
-                field.setMargins(!stacked && tabs > 0 ? dp(8) : 0, stacked ? dp(6) : 0, 0, 0);
-                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
-            }
-        };
-        LayoutTransition transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        topBar.setLayoutTransition(transition);
-        topBar.setGravity(Gravity.CENTER);
-        topBar.addView(tabSlot, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        topBar.addView(searchBar, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        LayoutParams barParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        barParams.setMargins(dp(12), dp(12), dp(12), dp(12));
+        searchWidget.addView(searchBar, new LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT));
+        searchWidget.setLayoutTransition(StagedLayoutTransition.resizeOnly());
+        LayoutParams barParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP);
+        barParams.setMargins(0, dp(12), 0, dp(12));
         addView(topBar, barParams);
 
         platformSelector = new PlatformDropdown(context);
@@ -142,7 +130,8 @@ public class SearchView extends FrameLayout {
         searchTextInput.setTextSize(Theme.TEXT_SIZE_LARGE);
         searchTextInput.setHint(I18n.get(MusicHud.MOD_ID + ".field.hint.searchMusic"));
         searchTextInput.setSingleLine();
-        searchBar.addView(searchTextInput, new LinearLayout.LayoutParams(0, dp(40), 1));
+        searchTextInput.setMinWidth(dp(240));
+        searchBar.addView(searchTextInput, new LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT));
 
         Button searchButton = new Button(context);
         String label = I18n.get(MusicHud.MOD_ID + ".button.searchMusic");

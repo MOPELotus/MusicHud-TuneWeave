@@ -10,6 +10,7 @@ class PlaybackSeekPolicyTest {
     boolean qualified, successful = true, wrongPosition;
     int seeks;
     long position;
+    public indi.mopelotus.musichud.client.audio.info.AudioStreamInfo getStreamInfo() { throw new AssertionError("Seek must not read metadata"); }
 
     public boolean supportsFastSeek() {
       return qualified;

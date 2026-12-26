@@ -20,6 +20,9 @@
     "main": [
       "indi.mopelotus.musichud.fabric.CommonInitializer"
     ],
+    "client": [
+      "indi.mopelotus.musichud.fabric.client.ClientInitializer"
+    ],
     "modmenu": [
       "indi.mopelotus.musichud.fabric.config.ModMenuConfigurer"
     ],
@@ -38,8 +41,5 @@
   },
   "recommends": {
     "modmenu": "*"
-  },
-  "custom": {
-    "musichud_tuneweave_client_modernui": ">=3.13.0.1"
   }
 }

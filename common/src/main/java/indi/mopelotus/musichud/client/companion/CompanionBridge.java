@@ -4,11 +4,10 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
+import indi.mopelotus.musichud.client.ui.hud.scene.HudScene;
 import indi.mopelotus.musichud.companion.protocol.CompanionWire;
 import indi.mopelotus.musichud.companion.protocol.FramePublisher;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import org.joml.Matrix4f;
@@ -96,7 +95,6 @@ public final class CompanionBridge {
  public static boolean renderingWithoutGameSurface(){return desktopOnlyFrame;}
  public static boolean prepareTick(){restorePreferencesOnce();return true;}
  public static boolean prepareFrame(){desktopOnlyFrame=connected() && org.lwjgl.glfw.GLFW.glfwGetWindowAttrib(Minecraft.getInstance().getWindow().getWindow(), org.lwjgl.glfw.GLFW.GLFW_ICONIFIED) == org.lwjgl.glfw.GLFW.GLFW_TRUE;return true;}
- public static void extract(GuiGraphics graphics,DeltaTracker delta){HudRendererManager.getInstance().renderFrame(graphics,delta);}
     public static void restorePreferencesOnce() {
         if (stopped || preferencesRestored || !Minecraft.getInstance().isGameLoadFinished()) return;
         var config = ClientConfig.getInstance();
@@ -133,7 +131,7 @@ public final class CompanionBridge {
   Matrix4f projection=new Matrix4f(RenderSystem.getProjectionMatrix());
   VertexSorting sorting=RenderSystem.getVertexSorting();
   try{
-   var hudSize = HudRendererManager.getInstance().desktopSize();
+   var hudSize = HudScene.getInstance().desktopSize();
    canvas=DesktopCanvas.of(hudSize.width(), hudSize.height(), scale);
    if(target==null || target.width!=canvas.width() || target.height!=canvas.height()){
     if(target!=null)target.destroyBuffers();target=new TextureTarget(canvas.width(),canvas.height(),true,Minecraft.ON_OSX);
@@ -146,7 +144,7 @@ public final class CompanionBridge {
    boolean visible;
    try{
     GuiGraphics graphics=new GuiGraphics(mc,mc.renderBuffers().bufferSource());
-    visible=HudRendererManager.getInstance().renderDesktopFrame(graphics,graphics::flush);
+    visible=HudScene.getInstance().renderDesktopFrame(graphics,graphics::flush);
    }finally{RenderSystem.getModelViewStack().popMatrix();RenderSystem.applyModelViewMatrix();}
    if(!visible){current.clear();return;}
    int bytes=CompanionWire.pixelBytes(canvas.width(),canvas.height());

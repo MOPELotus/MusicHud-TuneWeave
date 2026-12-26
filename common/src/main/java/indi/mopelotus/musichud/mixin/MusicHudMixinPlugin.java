@@ -13,7 +13,7 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage) {
         // Dedicated servers have no UI host. Client validation runs before target transformation.
         if (getClass().getClassLoader().getResource("icyllis/modernui/mc/UIManager.class") != null) {
-            indi.mopelotus.musichud.client.compat.ModernUiHost.isLumen();
+            indi.mopelotus.musichud.client.ui.ModernUiSupport.ensureProbed();
         }
     }
 
@@ -24,8 +24,13 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".ModernUiGuardMixin")) return true;
+        if (!indi.mopelotus.musichud.client.ui.ModernUiSupport.available()) return false;
         // Fabric remapping can encode string targets as internal JVM names.
         targetClassName = targetClassName.replace('/', '.');
+        // These implement this mod's Scene runtime, not a replacement for host internals.
+        if (mixinClassName.endsWith(".UIManagerMixin")
+                || mixinClassName.endsWith(".VulkanSampledCopyMixin")) return true;
         if (targetClassName.startsWith("icyllis.modernui.")
                 || targetClassName.startsWith("icyllis.arc3d.")) {
             // Lumen owns its implementation. Compatibility injections are only for official hosts.

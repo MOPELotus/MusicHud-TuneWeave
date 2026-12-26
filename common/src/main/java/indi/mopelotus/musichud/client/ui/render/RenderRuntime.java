@@ -1,0 +1,279 @@
+package indi.mopelotus.musichud.client.ui.render;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuContext;
+import indi.mopelotus.musichud.client.ui.render.gpu.legacy.SceneWindowEnvironment;
+import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.interfaces.ICommonEventService;
+import net.minecraft.client.Minecraft;
+import org.apache.logging.log4j.Logger;
+
+import java.util.Locale;
+
+@SuppressWarnings("resource")
+public final class RenderRuntime {
+    private static final Logger LOGGER = MusicHud.getLogger(RenderRuntime.class);
+    private static final long STATS_LOG_INTERVAL_MS = 5_000;
+    private static final int MAX_PRECOMPILE_ATTEMPTS = 8;
+    private static final long PRECOMPILE_RETRY_INTERVAL_MS = 500L;
+    private static final long PRECOMPILE_NOT_READY_DEADLINE_MS = 60_000L;
+
+    private static volatile RenderRuntime instance;
+    private final SceneRenderContextImpl context = new SceneRenderContextImpl();
+    private SceneBackend backend;
+    private boolean lifecycleHookRegistered;
+    private boolean debugOptionsInitialized;
+    private boolean lastForceGL32Path;
+    private boolean lastForceRgba8Fallback;
+    private boolean gpuRecreatePending;
+    private boolean logRenderStats;
+    private long lastStatsLogMillis;
+    private boolean scenePipelinesPrecompiled;
+    private boolean precompileAbandoned;
+    private int precompileFailures;
+    private long nextPrecompileAttemptMillis;
+    private long precompileNotReadyDeadlineMillis;
+    private long frameStamp;
+
+    private RenderRuntime() {
+    }
+
+    public static RenderRuntime getInstance() {
+        if (instance == null) {
+            synchronized (RenderRuntime.class) {
+                if (instance == null) {
+                    instance = new RenderRuntime();
+                }
+            }
+        }
+        return instance;
+    }
+
+    public void renderFrame(SceneGraphics graphics, RenderScene scene) {
+        pollDebugTargetOptions();
+        RenderStats.beginFrame();
+        if (logRenderStats) {
+            SceneWindowEnvironment.sample();
+        }
+        long startNanos = System.nanoTime();
+        try {
+            context.renderFrame(graphics, scene);
+        } finally {
+            RenderStats.addSceneNanos(System.nanoTime() - startNanos);
+        }
+        indi.mopelotus.musichud.client.ui.hud.presentation.TrackArtworkStore.getInstance().sweep();
+        logRenderStatsIfEnabled();
+    }
+
+    public SceneRenderContext context() {
+        return context;
+    }
+
+    public SceneGpuContext gpu() {
+        RenderSystem.assertOnRenderThread();
+        return backend().gpu();
+    }
+
+    public ScenePipelineRenderer pipelineRenderer() {
+        return backend().pipelineRenderer();
+    }
+
+    private SceneBackend backend() {
+        if (backend == null) {
+            backend = createBackend();
+            if (!lifecycleHookRegistered) {
+                lifecycleHookRegistered = true;
+                ICommonEventService.getInstance().registerCommonLifecycleStopping(this::close);
+            }
+        }
+        return backend;
+    }
+
+    private static SceneBackend createBackend() {
+        SceneBackendFactory factory = SceneBackendRegistry.factory();
+        if (factory == null) {
+            return new GlSceneBackend();
+        }
+        try {
+            SceneBackend created = factory.create();
+            return created != null ? created : new DisabledSceneBackend();
+        } catch (Throwable failure) {
+            LOGGER.error("Failed to create the registered scene backend; scene effects are disabled", failure);
+            return new DisabledSceneBackend();
+        }
+    }
+
+    private void pollDebugTargetOptions() {
+        ClientConfig config;
+        try {
+            config = ClientConfig.getInstance();
+        } catch (RuntimeException notReady) {
+            return;
+        }
+        boolean forceGL32Path = config.getForceGL32Path();
+        boolean forceRgba8Fallback = config.getForceRgba8Fallback();
+        boolean logRenderStatsNow = config.getDebugLogRenderStats();
+        if (logRenderStatsNow && !logRenderStats) {
+            RenderStats.resetTimings();
+            lastStatsLogMillis = System.currentTimeMillis();
+        }
+        logRenderStats = logRenderStatsNow;
+        if (!debugOptionsInitialized) {
+            debugOptionsInitialized = true;
+            lastForceGL32Path = forceGL32Path;
+            lastForceRgba8Fallback = forceRgba8Fallback;
+            return;
+        }
+        if (forceGL32Path != lastForceGL32Path
+                || forceRgba8Fallback != lastForceRgba8Fallback) {
+            lastForceGL32Path = forceGL32Path;
+            lastForceRgba8Fallback = forceRgba8Fallback;
+            gpuRecreatePending = true;
+        }
+    }
+
+    void processPendingGpuRecreate() {
+        if (!gpuRecreatePending) return;
+        gpuRecreatePending = false;
+        if (backend != null) {
+            backend.recreateGpu();
+        }
+    }
+
+    /** Advances the offscreen uniform rings once per recorded scene frame. */
+    void endSceneFrame() {
+        if (backend != null) {
+            backend.endFrame();
+        }
+    }
+
+    /** Stable throughout GUI extraction, including any early editor preview flush. */
+    public long frameStamp() {
+        return frameStamp;
+    }
+
+    /** Advances once before the HUD and screen passes. */
+    public void beginFrameStamp() {
+        frameStamp++;
+    }
+
+    /**
+     * Compiles every scene pipeline (and creates the GPU context) ahead of the first background,
+     * which would otherwise stall for ~100-200 ms on the first song. Rate limited and idempotent;
+     * real compilation failures are retried with a backoff and then abandoned with one warning.
+     */
+    public void precompileScenePipelines() {
+        if (scenePipelinesPrecompiled || precompileAbandoned) {
+            return;
+        }
+        RenderSystem.assertOnRenderThread();
+        long now = System.currentTimeMillis();
+        if (now < nextPrecompileAttemptMillis) {
+            return;
+        }
+
+        SceneGpuContext context;
+        try {
+            context = gpu();
+        } catch (RuntimeException | LinkageError notInitialised) {
+            context = null;
+        }
+
+        SceneGpuContext.PrecompileResult result;
+        long startNanos = System.nanoTime();
+        if (context == null) {
+            result = SceneGpuContext.PrecompileResult.NOT_READY;
+        } else {
+            try {
+                result = context.precompilePipelines();
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.debug("While precompiling scene pipelines", failure);
+                result = SceneGpuContext.PrecompileResult.FAILED;
+            }
+        }
+
+        switch (result) {
+            case DONE -> {
+                scenePipelinesPrecompiled = true;
+                LOGGER.debug("Precompiled scene pipelines in {} ms",
+                        (System.nanoTime() - startNanos) / 1_000_000L);
+            }
+            case NOT_READY -> {
+                if (precompileNotReadyDeadlineMillis == 0L) {
+                    precompileNotReadyDeadlineMillis = now + PRECOMPILE_NOT_READY_DEADLINE_MS;
+                } else if (now >= precompileNotReadyDeadlineMillis) {
+                    precompileAbandoned = true;
+                    LOGGER.warn("Scene shaders never became available; pipelines will compile lazily");
+                }
+                nextPrecompileAttemptMillis = now + PRECOMPILE_RETRY_INTERVAL_MS;
+            }
+            case FAILED -> {
+                precompileFailures++;
+                if (precompileFailures >= MAX_PRECOMPILE_ATTEMPTS) {
+                    precompileAbandoned = true;
+                    LOGGER.warn("Gave up precompiling scene pipelines after {} attempts",
+                            precompileFailures);
+                } else {
+                    nextPrecompileAttemptMillis = now + PRECOMPILE_RETRY_INTERVAL_MS;
+                }
+            }
+        }
+    }
+
+    public boolean isPipelinePrecompileSettled() {
+        return scenePipelinesPrecompiled || precompileAbandoned;
+    }
+
+    /** Game-reported frame rate, so a submission timing can be read in context. */
+    private static String frameRate() {
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        if (minecraft == null) {
+            return "fps=?";
+        }
+        return String.format(Locale.ROOT, "fps=%d frame=%.2fms",
+                minecraft.getFps(), minecraft.getFrameTimeNs() / 1_000_000.0);
+    }
+
+    private void logRenderStatsIfEnabled() {
+        if (!logRenderStats) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastStatsLogMillis < STATS_LOG_INTERVAL_MS) {
+            return;
+        }
+        lastStatsLogMillis = now;
+        RenderStats.Snapshot stats = RenderStats.snapshot();
+        LOGGER.info("[RenderStats] {} | passes={} targets(+{} -{}) live={} liveMiB={} uniformBytes={} meshBytes={}"
+                        + " | scene={}us/{} max={}us offscreen={}us/{} max={}us uniforms={}us/{} max={}us{}",
+                frameRate(),
+                stats.passes(), stats.targetsCreated(), stats.targetsReleased(), stats.liveTargets(),
+                String.format(Locale.ROOT, "%.1f", stats.liveTargetBytes() / 1048576.0),
+                stats.uniformBytes(), stats.meshBytes(),
+                RenderStats.Snapshot.averageMicros(stats.sceneNanos(), stats.sceneCalls()), stats.sceneCalls(),
+                RenderStats.Snapshot.maxMicros(stats.sceneMaxNanos()),
+                RenderStats.Snapshot.averageMicros(stats.offscreenNanos(), stats.offscreenCalls()), stats.offscreenCalls(),
+                RenderStats.Snapshot.maxMicros(stats.offscreenMaxNanos()),
+                RenderStats.Snapshot.averageMicros(stats.uniformNanos(), stats.uniformCalls()), stats.uniformCalls(),
+                RenderStats.Snapshot.maxMicros(stats.uniformMaxNanos()),
+                RenderStats.phaseSpikes(2_000_000L) + RenderStats.windowAllocations()
+                        + RenderStats.phaseSummary()
+                        + SceneWindowEnvironment.describe());
+        RenderStats.resetTimings();
+        SceneWindowEnvironment.beginWindow();
+    }
+
+    public void close() {
+        scenePipelinesPrecompiled = false;
+        precompileAbandoned = false;
+        precompileFailures = 0;
+        nextPrecompileAttemptMillis = 0;
+        precompileNotReadyDeadlineMillis = 0;
+        if (backend != null) {
+            backend.close();
+            backend = null;
+        }
+    }
+}

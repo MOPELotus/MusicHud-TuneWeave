@@ -16,7 +16,7 @@ class AudioInfoTrackerTest {
         List<Long> published = new ArrayList<>();
         AudioInfoTracker tracker = new AudioInfoTracker(() -> true, (job, delay) -> queued.add(job),
                 ignored -> {}, id -> new AudioPlaybackInfo(id, Quality.HIRES, Quality.LOSSLESS,
-                FormatType.FLAC, "FLAC", 0, 0, 0, 44100, 2, 16, false, false),
+                Quality.LOSSLESS, Quality.LOSSLESS, false, "qq", FormatType.FLAC, 0, 0, 0, "FLAC", null, null),
                 info -> published.add(info == null ? -1L : info.musicId()));
         tracker.bind(4);
         tracker.bind(8);

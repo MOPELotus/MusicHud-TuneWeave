@@ -109,6 +109,8 @@ dependencies {
     annotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
     annotationProcessor project(':processor')
     testCompileOnly "org.projectlombok:lombok:$rootProject.lombok_version"
+    // Arc3D's engine image/device API carries JSR-305 type annotations.
+    testCompileOnly 'com.google.code.findbugs:jsr305:3.0.2'
     testAnnotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
 
     testImplementation "org.junit.jupiter:junit-jupiter:$rootProject.junit_version"
@@ -116,6 +118,7 @@ dependencies {
 
     api "dev.icyllis:modernui-core:$rootProject.modernui_version"
     api "icyllis.modernui:ModernUI-Markflow:$rootProject.modernui_version"
+    compileOnly "org.lwjgl:lwjgl-vulkan:$rootProject.lwjgl_version"
     compileOnly "io.github.mopelotus.modernui:ModernUI-Lumen-NeoForge:$rootProject.modernui_fork_version@jar"
     testImplementation "io.github.mopelotus.modernui:ModernUI-Lumen-NeoForge:$rootProject.modernui_fork_version@jar"
 

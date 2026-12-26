@@ -1,110 +1,129 @@
 package indi.mopelotus.musichud.client.ui.components;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.view.Gravity;
+import icyllis.modernui.graphics.Image;
 import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.ImageView;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.beans.music.PusherInfo;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.mopelotus.musichud.client.utils.PlayerInfoUtil;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import net.minecraft.client.resources.language.I18n;
-import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.TextView;
-import indi.mopelotus.musichud.beans.music.PusherInfo;
-import indi.mopelotus.musichud.client.ui.Theme;
-import indi.mopelotus.musichud.client.utils.PlayerInfoUtil;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-/** Shared pusher presentation; each binding resolves its own player and rejects stale lookups. */
-public class PusherWidget extends LinearLayout {
+import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
+
+/**
+ * Compact requester marker from Ephern/MusicHud 1.4 Beta 1 (LGPL-3.0):
+ * the avatar alone, the player name lives in the tooltip.
+ */
+public class PusherWidget extends FrameLayout {
+    private static final String FALLBACK_ICON_PATH = "/assets/musichud_tuneweave/textures/gui/icons/user_star.png";
+    private static final int DEFAULT_FALLBACK_ICON_SIZE_DP = 16;
+    private static final float DEFAULT_FALLBACK_ICON_ALPHA = 0.8f;
+
     private final PlayerHeadView pusherHeadView;
-    private final TextView pusherText;
-    private final FrameLayout avatar;
-    private final ImageView fallback;
+    private final ImageView fallbackIconView;
+    private int fallbackIconSizePx;
+    private PusherInfo boundPusher;
     private long binding;
 
     public PusherWidget(Context context) {
         super(context);
-        setOrientation(HORIZONTAL);
-        setGravity(Gravity.CENTER_VERTICAL);
-        avatar = new FrameLayout(context);
-        fallback = new ImageView(context);
-        fallback.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        var icon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/user_star.png");
-        if (icon != null) fallback.setImageDrawable(new ScaledImageDrawable(
-                context.getResources(), icon, dp(14), dp(14)));
-        fallback.setAlpha(0.8f);
-        avatar.addView(fallback, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        fallbackIconView = new ImageView(context);
+        fallbackIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Image fallbackImage = ImageUtils.getImageFromResource(FALLBACK_ICON_PATH);
+        if (fallbackImage != null) {
+            var drawable = new ScaledImageDrawable(getContext().getResources(), fallbackImage);
+            drawable.setFilter(true);
+            fallbackIconView.setImageDrawable(drawable);
+        }
+        fallbackIconView.setAlpha(DEFAULT_FALLBACK_ICON_ALPHA);
+        fallbackIconSizePx = dp(DEFAULT_FALLBACK_ICON_SIZE_DP);
+        addView(fallbackIconView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
         pusherHeadView = new PlayerHeadView(context);
-        avatar.addView(pusherHeadView, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        pusherHeadView.setOnAvatarStateChangedListener(() ->
-                fallback.setVisibility(pusherHeadView.isAvatarReady() ? GONE : VISIBLE));
-        var headParams = new LayoutParams(dp(18), dp(18));
-        headParams.setMargins(0, 0, dp(4), 0);
-        addView(avatar, headParams);
-        pusherText = new TextView(context);
-        pusherText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
-        pusherText.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        pusherText.setSingleLine();
-        var textParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        textParams.gravity = Gravity.CENTER_VERTICAL;
-        addView(pusherText, textParams);
-        var transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        // Animating a recycled ancestor pulls the next song back to the previous row.
-        transition.setAnimateParentHierarchy(false);
-        setLayoutTransition(transition);
+        addView(pusherHeadView, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        pusherHeadView.setOnAvatarStateChangedListener(this::updateFallbackIcon);
         clear();
     }
 
-    public PlayerHeadView getPusherHeadView() { return pusherHeadView; }
-    public TextView getPusherText() { return pusherText; }
-
-    public void setIconOnly(boolean iconOnly) {
-        setGravity(iconOnly ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
-        pusherText.setVisibility(iconOnly ? GONE : VISIBLE);
-        ((LayoutParams) avatar.getLayoutParams()).rightMargin = iconOnly ? 0 : dp(4);
+    /** Icon edge length in pixels, shrunk to fit the padded content box. */
+    public void setFallbackIconSize(int sizePx) {
+        fallbackIconSizePx = Math.max(0, sizePx);
         requestLayout();
     }
 
-    @Override
-    protected boolean dispatchHoverEvent(MotionEvent event) {
-        Tooltip.handleHover(this, event);
-        return super.dispatchHoverEvent(event);
+    public void setFallbackIconAlpha(float alpha) {
+        fallbackIconView.setAlpha(Math.clamp(alpha, 0f, 1f));
     }
 
     public void clear() {
-        binding++;
+        long ticket = ++binding;
+        boundPusher = null;
         pusherHeadView.setPlayerSkinSupplier(null);
-        pusherHeadView.setVisibility(GONE);
-        pusherText.setText("");
+        if (ticket != binding) return;
         setContentDescription(null);
         Tooltip.attach(this, null);
         setVisibility(GONE);
     }
 
     public void bind(@Nullable PusherInfo info) {
-        clear();
-        if (info == null || PusherInfo.EMPTY.equals(info) || info.getPlayerName() == null
-                || info.getPlayerName().isBlank()) return;
-        long ticket = binding;
-        pusherText.setText(info.getPlayerName());
+        if (info == null || PusherInfo.EMPTY.equals(info) || info.getPlayerName().isBlank()) {
+            clear();
+            return;
+        }
+        // The fork's head view isolates supplier identities. Reuse the supplier for the same
+        // requester so a transient null lookup retains the upstream latched-skin behavior.
+        long ticket;
+        if (!info.equals(boundPusher)) {
+            ticket = ++binding;
+            boundPusher = info;
+            pusherHeadView.setPlayerSkinSupplier(null);
+            if (ticket != binding) return;
+            pusherHeadView.setPlayerSkinSupplier(() -> {
+                if (ticket != binding) return null;
+                try {
+                    var skin = PlayerInfoUtil.getPlayerSkin(PlayerInfoUtil.getPlayerInfoByUUID(info.getPlayerUUID()));
+                    return ticket == binding ? skin : null;
+                } catch (Exception ignored) {
+                    return null;
+                }
+            });
+        } else {
+            ticket = binding;
+            pusherHeadView.setPlayerSkinSupplier(pusherHeadView.getPlayerSkinSupplier());
+        }
+        if (ticket != binding) return;
         String label = I18n.get(MusicHud.MOD_ID + ".text.pusherSource") + info.getPlayerName();
         setContentDescription(label);
         Tooltip.attach(this, label);
         setVisibility(VISIBLE);
-        pusherHeadView.setPlayerSkinSupplier(() -> {
-            if (ticket != binding) return null;
-            ResourceLocation skin = null;
-            try { skin = PlayerInfoUtil.getPlayerSkin(PlayerInfoUtil.getPlayerInfoByUUID(info.getPlayerUUID())); }
-            catch (Exception ignored) { }
-            if (ticket != binding) return null;
-            pusherHeadView.setVisibility(skin == null && !pusherHeadView.isAvatarReady() ? GONE : VISIBLE);
-            return skin;
-        });
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        int contentW = right - left - getPaddingLeft() - getPaddingRight();
+        int contentH = bottom - top - getPaddingTop() - getPaddingBottom();
+        int box = Math.min(contentW, contentH);
+        if (box <= 0) return;
+        float scale = Math.min(1f, (float) fallbackIconSizePx / box);
+        fallbackIconView.setPivotX(fallbackIconView.getWidth() / 2f);
+        fallbackIconView.setPivotY(fallbackIconView.getHeight() / 2f);
+        fallbackIconView.setScaleX(scale);
+        fallbackIconView.setScaleY(scale);
+    }
+
+    private void updateFallbackIcon() {
+        fallbackIconView.setVisibility(pusherHeadView.isAvatarReady() ? GONE : VISIBLE);
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        Tooltip.handleHover(this, event);
+        return super.dispatchHoverEvent(event);
     }
 }

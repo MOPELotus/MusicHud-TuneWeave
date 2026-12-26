@@ -9,15 +9,17 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.ui.hud.renderer.EditorBackdropRegions;
+import indi.mopelotus.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneBlurSlot;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneCanvasLayer;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneOffscreen;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Blurs the UI content already recorded underneath this drawable, clipped to its rounded bounds.
+ * <p>
  * The covered layer has to be recorded already, so the owning view must be drawn after it.
  */
 @SuppressWarnings("UnstableApiUsage")
@@ -26,9 +28,9 @@ public final class LayerBackdropBlurDrawable extends Drawable {
 
     private final int cornerRadius;
     private final int blurRadius;
-    private final Object screenPanel;
     private final SceneBlurSlot blurSlot = new SceneBlurSlot();
-    private final SceneBlurPainter painter = new SceneBlurPainter();
+    private final SceneOffscreen sourceTarget = new SceneOffscreen("musichud-layer-blur-source");
+    private final SceneBlurPainter painter = SceneBlurPainter.forLayerReplacement();
     /** Device-pixel blur region; only grows, so animated bounds do not rebuild the pyramid. */
     private int regionWidth;
     private int regionHeight;
@@ -40,8 +42,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     private boolean loggedLayerFailure;
     private boolean loggedSnapshotFailure;
 
-    public LayerBackdropBlurDrawable(int cornerRadius, int blurRadius, boolean screen) {
-        screenPanel = screen ? new Object() : null;
+    public LayerBackdropBlurDrawable(int cornerRadius, int blurRadius) {
         this.cornerRadius = Math.max(0, cornerRadius);
         this.blurRadius = Math.max(0, blurRadius);
     }
@@ -60,7 +61,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
 
             @Override
             public void onViewDetachedFromWindow(View v) {
-                releaseSurfaces();
+                release();
             }
         };
         view.addOnAttachStateChangeListener(attachListener);
@@ -79,20 +80,16 @@ public final class LayerBackdropBlurDrawable extends Drawable {
         }
         view = null;
         attachListener = null;
-        releaseSurfaces();
-    }
-
-    private void releaseSurfaces() {
-        if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
         blurSlot.unregister();
-        painter.close();
+        // Earlier frame recordings may still reference both resources.
+        SceneBlurSlot.retire(sourceTarget::close);
+        SceneBlurSlot.retire(painter::close);
     }
 
     @Override
     public void setAlpha(float alpha) {
         if (this.alpha != alpha) {
             this.alpha = alpha;
-            if (screenPanel != null && alpha <= 0.001f) EditorBackdropRegions.hide(screenPanel);
             invalidateSelf();
         }
     }
@@ -106,7 +103,6 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     public boolean setVisible(boolean visible, boolean restart) {
         boolean changed = super.setVisible(visible, restart);
         if (!visible) {
-            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
             // Hidden panels keep their slot registered, so the result of the last visible frame
             // would otherwise be drawn again before a fresh one is ready.
             blurSlot.discardPublished();
@@ -116,36 +112,24 @@ public final class LayerBackdropBlurDrawable extends Drawable {
 
     @Override
     public void draw(@NotNull Canvas canvas) {
-        if (released || (failed && screenPanel == null) || blurRadius <= 0 || alpha <= 0.001f || !isVisible()) {
-            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
+        if (released || failed || blurRadius <= 0 || alpha <= 0.001f) {
             return;
         }
         var bounds = getBounds();
         if (bounds.width() <= 0 || bounds.height() <= 0 || !(canvas instanceof ArcCanvas arc)) {
-            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
-            return;
-        }
-        Rect2i device = new Rect2i();
-        arc.getMatrix().mapRect(bounds.left, bounds.top, bounds.right, bounds.bottom, device);
-        if (device.width() <= 0 || device.height() <= 0) {
-            if (screenPanel != null) EditorBackdropRegions.hide(screenPanel);
             return;
         }
         Surface layer = SceneCanvasLayer.resolve(arc.getCanvas());
-        if (screenPanel != null) {
-            // Screen blur only needs the footprint, even if there is no readable UI layer.
-            EditorBackdropRegions.show(screenPanel, new EditorBackdropRegions.Panel(
-                    layer != null ? layer.getWidth() : arc.getCanvas().getBaseLayerWidth(),
-                    layer != null ? layer.getHeight() : arc.getCanvas().getBaseLayerHeight(),
-                    device.left(), device.top(), device.right(), device.bottom(),
-                    cornerRadius, blurRadius, alpha));
-        }
-        if (failed) return;
         if (!(layer instanceof GraniteSurface)) {
             if (!loggedLayerFailure) {
                 loggedLayerFailure = true;
                 LOGGER.warn("Drop blur: cannot resolve the UI layer surface");
             }
+            return;
+        }
+        Rect2i device = new Rect2i();
+        arc.getMatrix().mapRect(bounds.left, bounds.top, bounds.right, bounds.bottom, device);
+        if (device.width() <= 0 || device.height() <= 0) {
             return;
         }
         // The blur bleeds outside the bounds, so capture a padded region when the layer allows it.
@@ -165,29 +149,35 @@ public final class LayerBackdropBlurDrawable extends Drawable {
         if (regionWidth <= 0 || regionHeight <= 0) {
             return;
         }
-        // Reuse the reduced-resolution targets as this view moves on screen.
+        // The region keeps its size and only moves with the view, so the source target, the blur
+        // pyramid and the snapshot image are allocated once. The painter maps it 1:1 from here.
         int left = Math.clamp(device.left() - padding, 0, layerWidth - regionWidth);
         int top = Math.clamp(device.top() - padding, 0, layerHeight - regionHeight);
         int right = left + regionWidth;
         int bottom = top + regionHeight;
         try {
+            sourceTarget.ensure(regionWidth, regionHeight);
+            if (!sourceTarget.isReady()) return;
             Image snapshot = SceneCanvasLayer.snapshot(layer, left, top, right, bottom);
-            if (snapshot == null) {
-                if (!loggedSnapshotFailure) {
-                    loggedSnapshotFailure = true;
-                    LOGGER.warn("Drop blur: snapshot of the UI layer failed");
-                }
-                return;
+            if (snapshot == null) return;
+            try {
+                sourceTarget.renderImage(snapshot, regionWidth, regionHeight);
+            } finally {
+                snapshot.unref();
             }
-            blurSlot.request(snapshot, 0f, 0f, 1f, 1f, regionWidth, regionHeight,
-                    blurRadius / 3f, true);
+            var source = SceneBlurSlot.imageOf(sourceTarget.surface());
+            if (source != null) {
+                blurSlot.request(source, 0f, 0f, 1f, 1f, regionWidth, regionHeight,
+                        blurRadius / 3f);
+            }
+            MidFrameCommit.commitIfPending();
             Image blurred = blurSlot.image();
             if (blurred != null) {
-                painter.draw(arc, blurred, left, top, regionWidth, regionHeight,
+                painter.draw(arc, blurred, left, top,
                         device.left(), device.top(), device.right(), device.bottom(),
                         cornerRadius, Math.clamp(alpha, 0f, 1f));
             }
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (Throwable failure) {
             failed = true;
             LOGGER.error("Disabling layer backdrop blur after an error", failure);
             blurSlot.shutdown();

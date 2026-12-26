@@ -1,12 +1,9 @@
 package indi.mopelotus.musichud.client.ui.hud.scene;
 
+import com.mojang.blaze3d.platform.Window;
 import indi.mopelotus.musichud.MusicHud;
-import indi.mopelotus.musichud.client.audio.NowPlayingInfo;
 import indi.mopelotus.musichud.client.ui.dto.LyricLine;
-import indi.mopelotus.musichud.client.ui.hud.HudRendererManager;
-import indi.mopelotus.musichud.client.ui.hud.metadata.*;
-import indi.mopelotus.musichud.client.ui.hud.presentation.HudText;
-import indi.mopelotus.musichud.client.utils.ui.HudLayoutMath;
+import indi.mopelotus.musichud.client.interfaces.IClientEventService;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.hud.layout.Corners;
 import indi.mopelotus.musichud.client.ui.hud.layout.TextAlign;
@@ -19,90 +16,245 @@ import indi.mopelotus.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.HudTextMetrics;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.Length;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.NodeDoc;
-import indi.mopelotus.musichud.client.ui.hud.layout.doc.RadiusDoc;
 import indi.mopelotus.musichud.client.ui.hud.layout.doc.SizeDoc;
-import indi.mopelotus.musichud.client.ui.hud.layout.doc.StyleDoc;
+import indi.mopelotus.musichud.client.ui.hud.metadata.ProgressBarData;
+import indi.mopelotus.musichud.client.ui.hud.metadata.SceneRenderData;
+import indi.mopelotus.musichud.client.ui.hud.presentation.BackgroundState;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudPresentationModel;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudPresenter;
 import indi.mopelotus.musichud.client.ui.hud.presentation.HudSignals;
+import indi.mopelotus.musichud.client.ui.hud.presentation.HudText;
 import indi.mopelotus.musichud.client.ui.hud.presentation.ResolvedLayout;
 import indi.mopelotus.musichud.client.ui.hud.renderer.*;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneRetirement;
+import indi.mopelotus.musichud.client.ui.render.*;
+import indi.mopelotus.musichud.client.ui.render.HorizontalAlign;
+import indi.mopelotus.musichud.client.ui.render.VerticalAlign;
+import indi.mopelotus.musichud.client.ui.screen.HudConfigScreen;
+import indi.mopelotus.musichud.client.ui.screen.MusicHudScreen;
 import indi.mopelotus.musichud.interfaces.ClientConfig;
+import indi.mopelotus.musichud.interfaces.Unregister;
+import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
-/** Renders the active layout document against the manager's immutable playback stream. */
-public final class HudScene implements HudTextMetrics {
+public final class HudScene implements RenderScene, HudTextMetrics {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
-    private static final Logger LOGGER = MusicHud.getLogger(HudScene.class);
+    private static volatile HudScene instance;
 
-    private final AlbumImageRenderer IMAGE_RENDERER = AlbumImageRenderer.getInstance();
-    private final PlayingStatusRenderer PLAYING_STATUS_RENDERER = PlayingStatusRenderer.getInstance();
-    private final ProgressRenderer PROGRESS_RENDERER = ProgressRenderer.getInstance();
+    private final HudPresenter presenter = HudPresenter.getInstance();
+    private final indi.mopelotus.musichud.client.audio.NowPlayingInfo nowPlayingInfo =
+            indi.mopelotus.musichud.client.audio.NowPlayingInfo.getInstance();
+    private final AlbumImageRenderer IMAGE_RENDERER = new AlbumImageRenderer();
+    private final PlayerHeadRenderer PLAYER_HEAD_RENDERER = new PlayerHeadRenderer();
+    private final PlayingStatusRenderer PLAYING_STATUS_RENDERER = new PlayingStatusRenderer();
+    private final ProgressRenderer PROGRESS_RENDERER = new ProgressRenderer();
+    private final PlatformIconRenderer PLATFORM_ICON_RENDERER = new PlatformIconRenderer();
     private final Map<String, TextRenderer> textRenderers = new LinkedHashMap<>();
-    private final ScrollingLyricLineRenderer LYRICS_LINE_RENDERER;
-    private final PlayerHeadRenderer PLAYER_HEAD_RENDERER;
-    private final PlatformIconRenderer PLATFORM_ICON_RENDERER;
-    private final HudRenderData artwork;
+    private final Map<String, String> appliedTexts = new HashMap<>();
+    private final ScrollingLyricLineRenderer LYRICS_LINE_RENDERER = new ScrollingLyricLineRenderer();
+    private final SceneStyle baseHudStyle = new SceneStyle(0, 0, 0, 0, 0);
+
+    private volatile SceneRenderData hudBaseData;
+    private volatile SceneRenderData imageDisplayData;
     private final Map<String, BackgroundSlot> backgroundSlots = new LinkedHashMap<>();
-    // The same lock protects manager rendering and editor mutations. Publication of lyrics
-    // only takes the lyric renderer's lock; it must never take this lock in reverse order.
-    private final HudRendererManager renderLock;
+    private volatile ResolvedLayout layout;
+    /**
+     * Serializes layout mutation (config/editor thread) with measure + draw (render thread).
+     * {@link ResolvedLayout} keeps mutable per-node scratch lists, so overlapping arranges corrupt
+     * each other.
+     */
+    private final Object renderLock = new Object();
+    private Logger logger;
+    private Supplier<String> appliedSkinSupplier;
+    private int appliedStatusRevision = -1;
+    private Font appliedFont;
+    @Getter
     private volatile HudLayoutDocument currentDocument;
-    private ResolvedLayout layout;
-    private ResolvedLayout desktopLayout;
-    private HudText text = HudText.EMPTY;
-    private final Map<String, String> resolvedTexts = new LinkedHashMap<>();
-    private List<LyricLine> measuredLyrics = List.of();
-    private boolean hasLyrics;
-
-    /** Set while a screen draws the HUD itself (editor preview). */
+    private volatile HudPresetRepository activeRepository;
+    /** Geometry submitted with the HUD, read by the screen on the render thread after capture. */
+    public record RenderedRoot(float x, float y, float width, float height, Corners corners) {}
+    @Getter
+    private RenderedRoot renderedRoot;
+    private final HudFrameSubmission submission = new HudFrameSubmission();
+    /** Published by ModernUI when the editor is ready. Render callbacks latch it once per frame. */
+    @Setter
     private volatile boolean screenOwnedPreview;
+    /** True once the hidden HUD has released its cover state. */
+    private boolean backgroundPaused;
 
-    public HudScene(HudRendererManager owner, HudRenderData artwork, PlayerHeadRenderer head,
-                    PlatformIconRenderer platform, ScrollingLyricLineRenderer lyrics) {
-        renderLock = owner;
-        this.artwork = artwork;
-        PLAYER_HEAD_RENDERER = head;
-        PLATFORM_ICON_RENDERER = platform;
-        LYRICS_LINE_RENDERER = lyrics;
-    }
 
-    public static HudScene getInstance() {
-        return HudRendererManager.getInstance().scene();
-    }
+    public record DesktopSize(int width, int height) {}
 
-    public void setScreenOwnedPreview(boolean owned) {
-        screenOwnedPreview = owned;
-    }
-
-    public boolean isScreenOwnedPreview() {
-        return screenOwnedPreview;
-    }
-
-    public Layout baseStyle() {
-        return layout == null ? null : layout.baseStyle();
-    }
-
-    public float coverSize() {
-        if (layout == null) return 0;
-        Layout cover = layout.style(HudElementKind.COVER);
-        return Math.max(cover.getWidth(), cover.getHeight()) / layout.scaleMultiplier();
-    }
-
-    public void setText(HudText text) {
-        if (this.text != text) {
-            this.text = text;
-            resolvedTexts.clear();
+    public DesktopSize desktopSize() {
+        synchronized (renderLock) {
+            var current = layout;
+            return current == null ? new DesktopSize(clientConfig.getHudWidth(), clientConfig.getHudHeight())
+                    : new DesktopSize(Math.max(1, (int) Math.ceil(current.contentWidth())),
+                            Math.max(1, (int) Math.ceil(current.contentHeight())));
         }
     }
 
-    private String resolveText(String template) {
-        return resolvedTexts.computeIfAbsent(template, text::resolve);
+    /** Display-only companion seam; never changes the saved document or game/editor placement. */
+    public boolean renderDesktopFrame(net.minecraft.client.gui.GuiGraphics graphics, Runnable draw) {
+        synchronized (renderLock) {
+            var current = layout;
+            if (current == null) return false;
+            boolean explicit = current.hasExplicitPlacement();
+            float left = current.explicitLeft(), top = current.explicitTop();
+            // A minimized game may have skipped its regular HUD pass while playback resumed.
+            updateFrameState(false);
+            if (presenter.getModel().getHudAlpha() <= 1e-4f) return false;
+            try {
+                current.setExplicitPlacement(0, 0);
+                // 1.21.1 submits immediately. A second context would replace the one read by SceneStyle.
+                RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(graphics), this::drawFrame);
+                draw.run();
+                return true;
+            } finally {
+                if (explicit) current.setExplicitPlacement(left, top);
+                else current.clearExplicitPlacement();
+            }
+        }
+    }
+
+    public static void shutdown() {
+        var scene = instance;
+        var presenter = HudPresenter.getActiveInstance();
+        if (presenter != null) presenter.close();
+        if (scene == null) return;
+        synchronized (scene.renderLock) {
+            scene.presetReloadCallback = null;
+            for (var slot : scene.backgroundSlots.values()) SceneRetirement.retire(slot.renderer::release);
+            scene.backgroundSlots.clear();
+        }
+    }
+    @Setter
+    private volatile Runnable presetReloadCallback;
+
+    public static void onPresetsReloaded() {
+        HudScene scene = instance;
+        if (scene == null) return; // Construction will use the published snapshot.
+        Runnable callback = scene.presetReloadCallback;
+        if (callback != null) callback.run();
+        else if (!scene.screenOwnedPreview) scene.refreshStyle();
+    }
+
+    private HudScene() {
+        presenter.setLyricSink(new HudPresenter.LyricSink() {
+            @Override
+            public void submit(ScrollingLyricLineRenderer.Line line1, ScrollingLyricLineRenderer.Line line2) {
+                LYRICS_LINE_RENDERER.setLines(line1, line2, true);
+                invalidateLayoutMeasurements();
+            }
+
+            @Override
+            public void clear() {
+                LYRICS_LINE_RENDERER.hardClear();
+                invalidateLayoutMeasurements();
+            }
+        });
+        applyConfigPlacement();
+        refreshStyle();
+        registerPipelinePrecompile();
+    }
+
+    /**
+     * The background chain's GLSL compiles on first use (~200 ms with a cold driver cache), so
+     * compiling it lazily stalls the moment the first song starts. The first client tick happens
+     * during startup, long before any background is rendered; the hook retries until the render
+     * device is ready and then unregisters itself.
+     */
+    private void registerPipelinePrecompile() {
+        try {
+            Unregister[] handle = new Unregister[1];
+            handle[0] = IClientEventService.getInstance().registerClientTickPost(() -> {
+                RenderRuntime runtime = RenderRuntime.getInstance();
+                runtime.precompileScenePipelines();
+                if (runtime.isPipelinePrecompileSettled() && handle[0] != null) {
+                    handle[0].unregister();
+                }
+            });
+        } catch (RuntimeException failure) {
+            logger().debug("While registering the scene pipeline precompile hook", failure);
+        }
+    }
+
+    public static HudScene getInstance() {
+        if (instance == null) {
+            synchronized (HudScene.class) {
+                if (instance == null) {
+                    instance = new HudScene();
+                }
+            }
+        }
+        return instance;
+    }
+
+    /** Called on the render thread by both loader hooks and the config screen. */
+    public boolean isScreenOwnedPreview() {
+        return submission.previewFor(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview);
+    }
+
+    @Override
+    public void render(SceneRenderContext context) {
+        if (!submission.tryClaim(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview, false)) return;
+        synchronized (renderLock) {
+            try {
+                // State advances even while hidden.
+                updateFrameState(false);
+                if (MusicHudScreen.isHudOccluded()
+                        || presenter.getModel().getHudAlpha() <= 1e-4f) {
+                    if (!backgroundPaused) {
+                        backgroundPaused = true;
+                        // Release the artwork and cover targets the paused background no longer shows.
+                        for (BackgroundSlot slot : backgroundSlots.values()) {
+                            slot.renderer.releaseCoverState();
+                        }
+                    }
+                    return;
+                }
+                backgroundPaused = false;
+                drawFrame(context);
+                if (HudConfigScreen.isVisible()) {
+                    var position = baseHudStyle.calcAbsolutePosition(context);
+                    renderedRoot = new RenderedRoot(position.x(), position.y(), baseHudStyle.getWidth(),
+                            baseHudStyle.getHeight(), baseHudStyle.getCorners());
+                } else {
+                    renderedRoot = null;
+                }
+            } catch (Exception e) {
+                logger().error("While rendering HUD frame", e);
+            }
+        }
+    }
+
+    /** Draws the HUD from a screen-owned pass; the HUD layer stays silent meanwhile. */
+    public void renderOwned(SceneRenderContext context) {
+        if (!submission.tryClaim(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview, true)) return;
+        synchronized (renderLock) {
+            try {
+                updateFrameState(true);
+                backgroundPaused = false;
+                if (presenter.getModel().getHudAlpha() <= 1e-4f) {
+                    return;
+                }
+                drawFrame(context);
+            } catch (Exception e) {
+                logger().error("While rendering HUD preview frame", e);
+            }
+        }
     }
 
     /** Applies preview zoom and placement in one layout mutation, so a frame cannot see half of it. */
@@ -123,7 +275,6 @@ public final class HudScene implements HudTextMetrics {
         }
     }
 
-    /** Editor preview zoom; re-resolves the layout and the renderer font sizes. */
     public void setPreviewScale(float multiplier) {
         synchronized (renderLock) {
             ResolvedLayout current = layout;
@@ -159,25 +310,23 @@ public final class HudScene implements HudTextMetrics {
     }
 
     /** Applies an edited document to the live scene without touching the preview placement. */
-    public void applyDocument(HudLayoutDocument document) {
+    public void applyDocument(HudPresetRepository repository, HudLayoutDocument document) {
         synchronized (renderLock) {
             ResolvedLayout current = layout;
             if (current == null || document == null) {
                 return;
             }
-            resolvedTexts.clear();
+            boolean scaleChanged = currentDocument == null
+                    || Math.abs(currentDocument.scale() - document.scale()) > 1e-5f;
+            activeRepository = repository;
             currentDocument = document;
-            desktopLayout = null;
             current.apply(document);
-            applyConfigPlacement();
-            current.arrange(signals(), guiWidth(), guiHeight(),
+            // Whole-layout scale changes must stay rigid, matching the editor preview zoom.
+            if (scaleChanged) current.snapAnimations();
+            current.arrange(signals(presenter.getModel()), guiWidth(), guiHeight(),
                     System.nanoTime());
             configureRenderers(current);
         }
-    }
-
-    public HudLayoutDocument currentDocument() {
-        return currentDocument;
     }
 
     /** Node geometry for the editor canvas, in GUI units with root-local offsets. */
@@ -202,7 +351,7 @@ public final class HudScene implements HudTextMetrics {
             }
             if (current.tree().isDirty()) {
                 // Node rects are only valid after a pass; a fresh rebuild starts at zero.
-                current.arrange(signals(), guiWidth(), guiHeight(),
+                current.arrange(signals(presenter.getModel()), guiWidth(), guiHeight(),
                         System.nanoTime());
             }
             List<EditorNode> nodes = new java.util.ArrayList<>();
@@ -211,7 +360,7 @@ public final class HudScene implements HudTextMetrics {
         }
     }
 
-    /** Full design size with every visibleWhen forced true; used by the editor's fit. */
+    /** Design size with all visibility conditions enabled. */
     public DesignSize editorDesignSize() {
         synchronized (renderLock) {
             HudLayoutDocument document = currentDocument;
@@ -219,13 +368,13 @@ public final class HudScene implements HudTextMetrics {
                 return new DesignSize(0f, 0f);
             }
             try {
-                ResolvedLayout design = new ResolvedLayout(new Layout("Base", 0, 0, 0, 0, 0), this,
+                ResolvedLayout design = new ResolvedLayout(new SceneStyle(0, 0, 0, 0, 0), this,
                         this::resolveText);
                 design.apply(document);
                 design.arrange(HudSignals.ALL, guiWidth(), guiHeight(), System.nanoTime(), true);
                 return new DesignSize(design.contentWidth(), design.contentHeight());
             } catch (RuntimeException failure) {
-                LOGGER.debug("While measuring the editor design size", failure);
+                logger().debug("While measuring the editor design size", failure);
                 return new DesignSize(0f, 0f);
             }
         }
@@ -248,16 +397,109 @@ public final class HudScene implements HudTextMetrics {
         }
     }
 
-    private HudSignals signals() {
-        var lines = NowPlayingInfo.getInstance().snapshot().lyrics();
-        if (lines != measuredLyrics) {
-            measuredLyrics = lines;
-            hasLyrics = lines.stream().anyMatch(line -> line.getType() == LyricLine.Type.NORMAL
-                    || line.getType() == LyricLine.Type.RHYTHM);
+    private void updateFrameState(boolean preview) {
+        presenter.updateFrame();
+        HudPresentationModel model = presenter.getModel();
+
+        float alpha = model.getHudAlpha();
+        baseHudStyle.setAlpha(alpha);
+
+        ResolvedLayout current = layout;
+        if (current != null && !preview) {
+            float previousScale = current.scaleMultiplier();
+            current.setScaleMultiplier(0.9f + 0.1f * alpha);
+            if (current.scaleMultiplier() != previousScale) {
+                current.snapAnimations();
+                configureRenderers(current);
+            }
         }
-        return new HudSignals(!text.title().isBlank(), !text.artists().isBlank(), !text.album().isBlank(),
-                hasLyrics, PLAYER_HEAD_RENDERER.isVisible(), PLAYING_STATUS_RENDERER.isVisible(),
-                !text.idle(), PLATFORM_ICON_RENDERER.isVisible());
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        Font font = minecraft == null ? null : minecraft.font;
+        //noinspection ConstantValue
+        if (font != null && font != appliedFont) {
+            // Startup measures text before Minecraft.font exists; re-measure once it is ready.
+            appliedFont = font;
+            if (current != null) {
+                current.invalidateMeasurements();
+            }
+        }
+        if (applyTexts(current, model)) {
+            current.invalidateMeasurements();
+        }
+
+        Supplier<String> skinSupplier = model.getPlayerSkinSupplier();
+        if (skinSupplier != appliedSkinSupplier) {
+            PLAYER_HEAD_RENDERER.setPlayerSkinSupplier(skinSupplier);
+            appliedSkinSupplier = skinSupplier;
+        }
+        PLATFORM_ICON_RENDERER.setPlatform(indi.mopelotus.musichud.client.utils.image.PlatformIconUtils
+                .platform(presenter.snapshot().musicDetail()));
+        if (appliedStatusRevision != model.getStatusRevision()) {
+            PLAYING_STATUS_RENDERER.updateStatus(model.getAudioStatus());
+            appliedStatusRevision = model.getStatusRevision();
+        }
+
+        for (TextRenderer renderer : textRenderers.values()) {
+            renderer.update();
+        }
+        PLAYER_HEAD_RENDERER.update();
+        LYRICS_LINE_RENDERER.update();
+
+        if (current != null) {
+            current.arrange(signals(model), guiWidth(), guiHeight(), System.nanoTime());
+        }
+        updateArtworkSourceSize();
+    }
+
+    /** Composes every text component and updates its renderer; returns whether any string changed. */
+    private boolean applyTexts(ResolvedLayout current, HudPresentationModel model) {
+        if (current == null) {
+            return false;
+        }
+        boolean changed = false;
+        Set<String> live = new HashSet<>();
+        for (ResolvedLayout.TextSpec spec : current.textSpecs()) {
+            live.add(spec.id());
+            TextRenderer renderer = textRenderers.get(spec.id());
+            if (renderer == null) {
+                continue;
+            }
+            String text = composeText(spec.template(), model);
+            renderer.setText(text);
+            if (!text.equals(appliedTexts.put(spec.id(), text))) {
+                changed = true;
+            }
+        }
+        if (appliedTexts.keySet().retainAll(live)) {
+            changed = true;
+        }
+        return changed;
+    }
+
+    private String resolveText(String template) {
+        return composeText(template, presenter.getModel());
+    }
+
+    private static String composeText(String template, HudPresentationModel model) {
+        return HudText.resolve(template, model.getTitle(), model.getArtists(), model.getAlbum(),
+                model.getPlayTime(), model.getTotalTime(), model.getRemainingTime());
+    }
+
+
+    private HudSignals signals(HudPresentationModel model) {
+        return new HudSignals(
+                hasText(model.getTitle()),
+                hasText(model.getArtists()),
+                hasText(model.getAlbum()),
+                presenter.snapshot().lyrics().stream().anyMatch(line -> line.getType() == LyricLine.Type.NORMAL),
+                PLAYER_HEAD_RENDERER.isVisible(),
+                PLAYING_STATUS_RENDERER.isVisible(),
+                !model.isIdle(), PLATFORM_ICON_RENDERER.isVisible());
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static float guiWidth() {
@@ -278,54 +520,51 @@ public final class HudScene implements HudTextMetrics {
         return minecraft.getWindow().getGuiScaledHeight();
     }
 
-    /** Editing zoom and pan are window-local. Companion always uses the unzoomed document. */
-    private ResolvedLayout renderLayout(boolean desktop) {
-        if (!desktop || layout == null || layout.scaleMultiplier() == 1f) return layout;
-        if (desktopLayout == null) desktopLayout = createLayout(currentDocument);
-        return desktopLayout;
+    private void updateArtworkSourceSize() {
+        SceneRenderData data = imageDisplayData;
+        if (data == null) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        if (minecraft == null) {
+            return;
+        }
+        Window window = minecraft.getWindow();
+        //noinspection ConstantValue
+        if (window == null) {
+            return;
+        }
+        SceneStyle style = data.getHudStyle();
+        if (style == null) {
+            return;
+        }
+        int longEdge = (int) Math.ceil(Math.max(style.getWidth(), style.getHeight())
+                * window.getGuiScale());
+        presenter.setSourceSize(longEdge);
     }
 
-    public HudRendererManager.DesktopSize desktopSize() {
-        synchronized (renderLock) {
-            ResolvedLayout current = renderLayout(true);
-            if (current == null) return new HudRendererManager.DesktopSize(
-                    clientConfig.getHudWidth(), clientConfig.getHudHeight());
-            current.arrange(signals(), guiWidth(), guiHeight(), System.nanoTime());
-            return new HudRendererManager.DesktopSize(Math.max(1, (int) Math.ceil(current.contentWidth())),
-                    Math.max(1, (int) Math.ceil(current.contentHeight())));
+    private void drawFrame(SceneRenderContext context) {
+        ResolvedLayout current = layout;
+        if (current == null) {
+            // refreshStyle() failed before configuring any renderer (e.g. very early startup).
+            return;
         }
-    }
-
-    /** Called under the manager lock, after the frame's playback snapshot was sampled. */
-    public void drawFrame(HudRenderContext context, float opacity) {
-        ResolvedLayout current = renderLayout(context.isDesktopOrigin());
-        if (current == null) return;
-        current.baseStyle().setAlpha(opacity);
-        PLAYER_HEAD_RENDERER.update();
-        current.arrange(signals(), guiWidth(), guiHeight(), System.nanoTime());
-        try {
-            if (current != layout) configureRenderers(current);
-            DynamicStatusUniform.getInstance().setTransitionable(artwork.getTransitionableBackground());
-            for (ResolvedLayout.BackgroundRef ref : current.backgroundRefs()) {
-                if (ref.style().getWidth() > 0 && ref.style().getHeight() > 0) {
-                    backgroundSlots.get(ref.id()).renderer.render(context);
-                }
-            }
-            Layout cover = current.style(HudElementKind.COVER);
-            if (cover.getWidth() > 0 && cover.getHeight() > 0) IMAGE_RENDERER.render(context);
-            PLATFORM_ICON_RENDERER.render(context);
-            PLAYER_HEAD_RENDERER.render(context);
-            PLAYING_STATUS_RENDERER.render(context);
-            PROGRESS_RENDERER.render(context);
-            for (ResolvedLayout.TextSpec spec : current.textSpecs()) {
-                TextRenderer renderer = textRenderers.get(spec.id());
-                renderer.setText(resolveText(spec.template()));
-                if (spec.style().getWidth() > 0 && spec.style().getHeight() > 0) renderer.render(context);
-            }
-            LYRICS_LINE_RENDERER.render(context);
-        } finally {
-            if (current != layout) configureRenderers(layout);
+        for (BackgroundSlot slot : backgroundSlots.values()) {
+            slot.renderer.render(context);
         }
+        IMAGE_RENDERER.render(context);
+        PLAYER_HEAD_RENDERER.render(context);
+        PLAYING_STATUS_RENDERER.render(context);
+        PLATFORM_ICON_RENDERER.render(context);
+        PROGRESS_RENDERER.render(context);
+        for (ResolvedLayout.TextSpec spec : current.textSpecs()) {
+            TextRenderer renderer = textRenderers.get(spec.id());
+            if (renderer != null) {
+                renderer.render(context);
+            }
+        }
+        LYRICS_LINE_RENDERER.render(context);
     }
 
     /** Re-reads the anchor and offsets; the layout file owns size, radius and scale. */
@@ -353,7 +592,7 @@ public final class HudScene implements HudTextMetrics {
             if (current == null) {
                 return null;
             }
-            Layout base = current.baseStyle();
+            SceneStyle base = current.baseStyle();
             float width = base.getWidth();
             float height = base.getHeight();
             if (width <= 0 || height <= 0) {
@@ -369,7 +608,7 @@ public final class HudScene implements HudTextMetrics {
             if (guiWidth <= 0 || guiHeight <= 0) {
                 return null;
             }
-            return HudLayoutMath.computeGuiRect(
+            return indi.mopelotus.musichud.client.utils.ui.HudRootPlacement.computeGuiRect(
                     (int) guiWidth, (int) guiHeight,
                     HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
                     VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()),
@@ -396,21 +635,6 @@ public final class HudScene implements HudTextMetrics {
         }
     }
 
-    /** Writes the root width in design units; the config screen is only a view over the document. */
-    public void setRootWidthDu(float widthDu) {
-        updateRootStyle("width", SizeDoc.fixed(Length.du(Math.clamp(widthDu, 4f, 4096f))));
-    }
-
-    /** Root corner radius in design units, or 0 when the document uses auto/percent. */
-    public float rootRadiusDu() {
-        HudLayoutDocument document = currentDocument;
-        if (document == null) {
-            return 0f;
-        }
-        return document.root().style().radius() instanceof RadiusDoc.Fixed fixed
-                ? fixed.corners().topLeft() : 0f;
-    }
-
     /** Root corners in GUI units, per corner, including the document scale. */
     public Corners rootCorners() {
         synchronized (renderLock) {
@@ -419,49 +643,27 @@ public final class HudScene implements HudTextMetrics {
         }
     }
 
-    public void setRootRadiusDu(float radiusDu) {
-        updateRootStyle("radius", new RadiusDoc.Fixed(
-                Corners.all(Math.clamp(radiusDu, 0f, 4096f))));
-    }
-
-    private void updateRootStyle(String key, Object value) {
-        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument();
-        if (document == null) {
-            return;
-        }
-        NodeDoc.BoxDoc root = document.root();
-        java.util.Map<String, Object> values = new java.util.LinkedHashMap<>(root.style().values());
-        values.put(key, value);
-        HudLayoutDocument updated = document.withRoot(new NodeDoc.BoxDoc(
-                root.id(), root.direction(), StyleDoc.of(values), root.children()));
-        if (updated.equals(document)) {
-            return;
-        }
-        persistAndApply(updated);
-    }
-
-    /** Only present a changed preset after a successful save. */
+    /**
+     * Applies a document in memory and persists it. The config panel edits the document on every
+     * slider step, so re-reading and re-parsing the file here would stall the drag.
+     */
     private void persistAndApply(HudLayoutDocument updated) {
-        if (!HudPresetRepository.save(clientConfig.getActiveLayout(), updated)) {
-            LOGGER.warn("Could not persist HUD layout");
-            return;
-        }
-        if (currentDocument == null) {
+        HudPresetRepository repository = activeRepository;
+        if (repository == null || !repository.save(clientConfig.getActiveLayout(), updated)) return;
+        if (layout == null) {
             refreshStyle();
             return;
         }
-        applyDocument(updated);
+        applyDocument(repository, updated);
     }
 
-    /** Scale of the active layout document. */
     public float layoutScale() {
         HudLayoutDocument document = currentDocument;
         return document == null ? 1f : document.scale();
     }
 
-    /** Sets the active layout scale absolutely; used by the panel resize handles. */
     public void setLayoutScale(float scale) {
-        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument();
+        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument(new HudPresetRepository());
         if (document == null) {
             return;
         }
@@ -469,77 +671,80 @@ public final class HudScene implements HudTextMetrics {
         if (Math.abs(target - document.scale()) < 1e-4f) {
             return;
         }
-        // Legacy mirror only; the document scale is the source of truth.
-        HudLayoutDocument updated = document.withScale(target);
-        persistAndApply(updated);
-        if (updated.equals(currentDocument)) {
-            clientConfig.setHudHeight(Math.clamp(Math.round(target * 40f), 16, 256));
-            clientConfig.save();
-        }
-    }
-
-    /** Multiplies the active layout scale. */
-    public void scaleLayout(float factor) {
-        setLayoutScale(layoutScale() * factor);
-    }
-
-    private ResolvedLayout createLayout(HudLayoutDocument document) {
-        ResolvedLayout next = new ResolvedLayout(new Layout("Base", 0, 0, 0, 0, 0), this,
-                this::resolveText);
-        next.setPlacement(HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
-                VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()));
-        next.setOffset(clientConfig.getHudOffsetX(), clientConfig.getHudOffsetY());
-        next.apply(document);
-        next.arrange(signals(), guiWidth(), guiHeight(), System.nanoTime());
-        return next;
+        // The document owns the scale. Config height is a legacy mirror.
+        clientConfig.setHudHeight(Math.clamp(Math.round(target * 40f), 16, 256));
+        clientConfig.save();
+        persistAndApply(document.withScale(target));
     }
 
     public void refreshStyle() {
+        refreshStyle(new HudPresetRepository());
+    }
+
+    public void refreshStyle(HudPresetRepository repository) {
+        HudLayoutDocument document;
         try {
-            HudLayoutDocument document = loadDocument();
-            if (document == null) return;
-            synchronized (renderLock) {
-                resolvedTexts.clear();
-                ResolvedLayout next = createLayout(document);
+            document = loadDocument(repository);
+        } catch (Exception e) {
+            logger().error("While loading HUD style", e);
+            return;
+        }
+        if (document == null) {
+            return;
+        }
+        synchronized (renderLock) {
+            try {
+                ResolvedLayout next = new ResolvedLayout(baseHudStyle, this, this::resolveText);
+                next.setPlacement(
+                        HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
+                        VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()));
+                next.setOffset(clientConfig.getHudOffsetX(), clientConfig.getHudOffsetY());
+                next.apply(document);
+                next.arrange(signals(presenter.getModel()), guiWidth(), guiHeight(),
+                        System.nanoTime());
                 configureRenderers(next);
+                activeRepository = repository;
                 currentDocument = document;
+                // Swap after the first arrange: a live swap lets the render thread measure the same tree.
                 layout = next;
-                desktopLayout = null;
+            } catch (Exception e) {
+                logger().error("While refresh HUD style", e);
             }
-        } catch (RuntimeException failure) {
-            LOGGER.error("While refreshing HUD style", failure);
         }
     }
 
-    private HudLayoutDocument loadDocument() {
+    private HudLayoutDocument loadDocument(HudPresetRepository repository) {
+        boolean migrated = !repository.ready() || repository.migrateLegacyDefault(clientConfig);
+        if (!migrated) logger().warn("Keeping the existing TuneWeave HUD layout for recovery");
+        if (migrated && repository.ready() && !clientConfig.isHudLayoutMigrated()) migrateIfNeeded(repository);
         String id = clientConfig.getActiveLayout();
-        if (id == null || id.isBlank()) id = HudPresetRepository.DEFAULT_ID;
-        HudLayoutJsonCodec.LoadResult result = HudPresetRepository.load(id);
+        HudLayoutJsonCodec.LoadResult result = repository.load(id);
         logIssues(id, result.issues());
-        if (!result.ok() || result.document() == null) {
-            // An invalid user copy must never be replaced by the fallback on startup.
-            var fallback = HudPresetRepository.loadBuiltIn(HudPresetRepository.DEFAULT_ID);
-            if (!fallback.ok()) LOGGER.error("No usable HUD layout, retaining the previous scene");
-            return fallback.ok() ? fallback.document() : null;
+        return result.document();
+    }
+
+    private void migrateIfNeeded(HudPresetRepository repository) {
+        // Do not create a shadow that would mask future resource packs on a fresh install.
+        if (clientConfig.getHudWidth() != clientConfig.getDefaultHudWidth()
+                || clientConfig.getHudHeight() != clientConfig.getDefaultHudHeight()
+                || clientConfig.getHudCornerRadius() != clientConfig.getDefaultHudCornerRadius()) {
+            var root = repository.resolve(HudPresetRepository.DEFAULT_ID);
+            HudLayoutDocument migrated = HudLayoutMigration.migrate(clientConfig, root.document());
+            if (!repository.save(HudPresetRepository.DEFAULT_ID, migrated)) {
+                logger().warn("Could not persist the migrated HUD layout");
+                return;
+            }
         }
-        if (clientConfig.isHudLayoutMigrated() || !HudPresetRepository.DEFAULT_ID.equals(id)
-                || HudPresetRepository.hasUserCopy(id)) return result.document();
-        HudLayoutDocument migrated = HudLayoutMigration.migrate(clientConfig, result.document());
-        if (HudPresetRepository.save(id, migrated)) {
-            clientConfig.setHudLayoutMigrated(true);
-            clientConfig.save();
-        } else {
-            LOGGER.warn("Could not persist the migrated HUD layout");
-        }
-        return migrated;
+        clientConfig.setHudLayoutMigrated(true);
+        clientConfig.save();
     }
 
     private void logIssues(String id, List<indi.mopelotus.musichud.client.ui.hud.layout.doc.LayoutIssue> issues) {
         for (var issue : issues) {
             if (issue.isError()) {
-                LOGGER.warn("HUD layout '{}' {}", id, issue);
+                logger().warn("HUD layout '{}' {}", id, issue);
             } else {
-                LOGGER.info("HUD layout '{}' {}", id, issue);
+                logger().info("HUD layout '{}' {}", id, issue);
             }
         }
     }
@@ -554,20 +759,25 @@ public final class HudScene implements HudTextMetrics {
         return LYRICS_LINE_RENDERER.measureDisplayHeight(line1Px, line2Px, lineSpacingPx);
     }
 
+    private void invalidateLayoutMeasurements() {
+        ResolvedLayout current = layout;
+        if (current != null) {
+            current.invalidateMeasurements();
+        }
+    }
+
     private void configureRenderers(ResolvedLayout current) {
         configureBackgrounds(current);
-        HudRenderData cover = new HudRenderData(current.style(HudElementKind.COVER));
-        cover.setFallback(artwork);
-        IMAGE_RENDERER.configure(cover);
-        PLATFORM_ICON_RENDERER.configure(current.style(HudElementKind.PLATFORM));
+        configureImageRenderer(current.style(HudElementKind.COVER));
         configureProgressRenderer(current.style(HudElementKind.PROGRESS));
 
         PLAYING_STATUS_RENDERER.configure(current.style(HudElementKind.STATUS));
         PLAYING_STATUS_RENDERER.setVisibility(true);
         PLAYER_HEAD_RENDERER.configure(current.style(HudElementKind.HEAD));
+        PLATFORM_ICON_RENDERER.configure(current.style(HudElementKind.PLATFORM));
         configureTextRenderers(current);
 
-        LYRICS_LINE_RENDERER.setLayout(current.style(HudElementKind.LYRICS));
+        LYRICS_LINE_RENDERER.setHudStyle(current.style(HudElementKind.LYRICS));
         LYRICS_LINE_RENDERER.setLine1Height(current.fontSize(HudElementKind.LYRICS));
         LYRICS_LINE_RENDERER.setLine2Height(current.subFontSize(HudElementKind.LYRICS));
         LYRICS_LINE_RENDERER.setLineSpacing(current.lineSpacing(HudElementKind.LYRICS));
@@ -588,6 +798,7 @@ public final class HudScene implements HudTextMetrics {
                     textPosition(spec.align()), spec.fontSize(), spec.marquee());
         }
         textRenderers.keySet().retainAll(live);
+        appliedTexts.keySet().retainAll(live);
     }
 
     private static int colorOr(ColorDoc color, int fallback) {
@@ -602,31 +813,73 @@ public final class HudScene implements HudTextMetrics {
         };
     }
 
-    private void configureProgressRenderer(Layout hudStyle) {
+    private void configureProgressRenderer(SceneStyle hudStyle) {
         PROGRESS_RENDERER.setProgressData(new ProgressBarData(
                 hudStyle,
                 Theme.HUD_PROGRESS_LEFT,
                 Theme.HUD_PROGRESS_CURRENT,
                 Theme.HUD_PROGRESS_BACKGROUND,
-                hudStyle.getHeight() * 6,
+                6f,
                 2f,
                 0.01f
         ));
     }
 
     private void configureBackgrounds(ResolvedLayout current) {
+        List<ResolvedLayout.BackgroundRef> refs = current.backgroundRefs();
         Set<String> live = new HashSet<>();
-        for (ResolvedLayout.BackgroundRef ref : current.backgroundRefs()) {
+        for (ResolvedLayout.BackgroundRef ref : refs) {
             live.add(ref.id());
-            BackgroundSlot slot = backgroundSlots.computeIfAbsent(ref.id(), id -> new BackgroundSlot());
-            HudRenderData data = new HudRenderData(ref.style());
-            data.setFallback(artwork);
-            slot.renderer.configure(data, ref.doc(), current.baseStyle());
+            BackgroundSlot slot = backgroundSlots.get(ref.id());
+            if (slot == null) {
+                slot = new BackgroundSlot();
+                backgroundSlots.put(ref.id(), slot);
+            }
+            if (slot.data == null) {
+                slot.data = new SceneRenderData(ref.style());
+                slot.data.setTransitionableBackground(BackgroundState.getInstance().getTransition());
+            } else {
+                slot.data.setHudStyle(ref.style());
+            }
+            slot.renderer.configure(slot.data, ref.doc(), baseHudStyle);
         }
-        backgroundSlots.keySet().retainAll(live);
+        List<BackgroundSlot> stale = new ArrayList<>();
+        backgroundSlots.entrySet().removeIf(entry -> {
+            if (live.contains(entry.getKey())) {
+                return false;
+            }
+            stale.add(entry.getValue());
+            return true;
+        });
+        // The editor runs on the ModernUI thread, which has no GL context: releases are retired to
+        // a rendered frame (and never run while a recording could still sample them).
+        for (BackgroundSlot slot : stale) {
+            SceneRetirement.retire(slot.renderer::release);
+        }
+        hudBaseData = backgroundSlots.isEmpty() ? null
+                : backgroundSlots.values().iterator().next().data;
     }
 
     private static final class BackgroundSlot {
-        private final BackgroundRenderer renderer = new BackgroundRenderer();
+        private final BackgroundRenderer renderer = new BackgroundRenderer(BackgroundTarget.HUD);
+        private SceneRenderData data;
+    }
+
+    private void configureImageRenderer(SceneStyle imageHudStyle) {
+        if (imageDisplayData == null) {
+            imageDisplayData = new SceneRenderData(imageHudStyle);
+            imageDisplayData.setTransitionableBackground(BackgroundState.getInstance().getTransition());
+        } else {
+            imageDisplayData.setHudStyle(imageHudStyle);
+        }
+        imageDisplayData.setFallback(hudBaseData);
+        IMAGE_RENDERER.configure(imageDisplayData);
+    }
+
+    private Logger logger() {
+        if (logger == null) {
+            logger = MusicHud.getLogger(HudScene.class);
+        }
+        return logger;
     }
 }

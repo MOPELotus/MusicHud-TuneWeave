@@ -4,7 +4,9 @@ import icyllis.modernui.core.Context;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -13,13 +15,15 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Real view binding with no world and no graphics uploads. */
 class PlayerHeadViewBindingTest {
     @TempDir Path fixtures;
-    @Test void temporaryNullPreservesSkinButClearAndDifferentBindingCannotReuseIt() throws Exception {
-        var extras = Map.of(
+    private static final String VIEW = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
+    private static final Map<String, String> STUBS = Map.of(
                 "net.minecraft.resources.ResourceLocation", "public record ResourceLocation(String value) {}",
                 "net.minecraft.client.Minecraft", "public class Minecraft { static final Minecraft INSTANCE=new Minecraft(); public net.minecraft.client.multiplayer.ClientLevel level; public static Minecraft getInstance(){ return INSTANCE; } }",
                 "indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources", "public class ClientGraphicsResources { public static final indi.mopelotus.musichud.client.utils.OwnedResources RENDER=new indi.mopelotus.musichud.client.utils.OwnedResources(e -> {}); public static void releaseUiResource(AutoCloseable r) {} public static void releaseImage(icyllis.modernui.graphics.Image i) {} }");
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), extras)) {
-            Class<?> type = e.productionClass("indi.mopelotus.musichud.client.ui.components.PlayerHeadView");
+
+    @Test void temporaryNullPreservesSkinButClearAndDifferentBindingCannotReuseIt() throws Exception {
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), STUBS)) {
+            Class<?> type = e.productionClass(VIEW);
             Object view = type.getConstructor(Context.class).newInstance(new LayoutTestContext());
             Object first = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class).newInstance("first");
             AtomicReference<Object> result = new AtomicReference<>(first);
@@ -38,32 +42,92 @@ class PlayerHeadViewBindingTest {
             result.set(first); bind.invoke(view, supplier);
             bind.invoke(view, new Object[]{null});
             assertNull(skin.invoke(view));
-        }
-    }
-    @Test void sameSupplierReentryCannotReplaceTheNewerResolvedSkin() throws Exception {
-        var extras = Map.of(
-                "net.minecraft.resources.ResourceLocation", "public record ResourceLocation(String value) {}",
-                "net.minecraft.client.Minecraft", "public class Minecraft { static final Minecraft INSTANCE=new Minecraft(); public net.minecraft.client.multiplayer.ClientLevel level; public static Minecraft getInstance(){ return INSTANCE; } }",
-                "indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources", "public class ClientGraphicsResources { public static final indi.mopelotus.musichud.client.utils.OwnedResources RENDER=new indi.mopelotus.musichud.client.utils.OwnedResources(e -> {}); public static void releaseUiResource(AutoCloseable r) {} public static void releaseImage(icyllis.modernui.graphics.Image i) {} }");
-        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), extras)) {
-            Class<?> type = e.productionClass("indi.mopelotus.musichud.client.ui.components.PlayerHeadView");
-            Object view = type.getConstructor(Context.class).newInstance(new LayoutTestContext());
-            var location = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class);
-            Object stale = location.newInstance("stale"), current = location.newInstance("current");
-            var bind = type.getMethod("setPlayerSkinSupplier", Supplier.class);
-            AtomicInteger calls = new AtomicInteger();
-            AtomicReference<Supplier<Object>> binding = new AtomicReference<>();
-            binding.set(() -> {
-                if (calls.incrementAndGet() == 1) {
-                    try { bind.invoke(view, binding.get()); }
+            Object current = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class).newInstance("current");
+            AtomicInteger resolutions = new AtomicInteger();
+            AtomicReference<Supplier<Object>> reentrant = new AtomicReference<>();
+            reentrant.set(() -> {
+                if (resolutions.incrementAndGet() == 1) {
+                    try { bind.invoke(view, reentrant.get()); }
                     catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
-                    return stale;
+                    return first;
                 }
                 return current;
             });
-            bind.invoke(view, binding.get());
-            assertEquals(current, type.getMethod("getSkin").invoke(view));
-            assertEquals(2, calls.get());
+            bind.invoke(view, reentrant.get());
+            assertEquals(current, skin.invoke(view), "Same supplier reentry must keep the newer resolution");
+            assertEquals(2, resolutions.get());
+        }
+    }
+
+    @Test void queuedSkinSurvivesAttachAndSamePlayerRefreshButNotReplacementOrDetach() throws Exception {
+        var extras = new HashMap<>(STUBS);
+        String images = "indi.mopelotus.musichud.client.utils.image.ImageUtils";
+        String nativeImage = "com.mojang.blaze3d.platform.NativeImage";
+        extras.put(images, """
+                public class ImageUtils {
+                    public static int downloads;
+                    public static java.util.concurrent.CompletableFuture<byte[]> downloadAsync(
+                            String url, java.util.function.Function<?, ?> processor, boolean computable) {
+                        downloads++;
+                        return java.util.concurrent.CompletableFuture.completedFuture(new byte[0]);
+                    }
+                }
+                """);
+        extras.put(nativeImage, """
+                public class NativeImage implements AutoCloseable {
+                    public static int reads;
+                    public static NativeImage read(java.io.InputStream stream) throws java.io.IOException {
+                        reads++;
+                        throw new java.io.IOException("Stop before graphics upload");
+                    }
+                    public void close() {}
+                }
+                """);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), extras, Set.of(VIEW))) {
+            Class<?> type = e.productionClass(VIEW);
+            Object view = type.getConstructor(Context.class).newInstance(new LayoutTestContext());
+            var location = e.loadClass("net.minecraft.resources.ResourceLocation");
+            var first = location.getConstructor(String.class).newInstance("first");
+            var other = location.getConstructor(String.class).newInstance("other");
+            var result = new AtomicReference<>(first);
+            Supplier<Object> supplier = result::get;
+            var bind = type.getMethod("setPlayerSkinSupplier", Supplier.class);
+            var download = type.getDeclaredMethod("downloadAndRenderSkin", String.class, location);
+            var attach = type.getDeclaredMethod("onAttachedToWindow");
+            var detach = type.getDeclaredMethod("onDetachedFromWindow");
+            download.setAccessible(true);
+            attach.setAccessible(true);
+            detach.setAccessible(true);
+            var reads = e.loadClass(nativeImage).getField("reads");
+            var downloads = e.loadClass(images).getField("downloads");
+            String url = "https://example.invalid/skin";
+            bind.invoke(view, supplier);
+            download.invoke(view, url, first);
+            attach.invoke(view);
+            result.set(null);
+            bind.invoke(view, supplier);
+            download.invoke(view, url, first);
+            assertEquals(1, downloads.getInt(null));
+            e.drainHighlights();
+            assertEquals(1, reads.getInt(null), "The original skin is still current");
+
+            result.set(other);
+            bind.invoke(view, supplier);
+            download.invoke(view, url, other);
+            assertEquals(2, downloads.getInt(null), "A different skin can reuse the URL");
+            bind.invoke(view, new Object[]{null});
+            bind.invoke(view, supplier);
+            download.invoke(view, url, other);
+            e.drainHighlights();
+            assertEquals(2, reads.getInt(null), "Only the new binding can decode the same URL");
+
+            result.set(first);
+            bind.invoke(view, supplier);
+            download.invoke(view, url, first);
+            assertEquals(4, downloads.getInt(null));
+            detach.invoke(view);
+            e.drainHighlights();
+            assertEquals(2, reads.getInt(null), "Detached views ignore queued skin callbacks");
         }
     }
 }

@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.ui.hud.renderer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import indi.mopelotus.musichud.client.ui.render.Transforming;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -9,7 +10,7 @@ class TransformingTest {
     @Test void terminalConsumerFailureRestoresTheOriginalPose() {
         PoseStack poses = new PoseStack();
         Matrix4f original = new Matrix4f(poses.last().pose());
-        var transform = new HudRenderContext.Transforming(poses);
+        var transform = Transforming.on(poses);
         assertThrows(IllegalStateException.class, () -> transform.translate(5, 9).end(scope -> {
             scope.scale(3); throw new IllegalStateException("draw failed");
         }));
@@ -18,7 +19,7 @@ class TransformingTest {
     }
     @Test void nestedConsumerFailureRestoresParentBeforeItIsClosed() {
         PoseStack poses = new PoseStack();
-        var transform = new HudRenderContext.Transforming(poses).translate(3, 7);
+        var transform = Transforming.on(poses).translate(3, 7);
         Matrix4f parent = new Matrix4f(poses.last().pose());
         try {
             assertThrows(IllegalStateException.class, () -> transform.subTransform(scope -> {
@@ -32,7 +33,7 @@ class TransformingTest {
     }
     @Test void errorsAlsoReleaseTheOwnedPose() {
         PoseStack poses = new PoseStack();
-        assertThrows(AssertionError.class, () -> new HudRenderContext.Transforming(poses).end(scope -> {
+        assertThrows(AssertionError.class, () -> Transforming.on(poses).end(scope -> {
             throw new AssertionError("renderer error");
         }));
         assertTrue(poses.clear());
