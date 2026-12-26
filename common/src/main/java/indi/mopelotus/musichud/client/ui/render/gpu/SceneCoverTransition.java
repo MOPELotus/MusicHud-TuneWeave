@@ -66,7 +66,10 @@ public final class SceneCoverTransition {
             resetState();
             owner = gpu;
         }
-        if (this.targetLongEdge != targetLongEdge) {
+        if (this.targetLongEdge != targetLongEdge
+                || needsResolve(activeSource, activeTexture)
+                || needsResolve(previousSource, previousTexture)
+                || needsResolve(fadingSource, fadingTexture)) {
             this.targetLongEdge = targetLongEdge;
             reResolve(gpu);
         }
@@ -155,14 +158,20 @@ public final class SceneCoverTransition {
                     fadeTo = 0f;
                     transitionStartSeconds = startSeconds;
                 }
+            } else {
+                // The cover was removed while its resized target was unavailable.
+                resetState();
             }
             return;
         }
 
-        int nextSlot = 1 - activeSlot;
+        // At the start of a blend the outgoing slot is still on screen. Replacing it here
+        // would make both samplers point to the incoming cover on a rapid A -> B -> C switch.
+        boolean keepOutgoing = blending && progress(timeSeconds) <= FROZEN_MIN_PROGRESS;
+        int nextSlot = keepOutgoing ? activeSlot : 1 - activeSlot;
         SceneGpuTexture prepared = covers[nextSlot].prepare(gpu, source, targetLongEdge);
         if (prepared == null) {
-            activeSource = source;
+            // Only a successful resolve may change the identity. Retry this source next frame.
             return;
         }
 
@@ -186,12 +195,11 @@ public final class SceneCoverTransition {
             SceneGpuTexture previous = activeTexture;
             SceneCoverSource previousOwner = activeSource;
             if (blending) {
-                float current = progress(timeSeconds);
-                SceneGpuTexture frozen = current > FROZEN_MIN_PROGRESS ? blend.freeze(gpu) : null;
+                SceneGpuTexture frozen = keepOutgoing ? null : blend.freeze(gpu);
                 if (frozen != null) {
                     previous = frozen;
                     previousOwner = null;
-                } else if (current <= FROZEN_MIN_PROGRESS) {
+                } else if (keepOutgoing) {
                     // The fade just started, so the outgoing cover is still what is on screen.
                     previous = previousTexture;
                     previousOwner = previousSource;
@@ -215,10 +223,10 @@ public final class SceneCoverTransition {
         previousTexture = null;
         previousSource = null;
         blending = false;
+        fadingTexture = null;
+        fadingSource = null;
         if (t < 1f) {
             fading = true;
-            fadingTexture = null;
-            fadingSource = null;
             fadeFrom = 0f;
             fadeTo = 1f;
         } else {
@@ -232,26 +240,21 @@ public final class SceneCoverTransition {
         transitionStartSeconds = startSeconds;
     }
 
+    private static boolean needsResolve(SceneCoverSource source, SceneGpuTexture texture) {
+        return source != null && (texture == null || texture.isClosed());
+    }
+
+    // Replacing a target retires its old texture even if the new draw fails. Keep the source
+    // for a retry, but never sample a retired target as the result of the resize.
     private void reResolve(SceneGpuContext gpu) {
         if (activeSource != null) {
-            SceneGpuTexture prepared = covers[activeSlot].prepare(gpu, activeSource, targetLongEdge);
-            if (prepared != null) {
-                activeTexture = prepared;
-            }
+            activeTexture = covers[activeSlot].prepare(gpu, activeSource, targetLongEdge);
         }
         if (previousSource != null) {
-            SceneGpuTexture prepared = covers[1 - activeSlot].prepare(
-                    gpu, previousSource, targetLongEdge);
-            if (prepared != null) {
-                previousTexture = prepared;
-            }
+            previousTexture = covers[1 - activeSlot].prepare(gpu, previousSource, targetLongEdge);
         }
         if (fadingSource != null) {
-            SceneGpuTexture prepared = covers[activeSlot].prepare(
-                    gpu, fadingSource, targetLongEdge);
-            if (prepared != null) {
-                fadingTexture = prepared;
-            }
+            fadingTexture = covers[activeSlot].prepare(gpu, fadingSource, targetLongEdge);
         }
     }
 
