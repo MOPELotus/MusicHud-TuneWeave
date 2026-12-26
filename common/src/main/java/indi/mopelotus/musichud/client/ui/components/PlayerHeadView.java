@@ -27,7 +27,8 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.util.Objects;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -35,6 +36,8 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 public class PlayerHeadView extends FrameLayout {
     private static final long RETRY_NANOS = 1_000_000_000L;
+    private static final long INITIAL_RETRY_MS = 2_000;
+    private static final long MAX_RETRY_MS = 30_000;
     private static final int HEAD_SIZE = 8;
     private static final int SKIN_FACE_U = 8;
     private static final int SKIN_FACE_V = 8;
@@ -42,6 +45,8 @@ public class PlayerHeadView extends FrameLayout {
     private static final int SKIN_HAT_V = 8;
     private static final float FACE_SCALE = 0.87f;
     private static final Logger logger = MusicHud.getLogger(PlayerHeadView.class);
+    // UI thread only. Share the pixel read, never a view's native images or retry state.
+    private static final Map<ResourceLocation, CompletableFuture<SkinImageResult>> PENDING = new HashMap<>();
     private final ImageView faceView;
     private final ImageView hatView;
     @Getter
@@ -54,11 +59,14 @@ public class PlayerHeadView extends FrameLayout {
     private Image hatImage;
     private Runnable onAvatarStateChanged;
     private long bindingGeneration;
+    private long readGeneration;
     private CompletableFuture<SkinImageResult> pendingSkin;
     private long lastFailureNanos;
     private CompletableFuture<?> pendingDownload;
     private String pendingDownloadUrl;
     private long downloadGeneration;
+    private long retryDelayMs = INITIAL_RETRY_MS;
+    private Runnable retryDownload;
 
     public void setOnAvatarStateChangedListener(Runnable listener) {
         onAvatarStateChanged = listener;
@@ -145,11 +153,16 @@ public class PlayerHeadView extends FrameLayout {
         if (minecraft.level == null) return;
         ResourceLocation requestedSkin = skin;
         // Minecraft owns dynamic textures. Copy their pixels on its thread without waiting in pre-draw.
-        var request = ClientGraphicsResources.RENDER.submit(minecraft, () -> loadSkinImage(requestedSkin));
+        var request = PENDING.compute(requestedSkin, (id, current) -> {
+            if (current != null && !current.isDone()) return current;
+            return ClientGraphicsResources.RENDER.submit(minecraft, () -> loadSkinImage(id));
+        });
+        long attempt = ++readGeneration;
         pendingSkin = request;
         request.whenComplete((result, failure) -> MuiModApi.postToUiThread(() -> {
-            // Request identity also rejects A -> B -> A, detach and same-skin player changes.
-            if (pendingSkin != request) return;
+            PENDING.remove(requestedSkin, request);
+            // A -> B -> A can subscribe twice to the same in-flight read.
+            if (attempt != readGeneration || pendingSkin != request) return;
             pendingSkin = null;
             if (ClientGraphicsResources.RENDER.isStopped() || !requestedSkin.equals(skin)
                     || requestedSkin.equals(lastRenderedSkin) || !isAttachedToWindow()) return;
@@ -174,7 +187,10 @@ public class PlayerHeadView extends FrameLayout {
 
     // Only the two small ARGB arrays cross threads. A discarded callback owns no native resources.
     private static SkinImageResult copyHead(NativeImage image) {
-        if (image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) return null;
+        if (image.format() != NativeImage.Format.RGBA
+                || image.getWidth() < SKIN_HAT_U + HEAD_SIZE || image.getHeight() < SKIN_HAT_V + HEAD_SIZE) {
+            return null;
+        }
         return new SkinImageResult(copyLayer(image, SKIN_FACE_U, SKIN_FACE_V),
                 copyLayer(image, SKIN_HAT_U, SKIN_HAT_V), null);
     }
@@ -225,32 +241,64 @@ public class PlayerHeadView extends FrameLayout {
 
     /** Same URL path as upstream, with bounded public-media transport and privately owned pixels. */
     private void downloadAndRenderSkin(String url, ResourceLocation requestedSkin) {
-        if (url.equals(pendingDownloadUrl)) return;
-        cancelPendingDownload();
-        pendingDownloadUrl = url;
-        long generation = downloadGeneration;
-        pendingDownload = ImageUtils.downloadAsync(url, stream -> {
-            try { return stream.readAllBytes(); }
-            catch (java.io.IOException failure) { throw new UncheckedIOException(failure); }
-        }, false).thenAccept(bytes -> MuiModApi.postToUiThread(() -> {
+        if (!url.equals(pendingDownloadUrl)) {
+            cancelPendingDownload();
+            pendingDownloadUrl = url;
+        }
+        if (pendingDownload != null || retryDownload != null) return;
+        long generation = ++downloadGeneration;
+        CompletableFuture<byte[]> download;
+        try {
+            download = ImageUtils.downloadAsync(url, stream -> {
+                try { return stream.readAllBytes(); }
+                catch (java.io.IOException failure) { throw new UncheckedIOException(failure); }
+            }, false);
+        } catch (RuntimeException failure) {
+            download = CompletableFuture.failedFuture(failure);
+        }
+        // ImageUtils shares the source bytes. Only this view's dependent stage is cancellable here.
+        pendingDownload = download.whenComplete((bytes, failure) -> MuiModApi.postToUiThread(() -> {
             // Attaching or rebinding the same player refreshes the supplier lookup, not the download.
             if (generation != downloadGeneration || !requestedSkin.equals(skin)
                     || ClientGraphicsResources.RENDER.isStopped()) return;
-            try (NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes))) {
-                var pixels = copyHead(image);
-                if (pixels != null) renderHead(pixels, requestedSkin, bindingGeneration);
-            } catch (Exception failure) {
-                logger.debug("Failed to decode player skin", failure);
+            pendingDownload = null;
+            if (failure != null) {
+                logger.debug("Failed to load player skin", failure);
+            } else {
+                try (NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes))) {
+                    var pixels = copyHead(image);
+                    if (pixels != null) renderHead(pixels, requestedSkin, bindingGeneration);
+                } catch (Exception error) {
+                    logger.debug("Failed to decode or display player skin", error);
+                }
             }
-        })).exceptionally(failure -> {
-            if (!ClientGraphicsResources.RENDER.isStopped()) logger.debug("Failed to load player skin", failure);
-            return null;
-        });
+            // A successful render can synchronously notify a listener that rebinds the view.
+            if (generation != downloadGeneration) return;
+            if (requestedSkin.equals(lastRenderedSkin)) {
+                cancelPendingDownload();
+                return;
+            }
+            retryDownload = () -> {
+                if (generation != downloadGeneration || retryDownload == null) return;
+                retryDownload = null;
+                // Recheck local pixels even on an idle screen after a recent cache miss.
+                lastFailureNanos = 0;
+                updateHeadImage();
+            };
+            if (postDelayed(retryDownload, retryDelayMs)) {
+                retryDelayMs = Math.min(MAX_RETRY_MS, retryDelayMs * 2);
+            } else {
+                retryDownload = null;
+            }
+        }));
     }
 
     private void cancelPendingDownload() {
         downloadGeneration++;
-        if (pendingDownload != null) pendingDownload.cancel(true);
+        if (retryDownload != null) removeCallbacks(retryDownload);
+        retryDownload = null;
+        retryDelayMs = INITIAL_RETRY_MS;
+        if (pendingDownload != null) pendingDownload.cancel(false);
         pendingDownload = null;
         pendingDownloadUrl = null;
     }

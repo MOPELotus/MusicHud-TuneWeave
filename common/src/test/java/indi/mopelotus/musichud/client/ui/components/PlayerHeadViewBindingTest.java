@@ -1,12 +1,15 @@
 package indi.mopelotus.musichud.client.ui.components;
 
 import icyllis.modernui.core.Context;
+import icyllis.modernui.view.HandlerActionQueue;
+import icyllis.modernui.view.View;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -16,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlayerHeadViewBindingTest {
     @TempDir Path fixtures;
     private static final String VIEW = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
+    private static final String TEST_VIEW = "indi.mopelotus.musichud.client.ui.components.TestHead";
     private static final Map<String, String> STUBS = Map.of(
                 "net.minecraft.resources.ResourceLocation", "public record ResourceLocation(String value) {}",
                 "net.minecraft.client.Minecraft", "public class Minecraft { static final Minecraft INSTANCE=new Minecraft(); public net.minecraft.client.multiplayer.ClientLevel level; public static Minecraft getInstance(){ return INSTANCE; } }",
@@ -66,10 +70,12 @@ class PlayerHeadViewBindingTest {
         extras.put(images, """
                 public class ImageUtils {
                     public static int downloads;
+                    public static java.util.concurrent.CompletableFuture<byte[]> response =
+                            java.util.concurrent.CompletableFuture.completedFuture(new byte[0]);
                     public static java.util.concurrent.CompletableFuture<byte[]> downloadAsync(
                             String url, java.util.function.Function<?, ?> processor, boolean computable) {
                         downloads++;
-                        return java.util.concurrent.CompletableFuture.completedFuture(new byte[0]);
+                        return response;
                     }
                 }
                 """);
@@ -110,9 +116,13 @@ class PlayerHeadViewBindingTest {
             assertEquals(1, downloads.getInt(null));
             e.drainHighlights();
             assertEquals(1, reads.getInt(null), "The original skin is still current");
+            var timers = timers(view);
+            assertEquals(2_000, timers.getDelay(0), "A decode failure should also retry");
+            var stale = timers.getRunnable(0);
 
             result.set(other);
             bind.invoke(view, supplier);
+            assertEquals(0, timers.size());
             download.invoke(view, url, other);
             assertEquals(2, downloads.getInt(null), "A different skin can reuse the URL");
             bind.invoke(view, new Object[]{null});
@@ -120,6 +130,11 @@ class PlayerHeadViewBindingTest {
             download.invoke(view, url, other);
             e.drainHighlights();
             assertEquals(2, reads.getInt(null), "Only the new binding can decode the same URL");
+            assertEquals(1, timers.size());
+            assertEquals(2_000, timers.getDelay(0));
+            stale.run();
+            download.invoke(view, url, other);
+            assertEquals(3, downloads.getInt(null), "The old timer cannot unlock a new binding");
 
             result.set(first);
             bind.invoke(view, supplier);
@@ -128,14 +143,32 @@ class PlayerHeadViewBindingTest {
             detach.invoke(view);
             e.drainHighlights();
             assertEquals(2, reads.getInt(null), "Detached views ignore queued skin callbacks");
+
+            var shared = new CompletableFuture<byte[]>();
+            e.loadClass(images).getField("response").set(null, shared);
+            Object peer = type.getConstructor(Context.class).newInstance(new LayoutTestContext());
+            bind.invoke(peer, supplier);
+            attach.invoke(view);
+            download.invoke(peer, url, first);
+            download.invoke(view, url, first);
+            detach.invoke(view);
+            assertTrue(shared.complete(new byte[0]), "One detach must not cancel another view's read");
+            e.drainHighlights();
+            assertEquals(3, reads.getInt(null));
+            assertEquals(1, timers(peer).size());
+            assertEquals(0, timers.size());
         }
     }
 
-    @Test void delayedLookupCoalescesFramesAndIgnoresReplacedOrDetachedRequests() throws Exception {
+    private static HandlerActionQueue timers(Object view) throws Exception {
+        var queue = View.class.getDeclaredField("mRunQueue");
+        queue.setAccessible(true);
+        return (HandlerActionQueue) queue.get(view);
+    }
+
+    private static Map<String, String> lookupStubs() {
         String root = "indi.mopelotus.musichud.";
-        String view = root + "client.ui.components.PlayerHeadView";
-        String testView = root + "client.ui.components.TestHead";
-        var stubs = Map.of(
+        return Map.of(
                 "net.minecraft.resources.ResourceLocation", "public record ResourceLocation(String value) {}",
                 "net.minecraft.client.multiplayer.ClientLevel", "public class ClientLevel {}",
                 "net.minecraft.client.Minecraft", """
@@ -166,16 +199,146 @@ class PlayerHeadViewBindingTest {
                         public static void releaseImage(icyllis.modernui.graphics.Image i) {}
                     }
                     """,
-                testView, """
+                TEST_VIEW, """
                     public class TestHead extends PlayerHeadView {
                         public TestHead(icyllis.modernui.core.Context c) { super(c); }
                         public boolean isAttachedToWindow() { return true; }
                         public void detach() { onDetachedFromWindow(); }
                     }
                     """);
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void failedDownloadsBackOffWhileLocalLookupsCanRecoverBeforeTheTimer() throws Exception {
+        var stubs = new HashMap<>(lookupStubs());
+        String images = "indi.mopelotus.musichud.client.utils.image.ImageUtils";
+        stubs.put(images, """
+                import java.util.concurrent.CompletableFuture;
+                public class ImageUtils {
+                    public static int downloads;
+                    public static CompletableFuture<byte[]> downloadAsync(
+                            String url, java.util.function.Function<?, ?> processor, boolean computable) {
+                        if (++downloads == 2) throw new IllegalArgumentException("Malformed source");
+                        return CompletableFuture.failedFuture(new java.io.IOException("Offline"));
+                    }
+                }
+                """);
+        // Allow the actual view to publish local pixels without creating a graphics device.
+        stubs.put("icyllis.modernui.graphics.Bitmap", """
+                public class Bitmap implements AutoCloseable {
+                    public enum Format { RGBA_8888 }
+                    public static Bitmap createBitmap(int w, int h, Format format) { return new Bitmap(); }
+                    public void setPixels(int[] pixels, int offset, int stride, int x, int y, int w, int h) {}
+                    public void close() {}
+                }
+                """);
+        stubs.put("icyllis.modernui.graphics.Image", "public class Image {}");
+        stubs.put("icyllis.modernui.graphics.drawable.ImageDrawable", """
+                public class ImageDrawable extends Drawable {
+                    public ImageDrawable(icyllis.modernui.resources.Resources r, icyllis.modernui.graphics.Image i) {}
+                    public void setFilter(boolean filter) {}
+                    public void draw(icyllis.modernui.graphics.Canvas canvas) {}
+                }
+                """);
+        stubs.put("indi.mopelotus.musichud.client.utils.image.ClientGraphicsResources", """
+                import indi.mopelotus.musichud.client.utils.OwnedResources;
+                import icyllis.modernui.graphics.*;
+                public class ClientGraphicsResources {
+                    public static final OwnedResources RENDER = new OwnedResources(e -> {});
+                    public static Image createImage(Bitmap b) { return new Image(); }
+                    public static void releaseImage(Image i) {}
+                }
+                """);
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, Set.of(VIEW))) {
+            var type = e.loadClass(VIEW);
+            var head = e.loadClass(TEST_VIEW).getConstructor(Context.class).newInstance(new LayoutTestContext());
+            var skin = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class).newInstance("skin");
+            var result = e.loadClass(VIEW + "$SkinImageResult").getDeclaredConstructor(int[].class, int[].class, String.class);
+            var update = type.getDeclaredMethod("updateHeadImage");
+            var pending = type.getDeclaredField("pendingSkin");
+            var failure = type.getDeclaredField("lastFailureNanos");
+            var downloads = e.loadClass(images).getField("downloads");
+            result.setAccessible(true);
+            update.setAccessible(true);
+            pending.setAccessible(true);
+            failure.setAccessible(true);
+            var fallback = result.newInstance(null, null, "https://example.invalid/skin");
+            var bind = type.getMethod("setPlayerSkinSupplier", Supplier.class);
+            Supplier<Object> supplier = () -> skin;
+            bind.invoke(head, supplier);
+            int attempts = 0;
+            for (long delay : new long[]{2_000, 4_000, 8_000, 16_000, 30_000, 30_000}) {
+                assertTrue(((CompletableFuture<Object>) pending.get(head)).complete(fallback));
+                e.drainHighlights();
+                var queue = timers(head);
+                assertEquals(++attempts, downloads.getInt(null));
+                assertEquals(1, queue.size());
+                assertEquals(delay, queue.getDelay(0));
+                Runnable retry = queue.getRunnable(0);
+
+                failure.setLong(head, System.nanoTime() - 1_100_000_000L);
+                update.invoke(head);
+                assertTrue(((CompletableFuture<Object>) pending.get(head)).complete(fallback));
+                e.drainHighlights();
+                assertEquals(attempts, downloads.getInt(null), "Local probes must respect HTTP backoff");
+                assertSame(retry, queue.getRunnable(0));
+                queue.removeCallbacks(retry);
+                retry.run();
+                assertNotNull(pending.get(head), "The timer must check local pixels without waiting for a draw");
+            }
+            assertTrue(((CompletableFuture<Object>) pending.get(head)).complete(fallback));
+            e.drainHighlights();
+            var queue = timers(head);
+            Runnable stale = queue.getRunnable(0);
+            failure.setLong(head, System.nanoTime() - 1_100_000_000L);
+            update.invoke(head);
+            var local = result.newInstance(new int[64], new int[64], null);
+            assertTrue(((CompletableFuture<Object>) pending.get(head)).complete(local));
+            e.drainHighlights();
+            assertEquals(true, type.getMethod("isAvatarReady").invoke(head));
+            assertEquals(0, queue.size(), "Local recovery removes the HTTP timer");
+
+            bind.invoke(head, (Supplier<Object>) () -> skin);
+            assertTrue(((CompletableFuture<Object>) pending.get(head)).complete(fallback));
+            e.drainHighlights();
+            assertEquals(2_000, queue.getDelay(0), "The next binding starts with a fresh delay");
+            stale.run();
+            assertNull(pending.get(head));
+            var detached = queue.getRunnable(0);
+            head.getClass().getMethod("detach").invoke(head);
+            assertEquals(0, queue.size());
+            detached.run();
+            assertNull(pending.get(head));
+        }
+    }
+
+    @Test void copyHeadRequiresRgbaAndBothCompleteLayers() throws Exception {
+        String view = "indi.mopelotus.musichud.client.ui.components.PlayerHeadView";
+        String image = "com.mojang.blaze3d.platform.NativeImage";
+        var stubs = Map.of(image, """
+                public record NativeImage(boolean rgba, int getWidth, int getHeight) {
+                    public enum Format { RGB, RGBA }
+                    public Format format() { return rgba ? Format.RGBA : Format.RGB; }
+                    public int getPixelRGBA(int x, int y) { return 0; }
+                }
+                """);
         try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), stubs, java.util.Set.of(view))) {
-            var type = e.loadClass(view);
-            var head = e.loadClass(testView).getConstructor(Context.class).newInstance(new LayoutTestContext());
+            var type = e.loadClass(image);
+            var create = type.getConstructor(boolean.class, int.class, int.class);
+            var copy = e.loadClass(view).getDeclaredMethod("copyHead", type);
+            copy.setAccessible(true);
+            assertNull(copy.invoke(null, create.newInstance(false, 64, 64)));
+            assertNull(copy.invoke(null, create.newInstance(true, 47, 16)));
+            assertNull(copy.invoke(null, create.newInstance(true, 48, 15)));
+            assertNotNull(copy.invoke(null, create.newInstance(true, 48, 16)));
+        }
+    }
+
+    @Test void delayedLookupCoalescesFramesAndIgnoresReplacedOrDetachedRequests() throws Exception {
+        String root = "indi.mopelotus.musichud.";
+        try (var e = new StaggeredLyricLifecycleTest.Environment(fixtures, new LayoutTestContext(), lookupStubs(), Set.of(VIEW))) {
+            var type = e.loadClass(VIEW);
+            var head = e.loadClass(TEST_VIEW).getConstructor(Context.class).newInstance(new LayoutTestContext());
             var id = e.loadClass("net.minecraft.resources.ResourceLocation").getConstructor(String.class);
             var first = id.newInstance("first");
             var current = new AtomicReference<Object>();
@@ -198,9 +361,16 @@ class PlayerHeadViewBindingTest {
             assertSame(initial, pending.get(head));
             assertEquals(1, requests.getInt(null));
 
-            initial.complete(null);
+            var sidebar = head.getClass().getConstructor(Context.class).newInstance(new LayoutTestContext());
+            bind.invoke(sidebar, (Supplier<Object>) () -> first);
+            assertSame(initial, pending.get(sidebar));
+            assertEquals(1, requests.getInt(null), "Both views must share the same read");
+            sidebar.getClass().getMethod("detach").invoke(sidebar);
+            assertTrue(initial.complete(null), "Detaching one view must not cancel the other's read");
             e.drainHighlights();
             assertNull(pending.get(head));
+            assertNotEquals(0L, failure.getLong(head));
+            assertEquals(0L, failure.getLong(sidebar));
             for (int i = 0; i < 120; i++) update.invoke(head);
             assertEquals(1, requests.getInt(null), "A cache miss must not retry every frame");
             failure.setLong(head, System.nanoTime() - 2_000_000_000L);
@@ -210,17 +380,27 @@ class PlayerHeadViewBindingTest {
             retry.complete(null);
             current.set(id.newInstance("second"));
             update.invoke(head);
+            var second = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
             current.set(first);
             update.invoke(head);
             var latest = (java.util.concurrent.CompletableFuture<?>) pending.get(head);
             e.drainHighlights();
             assertSame(latest, pending.get(head), "Late A must not consume the new A after A-B-A");
             assertEquals(4, requests.getInt(null));
+            bind.invoke(sidebar, supplier);
+            assertSame(latest, pending.get(sidebar), "Stale completion must not evict the replacement read");
+            assertEquals(4, requests.getInt(null));
+            second.complete(null);
             latest.completeExceptionally(new IllegalStateException("late"));
             head.getClass().getMethod("detach").invoke(head);
             e.drainHighlights();
             assertNull(pending.get(head));
             assertEquals(0L, failure.getLong(head));
+            assertNull(pending.get(sidebar));
+            assertNotEquals(0L, failure.getLong(sidebar));
+            var shared = type.getDeclaredField("PENDING");
+            shared.setAccessible(true);
+            assertTrue(((Map<?, ?>) shared.get(null)).isEmpty());
         }
     }
 }
