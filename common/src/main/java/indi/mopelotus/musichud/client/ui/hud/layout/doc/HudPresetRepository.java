@@ -11,6 +11,7 @@ public final class HudPresetRepository {
     /** Bundled root preset, relative to hud/layout/ without the .json extension. */
     public static final String DEFAULT_ID = "horizontal";
     static final String DEFAULT_ALIAS = "default";
+    static final String LEGACY_TEMPLATE = "/assets/musichud_tuneweave/hud/legacy/default.json";
     private static final String LEGACY_UUID = "a0000000-0000-4000-8000-000000000001";
     private static Path directory() {
         return indi.mopelotus.musichud.MusicHud.getConfigDirectory()
@@ -246,7 +247,7 @@ public final class HudPresetRepository {
         }
         if (Files.exists(dir.resolve("default.json"), LinkOption.NOFOLLOW_LINKS)) return false;
         try (var stream = HudPresetRepository.class.getResourceAsStream(
-                "/assets/musichud_tuneweave/hud/layout/default.json")) {
+                LEGACY_TEMPLATE)) {
             if (stream == null) return false;
             JsonObject raw = JsonParser.parseReader(new InputStreamReader(stream,
                     java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
