@@ -3,9 +3,6 @@ package indi.mopelotus.musichud.client.ui.pages;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import icyllis.modernui.core.Context;
-import icyllis.modernui.graphics.drawable.ShapeDrawable;
-import icyllis.modernui.text.TextPaint;
-import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.LinearLayout;
@@ -18,6 +15,7 @@ import indi.mopelotus.musichud.client.ui.ScopedViewTasks;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.FlexWrapLayout;
 import indi.mopelotus.musichud.client.ui.components.Modal;
+import indi.mopelotus.musichud.client.ui.components.MusicCollectionCard;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
 import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -39,6 +37,7 @@ public final class UniPlaylistView extends LinearLayout {
     private final FlexWrapLayout list;
     private final TextView progress;
     private final TextView count;
+    private boolean pendingReveal;
 
     public UniPlaylistView(Context context) {
         super(context);
@@ -86,6 +85,8 @@ public final class UniPlaylistView extends LinearLayout {
     }
 
     public void refresh() {
+        if (!tasks.isCurrent()) return;
+        pendingReveal = false;
         progress.setText(I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.loading"));
         progress.setTextColor(Theme.SECONDARY_TEXT_COLOR);
         progress.setVisibility(VISIBLE);
@@ -102,11 +103,10 @@ public final class UniPlaylistView extends LinearLayout {
         progress.setVisibility(View.GONE);
         for (TuneWeaveUniPlaylist playlist : playlists) {
             var binding = tasks.capture();
-            LinearLayout card = new LinearLayout(getContext());
-            card.setOrientation(VERTICAL);
-            InsetBackgroundFactory.builder().cornerRadius(dp(16)).inset(dp(1))
-                    .padding(new InsetBackgroundFactory.Padding(dp(8), dp(8), dp(8), dp(8)))
-                    .build().applyBackgroundTo(card);
+            // The directory has no artwork. Opening a local item must never start a platform subscription.
+            MusicCollectionCard card = MusicCollectionCard.preview(getContext(), dp(200), MusicHud.ICON_BASE64,
+                    playlist.name(), Integer.toString(playlist.itemCount()),
+                    "/assets/musichud_tuneweave/textures/gui/icons/list_music.png");
             Tooltip.attach(card, playlist.description().isBlank() ? playlist.name()
                     : playlist.name() + "\n" + playlist.description());
             card.setOnClickListener(view -> {
@@ -115,51 +115,37 @@ public final class UniPlaylistView extends LinearLayout {
                 if (router != null) router.pushNavigate(new UniPlaylistDetailView(getContext(), playlist));
             });
 
-            // Directory results contain no artwork. A local monogram avoids one detail request per card.
-            String name = playlist.name().strip();
-            TextView artwork = new TextView(getContext());
-            artwork.setGravity(Gravity.CENTER);
-            artwork.setText(name.isEmpty() ? "♪" : name.substring(0, name.offsetByCodePoints(0, 1)));
-            artwork.setTextSize(40);
-            artwork.setTextStyle(TextPaint.BOLD);
-            artwork.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            ShapeDrawable tile = new ShapeDrawable();
-            tile.setCornerRadius(dp(12));
-            tile.setColor(TILE_COLORS[Math.floorMod(playlist.reference().hashCode(), TILE_COLORS.length)]);
-            artwork.setBackground(tile);
-            card.addView(artwork, new LayoutParams(MATCH_PARENT, dp(112)));
+            addCardAction(card, ".button.edit", "settings.png",
+                    () -> { if (tasks.isCurrent(binding)) showEditDialog(playlist); });
+            addCardAction(card, ".button.export", "upload.png",
+                    () -> { if (tasks.isCurrent(binding)) export(playlist); });
+            addCardAction(card, ".button.delete", "trash_2.png",
+                    () -> { if (tasks.isCurrent(binding)) confirmDelete(playlist); });
+            list.addView(card);
+        }
+        pendingReveal = true;
+        list.post(this::revealCards);
+    }
 
-            TextView label = UniLibraryStyle.heading(getContext(), playlist.name());
-            label.setPadding(dp(4), dp(8), dp(4), 0);
-            card.addView(label, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            TextView caption = UniLibraryStyle.caption(getContext(), playlist.description().isBlank()
-                    ? I18n.get(MusicHud.MOD_ID + ".text.uniPlaylist.noDescription") : playlist.description());
-            caption.setSingleLine(true);
-            caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setPadding(dp(4), dp(2), dp(4), dp(6));
-            card.addView(caption, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    private void addCardAction(MusicCollectionCard card, String key, String icon, Runnable click) {
+        var button = UniLibraryStyle.icon(getContext(), key, icon, v -> click.run());
+        InsetBackgroundFactory.builder().backgroundColor(Theme.GHOST_BUTTON_STATES)
+                .inset(0).cornerRadius(dp(4))
+                .padding(new InsetBackgroundFactory.Padding(dp(2), dp(2), dp(2), dp(2)))
+                .build().applyBackgroundTo(button);
+        card.getButtons().addView(button, new LayoutParams(dp(22), dp(22)));
+    }
 
-            LinearLayout actions = new LinearLayout(getContext());
-            actions.setGravity(Gravity.CENTER_VERTICAL);
-            TextView size = UniLibraryStyle.caption(getContext(), Integer.toString(playlist.itemCount()));
-            size.setPadding(dp(4), 0, 0, 0);
-            size.setSingleLine(true);
-            actions.addView(size, new LayoutParams(0, WRAP_CONTENT, 1));
-            actions.addView(UniLibraryStyle.icon(getContext(), ".button.edit", "settings.png",
-                    v -> { if (tasks.isCurrent(binding)) showEditDialog(playlist); }), actionParams());
-            actions.addView(UniLibraryStyle.icon(getContext(), ".button.export", "upload.png",
-                    v -> { if (tasks.isCurrent(binding)) export(playlist); }), actionParams());
-            actions.addView(UniLibraryStyle.icon(getContext(), ".button.delete", "trash_2.png",
-                    v -> { if (tasks.isCurrent(binding)) confirmDelete(playlist); }), actionParams());
-            card.addView(actions, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            list.addView(card, new LayoutParams(dp(184), WRAP_CONTENT));
+    private void revealCards() {
+        if (pendingReveal && list.isShown()) {
+            pendingReveal = false;
+            list.staggerReveal();
         }
     }
 
-    private static final int[] TILE_COLORS = {0xAB755853, 0xAB405E62, 0xAB525D79, 0xAB6C526E, 0xAB506453};
-
-    private LayoutParams actionParams() {
-        return new LayoutParams(dp(36), dp(36));
+    @Override protected void onVisibilityChanged(@icyllis.modernui.annotation.NonNull View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        if (visibility == VISIBLE) revealCards();
     }
 
     private LayoutParams commandParams() {

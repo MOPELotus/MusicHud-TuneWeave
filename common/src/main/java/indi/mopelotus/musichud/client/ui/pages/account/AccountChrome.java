@@ -3,7 +3,7 @@ package indi.mopelotus.musichud.client.ui.pages.account;
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
-import icyllis.modernui.text.TextPaint;
+import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.util.ColorStateList;
 import icyllis.modernui.util.StateSet;
@@ -20,6 +20,7 @@ import icyllis.modernui.widget.TextView;
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.Theme;
 import indi.mopelotus.musichud.client.ui.components.RouterContainer;
+import indi.mopelotus.musichud.client.ui.components.Tooltip;
 import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -30,7 +31,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Common navigation and controls for the account routes. */
-final class AccountChrome {
+public final class AccountChrome {
     static final String ICONS = "/assets/musichud_tuneweave/textures/gui/icons/";
     private static final int ACCENT = Theme.PRIMARY_COLOR & 0x00FFFFFF;
     static final ColorStateList ACCENT_STATES = new ColorStateList(
@@ -69,6 +70,13 @@ final class AccountChrome {
     }
 
     static LinearLayout toolbar(Context context, String title, Runnable onRefresh) {
+        TextView label = new TextView(context);
+        label.setText(title);
+        Tooltip.attach(label, title);
+        return toolbar(context, label, onRefresh);
+    }
+
+    public static LinearLayout toolbar(Context context, TextView label, Runnable onRefresh) {
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setClickable(true);
@@ -77,16 +85,12 @@ final class AccountChrome {
             var router = RouterContainer.getInstance();
             if (router != null) router.popNavigate();
         });
-        TextView label = new TextView(context);
-        label.setText(title);
-        label.setTooltipText(title);
-        label.setTextStyle(TextPaint.BOLD);
         label.setTextSize(Theme.TEXT_SIZE_LARGE);
         label.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        var lp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
-        lp.setMargins(bar.dp(6), 0, bar.dp(8), 0);
+        var lp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1);
+        lp.setMargins(bar.dp(4), 0, bar.dp(4), 0);
         bar.addView(label, lp);
         icon(bar, "rotate_cw.png", ".button.refresh", onRefresh);
         return bar;
@@ -94,10 +98,11 @@ final class AccountChrome {
 
     static FrameLayout route(LinearLayout toolbar, ScrollView scroll) {
         FrameLayout host = new FrameLayout(toolbar.getContext());
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         scroll.setClipToPadding(false);
         host.addView(scroll, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        var params = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP);
-        params.setMargins(0, host.dp(12), 0, 0);
+        var params = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP);
+        params.setMargins(0, host.dp(12), 0, host.dp(12));
         // Keep the top row clear on first layout. Scrolled items pass beneath the glass.
         int gap = host.dp(12);
         scroll.setPadding(0, params.topMargin + host.dp(44) + gap, 0, gap);
@@ -112,12 +117,18 @@ final class AccountChrome {
         Context context = bar.getContext();
         ImageButton button = new ImageButton(context);
         String description = I18n.get(MusicHud.MOD_ID + key);
-        button.setTooltipText(description);
+        Tooltip.attach(button, description);
         button.setContentDescription(description);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         Image image = ImageUtils.getImageFromResource(ICONS + icon);
-        if (image != null) button.setImageDrawable(new ScaledImageDrawable(
-                context.getResources(), image, bar.dp(16), bar.dp(16)));
+        if (image != null) {
+            if ("rotate_cw.png".equals(icon)) {
+                button.setImageDrawable(new InsetDrawable(new ScaledImageDrawable(
+                        context.getResources(), image, bar.dp(12), bar.dp(16)), bar.dp(3)));
+            } else {
+                button.setImageDrawable(new ScaledImageDrawable(context.getResources(), image, bar.dp(16), bar.dp(16)));
+            }
+        }
         InsetBackgroundFactory.builder().cornerRadius(bar.dp(14)).inset(bar.dp(1)).build()
                 .applyBackgroundTo(button);
         button.setOnClickListener(v -> onClick.run());
