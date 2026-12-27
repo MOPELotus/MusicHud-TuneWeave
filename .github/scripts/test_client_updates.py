@@ -14,6 +14,28 @@ class CatalogTests(unittest.TestCase):
             archive.writestr(updates.METADATA, f'id=musichud_tuneweave\nversion={version}\ndistribution={edition}\nloader={loader}\nminecraft={game}\n' + profile_line)
         return path
 
+    def test_default_branch_update_identity_covers_all_tested_patches(self):
+        root = Path(__file__).resolve().parents[2]
+        properties = updates.release.properties((root / 'gradle.properties').read_text())
+        matrix = updates.release.load_json(root / '.github/build-matrix.json')
+        rows = [r for r in matrix if r['branch'] == updates.release.DEFAULT_BRANCH]
+        games = [r['id'] for r in rows]
+        published = next(r for r in rows if r['publish'])
+        for edition in ('standard', 'cf'):
+            row = published | dict(version=properties['mod_version'], distribution=edition,
+                                   range=properties['minecraft_version_range'])
+            version = updates.release.artifact_version(row)
+            with tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                for loader in row['modules']:
+                    path = self.jar(folder, edition, loader, ','.join(games), version,
+                                    'tuneweave-http-v1' if edition == 'standard' else None)
+                    with zipfile.ZipFile(path) as jar:
+                        updates.release.verify_client_update_identity(jar, row, loader)
+                catalog = updates.catalog(folder, 'v' + row['version'], edition)
+                self.assertEqual({(loader, game) for loader in row['modules'] for game in games},
+                                 {(a['loader'], game) for a in catalog['artifacts'] for game in a['minecraft']})
+
     def test_editions_and_prereleases(self):
         for edition in ('standard', 'cf'):
             with tempfile.TemporaryDirectory() as directory:

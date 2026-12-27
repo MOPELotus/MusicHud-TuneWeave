@@ -32,11 +32,12 @@ GAME_VERSIONS = {
     '26.1-26.1.2': ['26.1', '26.1.1', '26.1.2'],
     '26.2': ['26.2'],
     '26.3': ['26.3'],
-    '26.4': ['26.4', '26.4.1'],
+    '26.4': ['26.4'],
+    '26.4-26.4.1': ['26.4', '26.4.1'],
 }
 LEGACY_PLUGIN_GAMES = ['1.21.1', '1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10',
                 '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
-PLUGIN_GAMES = LEGACY_PLUGIN_GAMES + ['26.3'] + GAME_VERSIONS['26.4']
+PLUGIN_GAMES = LEGACY_PLUGIN_GAMES + ['26.3'] + GAME_VERSIONS['26.4-26.4.1']
 MODERNUI_FORKS = {'26.2': '26.2-3.13.0.9', '26.3': '26.3-3.13.0.9',
                   '1.21.9-1.21.10': '1.21.10-3.13.0.9', '1.21.11': '1.21.11-3.13.0.9'}
 PREPARATION_BRANCHES = {'26.2', '26.3', release.DEFAULT_BRANCH}
@@ -50,16 +51,14 @@ MAIN_CLASSES = {
 
 
 def game_versions(row, manifest=None):
-    # Older bundles shipped a 26.4-only client and tagged plugins through 26.3.
-    # The 26.4.1 test endpoint identifies bundles with the extended coverage.
+    if row['range']:
+        return GAME_VERSIONS[row['range']]
+    # Plugin JARs have no range. Preserve the endpoints of historical bundles.
     if manifest is not None:
         endpoints = {entry['id'] for entry in manifest['entries']}
         if '26.4.1' not in endpoints:
-            if row['range'] == '26.4':
-                return ['26.4']
-            if not row['range']:
-                return LEGACY_PLUGIN_GAMES + (['26.3'] if '26.3' in endpoints else [])
-    return GAME_VERSIONS[row['range']] if row['range'] else PLUGIN_GAMES
+            return LEGACY_PLUGIN_GAMES + (['26.3'] if '26.3' in endpoints else [])
+    return PLUGIN_GAMES
 
 
 def hangar_dependencies(row, manifest):

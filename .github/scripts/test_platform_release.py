@@ -92,7 +92,7 @@ class PlatformContracts(unittest.TestCase):
 
     def test_curseforge_uses_all_tested_versions_of_the_shared_26_4_jar(self):
         rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
-        row = next(r for r in rows if r['id'] == '26.4') | {'range': '26.4', 'version': '1.4.0-beta.1'}
+        row = next(r for r in rows if r['id'] == '26.4') | {'range': '26.4-26.4.1', 'version': '1.4.0-beta.1'}
         current = {'entries': rows}
         previous = {'entries': [r for r in rows if r['id'] != '26.4.1']}
         for module, loader in (('fabric', 'Fabric'), ('neoforge', 'NeoForge')):
@@ -100,7 +100,7 @@ class PlatformContracts(unittest.TestCase):
             meta = platform.curseforge_metadata(row, module, available, current)
             self.assertEqual(['26.4', '26.4.1', loader, 'Client'], meta['gameVersionNames'])
             self.assertEqual('beta', meta['releaseType'])
-            old = platform.curseforge_metadata(row, module, available - {'26.4.1'}, previous)
+            old = platform.curseforge_metadata(row | {'range': '26.4'}, module, available - {'26.4.1'}, previous)
             self.assertEqual(['26.4', loader, 'Client'], old['gameVersionNames'])
             with self.assertRaisesRegex(ValueError, 'Missing CurseForge game version tag'):
                 platform.curseforge_metadata(row, module, available - {'26.4.1'}, current)
