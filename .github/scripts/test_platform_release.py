@@ -85,10 +85,25 @@ class PlatformContracts(unittest.TestCase):
     def test_historical_plugin_games_survive_default_branch_migration(self):
         rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
         row = {'range': ''}
-        for removed, has_26_3 in ((set(), True), ({'26.4'}, True), ({'26.4', '26.3'}, False)):
-            manifest = {'entries': [r for r in rows if r['branch'] not in removed]}
-            self.assertEqual(has_26_3, '26.3' in platform.game_versions(row, manifest))
-            self.assertNotIn('26.4', platform.game_versions(row, manifest))
+        for removed, expected in ((set(), ['26.3', '26.4', '26.4.1']), ({'26.4.1'}, ['26.3']),
+                                  ({'26.4', '26.4.1'}, ['26.3']), ({'26.4', '26.4.1', '26.3'}, [])):
+            manifest = {'entries': [r for r in rows if r['id'] not in removed]}
+            self.assertEqual(platform.LEGACY_PLUGIN_GAMES + expected, platform.game_versions(row, manifest))
+
+    def test_curseforge_uses_all_tested_versions_of_the_shared_26_4_jar(self):
+        rows = release.load_json(Path(__file__).parent.parent / 'build-matrix.json')
+        row = next(r for r in rows if r['id'] == '26.4') | {'range': '26.4', 'version': '1.4.0-beta.1'}
+        current = {'entries': rows}
+        previous = {'entries': [r for r in rows if r['id'] != '26.4.1']}
+        for module, loader in (('fabric', 'Fabric'), ('neoforge', 'NeoForge')):
+            available = {'26.4', '26.4.1', loader, 'Client'}
+            meta = platform.curseforge_metadata(row, module, available, current)
+            self.assertEqual(['26.4', '26.4.1', loader, 'Client'], meta['gameVersionNames'])
+            self.assertEqual('beta', meta['releaseType'])
+            old = platform.curseforge_metadata(row, module, available - {'26.4.1'}, previous)
+            self.assertEqual(['26.4', loader, 'Client'], old['gameVersionNames'])
+            with self.assertRaisesRegex(ValueError, 'Missing CurseForge game version tag'):
+                platform.curseforge_metadata(row, module, available - {'26.4.1'}, current)
 
     def test_publication_is_not_allowed_from_pull_requests(self):
         with patch.dict(os.environ, {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_REF': 'refs/pull/1/merge',
@@ -332,8 +347,12 @@ class RuntimeArtifactContracts(unittest.TestCase):
         downloads = {name: {'fileInfo': {'sha256Hash': release.digest(self.helper.output / release.filename(row, module))}}
                      for name, module in (('PAPER', 'paper'), ('VELOCITY', 'velocity'))}
         project = {'namespace': {'owner': 'MOPELotus', 'slug': 'MusicHud-TuneWeave'}, 'visibility': 'PUBLIC'}
-        for legacy in (False, True):
-            manifest = (fixtures.historical_bundle(self.helper.output) if legacy else self.helper.manifest)
+        previous = self.helper.manifest | {
+            'entries': [r for r in self.helper.rows if r['id'] != '26.4.1']}
+        for manifest, games, proxies in (
+                (self.helper.manifest, platform.PLUGIN_GAMES, ['3.4', '3.5', '4.2.0', '4.4.1']),
+                (previous, platform.LEGACY_PLUGIN_GAMES + ['26.3'], ['3.4', '4.2.0']),
+                (fixtures.historical_bundle(self.helper.output), platform.LEGACY_PLUGIN_GAMES, ['3.4'])):
             client = Mock()
             client.request.side_effect = [project, platform.ApiError('hangar', 404), {'url': 'result'},
                                           {'downloads': downloads}, project]
@@ -342,9 +361,8 @@ class RuntimeArtifactContracts(unittest.TestCase):
                 platform.publish_hangar(client, manifest, self.helper.output,
                                         {'hangar': 'MOPELotus/MusicHud-TuneWeave', 'hangar_channel': 'Beta'}, Mock(data={}))
             data = multipart.call_args.args[1]
-            self.assertEqual(platform.LEGACY_PLUGIN_GAMES if legacy else platform.PLUGIN_GAMES,
-                             data['platformDependencies']['PAPER'])
-            self.assertEqual(['3.4'] if legacy else ['3.4', '4.2.0'], data['platformDependencies']['VELOCITY'])
+            self.assertEqual(games, data['platformDependencies']['PAPER'])
+            self.assertEqual(proxies, data['platformDependencies']['VELOCITY'])
 
     def test_cf_revisions_are_complete_and_bound_to_original_release_sources(self):
         manifest = platform.verify_standard(self.helper.output, 'v1.3.0-beta-3')

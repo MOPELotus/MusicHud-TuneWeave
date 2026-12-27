@@ -32,11 +32,11 @@ GAME_VERSIONS = {
     '26.1-26.1.2': ['26.1', '26.1.1', '26.1.2'],
     '26.2': ['26.2'],
     '26.3': ['26.3'],
-    '26.4': ['26.4'],
+    '26.4': ['26.4', '26.4.1'],
 }
 LEGACY_PLUGIN_GAMES = ['1.21.1', '1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10',
                 '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
-PLUGIN_GAMES = LEGACY_PLUGIN_GAMES + ['26.3']
+PLUGIN_GAMES = LEGACY_PLUGIN_GAMES + ['26.3'] + GAME_VERSIONS['26.4']
 MODERNUI_FORKS = {'26.2': '26.2-3.13.0.9', '26.3': '26.3-3.13.0.9',
                   '1.21.9-1.21.10': '1.21.10-3.13.0.9', '1.21.11': '1.21.11-3.13.0.9'}
 PREPARATION_BRANCHES = {'26.2', '26.3', release.DEFAULT_BRANCH}
@@ -50,11 +50,27 @@ MAIN_CLASSES = {
 
 
 def game_versions(row, manifest=None):
-    if row['range']:
-        return GAME_VERSIONS[row['range']]
-    if manifest is not None and not any(r['branch'] == '26.3' for r in manifest['entries']):
-        return LEGACY_PLUGIN_GAMES
-    return PLUGIN_GAMES
+    # Older bundles shipped a 26.4-only client and tagged plugins through 26.3.
+    # The 26.4.1 test endpoint identifies bundles with the extended coverage.
+    if manifest is not None:
+        endpoints = {entry['id'] for entry in manifest['entries']}
+        if '26.4.1' not in endpoints:
+            if row['range'] == '26.4':
+                return ['26.4']
+            if not row['range']:
+                return LEGACY_PLUGIN_GAMES + (['26.3'] if '26.3' in endpoints else [])
+    return GAME_VERSIONS[row['range']] if row['range'] else PLUGIN_GAMES
+
+
+def hangar_dependencies(row, manifest):
+    paper = game_versions(row, manifest)
+    if '26.4.1' in paper:
+        velocity = ['3.4', '3.5', '4.2.0', '4.4.1']
+    elif '26.3' in paper:
+        velocity = ['3.4', '4.2.0']
+    else:
+        velocity = ['3.4']
+    return {'PAPER': paper, 'VELOCITY': velocity}
 
 
 def validate_tag(tag):
@@ -488,8 +504,7 @@ def publish_hangar(client, manifest, folder, config, report):
         ensure_hangar_channel(client, project, channel)
         data = {'version': row['version'], 'channel': channel,
                 'description': changelog(row, 'paper') + '\n\nAlso includes the dedicated Velocity proxy JAR.',
-                'platformDependencies': {'PAPER': game_versions(row, manifest),
-                                         'VELOCITY': ['3.4', '4.2.0'] if '26.3' in game_versions(row, manifest) else ['3.4']},
+                'platformDependencies': hangar_dependencies(row, manifest),
                 'pluginDependencies': {'PAPER': [], 'VELOCITY': []},
                 'files': [{'platforms': ['PAPER']}, {'platforms': ['VELOCITY']}]}
         body, content_type = multipart('versionUpload', data, [('files', p) for p in paths])
