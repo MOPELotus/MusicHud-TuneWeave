@@ -47,7 +47,7 @@
 
 ## 选择下载文件
 
-推荐使用与游戏版本、加载器匹配的 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)。既有客户端分支要求 **3.13.0.12 或更高版本**；26.4 分支要求 **3.13.0.13 或更高版本**，已与 Lumen 的 26.4 构建完成联合验证。这里的版本号是最低要求，后续版本也允许加载。历史发行包仍按各自 Release 的依赖说明安装。
+本次 Beta 1 推荐使用 [ModernUI Lumen 3.13.0.18](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.18)。请按 Minecraft 版本和加载器选择文件。下表列出各版本组的最低配套版本。26.4 分支会检查 Lumen 版本是否至少为 **3.13.0.13**，要同时覆盖 26.4 和 26.4.1，请使用表中所列版本或更新版本。历史发行包仍按各自的发布说明安装。
 
 | Minecraft | MusicHud 文件后缀 | Java | ModernUI Lumen 最低版本 |
 | --- | --- | --- | --- |
@@ -76,11 +76,11 @@
 | 26.1–26.1.2 | `0.145.1` |
 | 26.2 | `0.161.0` |
 | 26.3 | `0.165.2` |
-| 26.4 | `0.169.2` |
+| 26.4–26.4.1 | `0.169.2` |
 
 多版本共用的 MusicHud 文件仍须搭配实际游戏版本对应的 Fabric API 和 Lumen。例如 1.21.10 使用共用客户端文件时，应满足其 Lumen 文件要求的 `0.138.4`。
 
-**NeoForge：** NeoForge、对应版本的 ModernUI，以及 MusicHud TuneWeave。加载器最低版本与 Lumen 对齐：1.21.6–1.21.8 为 `21.6.20-beta`，1.21.9 为 `21.9.16-beta`，1.21.10 为 `21.10.64`，1.21.11 为 `21.11.48`，26.1–26.1.2 为 `26.1.0.1-beta`，26.2 为 `26.2.0.0-beta`，26.3 为 `26.3.0.101`，26.4 为 `26.4.0.0-beta`；1.21.1 使用对应的 NeoForge 21.1。
+**NeoForge：** NeoForge、对应版本的 ModernUI，以及 MusicHud TuneWeave。加载器最低版本与 Lumen 对齐：1.21.6–1.21.8 为 `21.6.20-beta`，1.21.9 为 `21.9.16-beta`，1.21.10 为 `21.10.64`，1.21.11 为 `21.11.48`，26.1–26.1.2 为 `26.1.0.1-beta`，26.2 为 `26.2.0.0-beta`，26.3 为 `26.3.0.101`，26.4–26.4.1 为 `26.4.0.0-beta`；1.21.1 使用对应的 NeoForge 21.1。
 
 所有版本均推荐 [ModernUI Lumen](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases)，最低版本见上文。选择与 Minecraft 版本及 Fabric/NeoForge 加载器对应的文件，再选择字体版本：
 
@@ -96,6 +96,8 @@
 [Mod Menu](https://modrinth.com/mod/modmenu) 为 Fabric 可选依赖。不要同时安装多份 ModernUI，也不要与原版 MusicHud 同时安装。
 
 ## 已知外部兼容性
+
+使用代理连接 NeoForge 后端时，请先确认代理能够解析后端发送的命令树。安装位置和兼容性说明见[服务器和代理](docs/deployment.md#服务器和代理)。
 
 **NeoForge 26.2 与原生 Vulkan：** 受早期加载窗口（ELS）冲突影响的实例可能无法启动，已记录的案例包括 `26.2.0.0-beta`。受影响实例可在 `config/fml.toml` 中设置 `earlyWindowControl=false` 后重启。上游已在 **26.3.0.26-beta** 修复，维护者说明该修复不能回移到 26.2；不要将旧版绕过措施套用于已修复的 26.3。参见[原问题](https://github.com/neoforged/NeoForge/issues/3230)、[重复报告](https://github.com/neoforged/NeoForge/issues/3257)及[修复与回移说明](https://github.com/neoforged/NeoForge/pull/3493)。
 

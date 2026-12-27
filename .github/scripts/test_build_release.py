@@ -872,11 +872,14 @@ class LumenPlanContracts(unittest.TestCase):
     def test_previous_lumen_dependencies_follow_frozen_endpoints(self):
         self.check_lumen_plan('3.13.0.11')
 
-    def test_current_lumen_dependencies_follow_frozen_endpoints(self):
+    def test_lumen12_dependencies_follow_frozen_endpoints(self):
         self.check_lumen_plan('3.13.0.12')
 
     def test_released_lumen14_uses_public_assets_on_every_endpoint(self):
         self.check_lumen_plan('3.13.0.14')
+
+    def test_released_lumen18_uses_matching_assets_on_every_endpoint(self):
+        self.check_lumen_plan('3.13.0.18', lumen_26_4='3.13.0.18')
 
     def test_future_lumen_release_is_not_replaced_by_historical_source_pin(self):
         self.check_lumen_plan('3.14.0', lumen_26_4='3.14.0')
