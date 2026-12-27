@@ -4,6 +4,8 @@ import indi.mopelotus.musichud.server.playback.SharedResourceValidator;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
+import io.netty.channel.group.ChannelGroup;
+import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.*;
@@ -237,6 +239,8 @@ public final class MediaTransport implements AutoCloseable {
   private final EventLoopGroup group =
       new NioEventLoopGroup(
           1, Thread.ofPlatform().name("musichud-media-", 0).daemon(true).factory());
+  // Close channels before stopping their event loop. A concurrent initializer must also close.
+  private final ChannelGroup channels = new DefaultChannelGroup(group.next(), true);
   // OS DNS may ignore interruption. Keep both active calls and queued work bounded.
   private final ThreadPoolExecutor dnsExecutor =
       new ThreadPoolExecutor(
@@ -433,6 +437,7 @@ public final class MediaTransport implements AutoCloseable {
                       channel.pipeline().addLast(new IcyStatusNormalizer());
                       channel.pipeline().addLast(new HttpClientCodec(4096, 16384, 8192));
                       channel.pipeline().addLast(body);
+                      channels.add(channel);
                     }
                   });
       ChannelFuture connected = bootstrap.connect(new InetSocketAddress(address, port));
@@ -911,6 +916,8 @@ public final class MediaTransport implements AutoCloseable {
   @Override
   public void close() {
     dnsExecutor.shutdownNow();
-    group.shutdownGracefully(0, 2, TimeUnit.SECONDS).syncUninterruptibly();
+    channels.close();
+    var termination = group.shutdownGracefully(0, 2, TimeUnit.SECONDS);
+    if (!group.next().inEventLoop()) termination.syncUninterruptibly();
   }
 }
