@@ -64,6 +64,9 @@ configurations {
     }
 }
 
+// The two VulkanMod variants share the scene renderer but expose different driver APIs.
+sourceSets.main.java.srcDir rootProject.file('common/src/vulkanmod/java')
+
 dependencies {
     // Only this codec is absent from the host; all other Netty modules stay host-owned.
     implementation("io.netty:netty-codec-http:$rootProject.netty_http_compat_version") {

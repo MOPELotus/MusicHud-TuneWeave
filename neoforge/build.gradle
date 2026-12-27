@@ -106,6 +106,9 @@ neoForge {
     }
 }
 
+// The two VulkanMod variants share the scene renderer but expose different driver APIs.
+sourceSets.main.java.srcDir rootProject.file('common/src/vulkanmod/java')
+
 dependencies {
     // Only this codec is absent from the host; all other Netty modules stay host-owned.
     additionalRuntimeClasspath(implementation("io.netty:netty-codec-http:$rootProject.netty_http_compat_version") {
@@ -125,6 +128,7 @@ dependencies {
     compileOnly "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
     compileOnly(project(path: ":processor"))
 
+    compileOnly('maven.modrinth:vulkanmod-reforged:qsEMQHT9') { transitive = false }
     compileOnly "org.lwjgl:lwjgl-vulkan:$rootProject.lwjgl_version"
     compileOnly "io.github.mopelotus.modernui:ModernUI-Lumen-NeoForge:$rootProject.modernui_fork_version@jar"
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {

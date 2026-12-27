@@ -287,7 +287,6 @@ public final class LegacySceneGpuContext implements SceneGpuContext {
         } else {
             destroyAll();
         }
-        SceneInterop.install(null);
     }
 
     private void destroyAll() {

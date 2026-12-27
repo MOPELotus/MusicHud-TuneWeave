@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -11,19 +11,41 @@ import org.lwjgl.opengl.GL12;
 final class VulkanModSceneTexture implements SceneGpuTexture, AutoCloseable {
     private final TextureTarget target;
     private final SceneTextureFormat requestedFormat;
+    private final int textureId;
+    private final ImageInfo image;
     private boolean closed;
+
+    // The UI thread must not look up handles in VulkanMod's render-thread texture registry.
+    record ImageInfo(long handle, int format, int usage, int width, int height, int layers, int mipLevels) {
+    }
+
+    ImageInfo image() {
+        return image;
+    }
 
     VulkanModSceneTexture(int width, int height, SceneTextureFormat format) {
         this.target = new TextureTarget(width, height, false, false);
-        this.target.setFilterMode(GL11.GL_LINEAR);
-        GlStateManager._bindTexture(this.target.getColorTextureId());
-        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        try {
+            textureId = target.getColorTextureId();
+            target.setFilterMode(GL11.GL_LINEAR);
+            GlStateManager._bindTexture(textureId);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            var source = VulkanModApi.texture(textureId);
+            if (source == null || source.getId() == 0) {
+                throw new IllegalStateException("Offscreen target has no Vulkan image");
+            }
+            image = new ImageInfo(source.getId(), source.format, VulkanModApi.usage(source),
+                    source.width, source.height, VulkanModApi.layers(source), source.mipLevels);
+        } catch (Throwable failure) {
+            target.destroyBuffers();
+            throw failure;
+        }
         this.requestedFormat = format;
     }
 
     int textureId() {
-        return target.getColorTextureId();
+        return textureId;
     }
 
     void bind() {

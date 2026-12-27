@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -17,7 +17,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.Pipeline;
-import net.vulkanmod.vulkan.shader.SPIRVUtils;
 import net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor;
 import net.vulkanmod.vulkan.shader.descriptor.ManualUBO;
 import org.jetbrains.annotations.Nullable;
@@ -81,18 +80,11 @@ final class VulkanModScenePipeline implements ScenePipeline {
         if ("fullscreen.vsh".equals(vertexFile) || "scene_background_bake.vsh".equals(vertexFile)) {
             vertex = vertex.replace("#version 150", "#version 150\n#define MH_INVERT_VIEWPORT");
         }
-        if ("scene_capture".equals(name)) {
-            // The capture shader mirrors the source because OpenGL render targets are stored
-            // bottom-up; VulkanMod's main colour target is top-down, so the copy has to stay 1:1
-            // for a sub-region as well, not just for the full screen.
-            fragment = removeCaptureMirror(fragment);
-        }
         VulkanShaderRewriter.Result rewritten = VulkanShaderRewriter.rewrite(vertex, fragment,
                 attributes);
 
         Pipeline.Builder builder = new Pipeline.Builder(format, "musichud_" + name);
-        builder.setShaderSrc(SPIRVUtils.ShaderKind.VERTEX_SHADER, rewritten.vertexSource());
-        builder.setShaderSrc(SPIRVUtils.ShaderKind.FRAGMENT_SHADER, rewritten.fragmentSource());
+        VulkanModApi.shaders(builder, name, rewritten.vertexSource(), rewritten.fragmentSource());
 
         Map<String, ManualUBO> ubos = new HashMap<>();
         List<net.vulkanmod.vulkan.shader.descriptor.UBO> descriptors = new ArrayList<>();
@@ -116,8 +108,7 @@ final class VulkanModScenePipeline implements ScenePipeline {
             if (sampler.imageIdx() < 0) {
                 throw new IllegalArgumentException("Unsupported sampler name: " + sampler.name());
             }
-            samplers.add(new ImageDescriptor(sampler.binding(), "sampler2D", sampler.name(),
-                    sampler.imageIdx(), VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER));
+            samplers.add(VulkanModApi.descriptor(sampler));
         }
 
         builder.setUniforms(descriptors, samplers);
@@ -132,21 +123,20 @@ final class VulkanModScenePipeline implements ScenePipeline {
         return name;
     }
 
-    void bind(List<SceneSamplerBinding> samplers, List<SceneUniformBinding> uniforms,
+    void bind(VulkanModApi.Bindings bindings, List<SceneSamplerBinding> samplers, List<SceneUniformBinding> uniforms,
               @Nullable MatrixSupplier plainMatrices) {
-        bindSamplers(samplers);
+        bindSamplers(bindings, samplers);
         bindUniforms(uniforms);
         if (plainMatrices != null) {
             bindPlainUniforms(plainMatrices);
         }
     }
 
-    void bindSamplers(List<SceneSamplerBinding> samplers) {
+    private void bindSamplers(VulkanModApi.Bindings bindings, List<SceneSamplerBinding> samplers) {
         for (SceneSamplerBinding binding : samplers) {
             int textureId = VulkanModSceneGpuContext.textureId(binding.texture());
-            net.vulkanmod.gl.VkGlTexture texture =
-                    net.vulkanmod.gl.VkGlTexture.getTexture(textureId);
-            if (texture == null || texture.getVulkanImage() == null) {
+            var image = VulkanModApi.texture(textureId);
+            if (image == null) {
                 MusicHud.getLogger(VulkanModScenePipeline.class).warn(
                         "Scene sampler {} has no Vulkan image (texture id {})",
                         binding.name(), textureId);
@@ -157,13 +147,7 @@ final class VulkanModScenePipeline implements ScenePipeline {
             if (imageIdx < 0) {
                 throw new IllegalArgumentException("Unsupported sampler: " + binding.name());
             }
-            net.vulkanmod.vulkan.texture.VulkanImage image = texture.getVulkanImage();
-            // VulkanMod keeps the filter on the image's sampler; single level, so maxLod stays 0.
-            long sampler = net.vulkanmod.vulkan.texture.SamplerManager.getSampler(
-                    true, binding.sampling() == SceneSampling.LINEAR, 0);
-            if (image.getSampler() != sampler) {
-                image.setSampler(sampler);
-            }
+            bindings.sampling(pipeline, imageIdx, image, binding.sampling() == SceneSampling.LINEAR);
             net.vulkanmod.vulkan.texture.VTextureSelector.bindTexture(imageIdx, image);
         }
     }
@@ -227,29 +211,17 @@ final class VulkanModScenePipeline implements ScenePipeline {
         pipeline.bindDescriptorSets(Renderer.getCommandBuffer(), Renderer.getCurrentFrame());
     }
 
-    void drawFullscreen(net.vulkanmod.vulkan.memory.buffer.VertexBuffer vertices) {
-        Renderer.getDrawer().draw(vertices, 3);
+    void drawFullscreen(VulkanModApi.Vertices vertices) {
+        Renderer.getDrawer().draw(vertices.buffer, 3);
     }
 
     void drawIndexed(VulkanModSceneMesh mesh) {
-        Renderer.getDrawer().drawIndexed(mesh.vertices(), mesh.indices(), mesh.indexCount());
+        Renderer.getDrawer().drawIndexed(mesh.vertices().buffer, mesh.indices().buffer, mesh.indexCount());
     }
 
     void close() {
-        pipeline.cleanUp();
-    }
-
-    private static String removeCaptureMirror(String fragment) {
-        String patched = fragment
-                .replace("clamp(size.y - 1 - int(floor(srcY)), 0, size.y - 1)",
-                        "clamp(int(floor(srcY)), 0, size.y - 1)")
-                .replace("vec2(center.x / size.x, 1.0 - center.y / size.y)",
-                        "vec2(center.x / size.x, center.y / size.y)");
-        if (patched.equals(fragment)) {
-            MusicHud.getLogger(VulkanModScenePipeline.class)
-                    .warn("scene_capture.fsh no longer mirrors the source; the patch is stale");
-        }
-        return patched;
+        // Resource reload can still have draws in flight.
+        pipeline.scheduleCleanUp();
     }
 
     private static String readShader(String file) {

@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -46,7 +46,7 @@ final class VulkanModHudRenderer implements ScenePipelineRenderer {
         if (pipeline == null) {
             return;
         }
-        try {
+        try (var bindings = new VulkanModApi.Bindings()) {
             GlStateManager._disableDepthTest();
             GlStateManager._enableBlend();
             GlStateManager._blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
@@ -77,8 +77,8 @@ final class VulkanModHudRenderer implements ScenePipelineRenderer {
             // also the only place inside Vulkan's [0, 1] clip depth. -1000 (the OpenGL near plane)
             // would be clipped away.
             Matrix4f modelView = new Matrix4f().translate(0, 0, -11000);
-            net.vulkanmod.render.texture.ImageUploadHelper.INSTANCE.submitCommands();
-            pipeline.bind(samplers, uniforms, new VulkanModScenePipeline.MatrixSupplier() {
+            VulkanModApi.prepareUploads();
+            pipeline.bind(bindings, samplers, uniforms, new VulkanModScenePipeline.MatrixSupplier() {
                 @Override
                 public Matrix4fc projection() {
                     return projection;

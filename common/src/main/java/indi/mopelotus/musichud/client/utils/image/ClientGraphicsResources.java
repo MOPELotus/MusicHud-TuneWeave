@@ -1,6 +1,7 @@
 package indi.mopelotus.musichud.client.utils.image;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneRetirement;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.graphics.Bitmap;
 import icyllis.modernui.graphics.Image;
@@ -119,6 +120,8 @@ public final class ClientGraphicsResources {
         uiShutdown.run();
         if (renderContextUsable) {
             RENDER.close();
+            SceneRetirement.drainOnShutdown(error ->
+                    MusicHud.LOGGER.warn("Failed to retire a TuneWeave scene resource", error));
             MusicHud.LOGGER.info("Released TuneWeave render resources");
         } else {
             MusicHud.LOGGER.warn("Skipped TuneWeave GPU disposal because the render context could not be restored");

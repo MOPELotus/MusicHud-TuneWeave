@@ -1,10 +1,12 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import indi.mopelotus.musichud.client.ui.render.SceneBackend;
 import indi.mopelotus.musichud.client.ui.render.ScenePipelineRenderer;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuContext;
+import indi.mopelotus.musichud.client.ui.render.gpu.SceneRetirement;
+import indi.mopelotus.musichud.client.ui.render.interop.SceneInterop;
 
-/** Optional Fabric backend used only when VulkanMod is loading the game with Vulkan. */
+/** Optional scene backend used only when VulkanMod is loading the game with Vulkan. */
 public final class VulkanModBackend implements SceneBackend {
     private final VulkanModHudRenderer hud = new VulkanModHudRenderer();
     private VulkanModSceneGpuContext gpu;
@@ -27,7 +29,7 @@ public final class VulkanModBackend implements SceneBackend {
         VulkanModSceneGpuContext previous = gpu;
         gpu = null;
         if (previous != null) {
-            previous.close();
+            SceneRetirement.retire(previous::close);
         }
     }
 
@@ -40,6 +42,8 @@ public final class VulkanModBackend implements SceneBackend {
 
     @Override
     public void close() {
+        // Closing a retired GPU must not uninstall its replacement's interop bridge.
+        SceneInterop.install(null);
         if (gpu != null) {
             gpu.close();
             gpu = null;

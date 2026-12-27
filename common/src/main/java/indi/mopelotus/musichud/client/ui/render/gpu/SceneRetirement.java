@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.render.gpu;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Defers GPU resource release until no recording that could still sample the resource can execute.
@@ -43,6 +44,25 @@ public final class SceneRetirement {
         if (due != null) {
             for (Runnable release : due) {
                 release.run();
+            }
+        }
+    }
+
+    /** The UI and render owners have stopped. No subsequent frame will advance this queue. */
+    public static void drainOnShutdown(Consumer<Throwable> failureHandler) {
+        while (true) {
+            List<Entry> pending;
+            synchronized (ENTRIES) {
+                if (ENTRIES.isEmpty()) return;
+                pending = List.copyOf(ENTRIES);
+                ENTRIES.clear();
+            }
+            for (Entry entry : pending) {
+                try {
+                    entry.release.run();
+                } catch (Throwable failure) {
+                    failureHandler.accept(failure);
+                }
             }
         }
     }

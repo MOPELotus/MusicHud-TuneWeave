@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureRef;
 

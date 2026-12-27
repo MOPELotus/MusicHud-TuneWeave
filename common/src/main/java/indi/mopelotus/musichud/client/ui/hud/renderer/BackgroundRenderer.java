@@ -276,10 +276,11 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             if (target == BackgroundTarget.GUI) {
                 return bakeForLayer(gpu, source, style, layers, background);
             }
+            var pose = context.currentPose();
             context.submit(this, new SceneElementRenderState(
                     SceneRenderPipelines.FLUID_BACKGROUND,
                     SceneTextureSetup.doubleTexture(layers.scene(), layers.fluid()),
-                    context.currentPose(), style, style, layers.adjust())
+                    pose, style, style, layers.adjust(), new SceneElementRenderState.HudTransform(pose))
                     .withMesh(warp == null ? null : warp.indexed()));
             return true;
         } finally {

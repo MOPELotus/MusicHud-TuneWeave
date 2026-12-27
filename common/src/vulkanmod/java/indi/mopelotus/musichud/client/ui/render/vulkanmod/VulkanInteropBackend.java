@@ -1,7 +1,8 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import icyllis.arc3d.core.ColorInfo;
 import icyllis.arc3d.core.ColorSpaces;
+import icyllis.arc3d.core.RefCounted;
 import icyllis.arc3d.engine.Engine;
 import icyllis.arc3d.engine.ISurface;
 import icyllis.arc3d.engine.ImageProxy;
@@ -24,7 +25,7 @@ import indi.mopelotus.musichud.client.ui.render.interop.SceneInteropBackend;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.vulkan.VK10;
 
-/** Bridges VulkanMod's VkGlTexture world and arc3d's Vulkan images. */
+/** Bridges VulkanMod's texture handles and arc3d's Vulkan images. */
 @SuppressWarnings("UnstableApiUsage")
 final class VulkanInteropBackend implements SceneInteropBackend {
     static final VulkanInteropBackend INSTANCE = new VulkanInteropBackend();
@@ -52,17 +53,24 @@ final class VulkanInteropBackend implements SceneInteropBackend {
             }
             return null;
         }
+        VulkanModIntegration.Layer layer = null;
         try {
-            VulkanModIntegration.Layer layer = new VulkanModIntegration.Layer(vulkan);
-            layer.prepareForSampling();
-            int textureId = layer.getTextureId();
-            return new Source(layer, new VulkanTextureRef(textureId),
+            // Layer retains its own reference. beginRead prepares it once per sampling pass.
+            layer = new VulkanModIntegration.Layer(vulkan);
+            var source = new Source(layer, new VulkanTextureRef(layer.getTextureId()),
                     image.getWidth(), image.getHeight());
+            layer = null;
+            return source;
         } catch (Throwable failure) {
             MusicHud.getLogger(VulkanInteropBackend.class)
                     .warn("While importing an arc3d image into VulkanMod", failure);
-            image.unref();
             return null;
+        } finally {
+            try {
+                if (layer != null) layer.close();
+            } finally {
+                image.unref();
+            }
         }
     }
 
@@ -72,45 +80,48 @@ final class VulkanInteropBackend implements SceneInteropBackend {
         if (!(texture instanceof VulkanModSceneTexture sceneTexture)) {
             return null;
         }
+        // Each Arc3D wrapper takes ownership of its input reference.
+        RefCounted owned = null;
         try {
-            net.vulkanmod.gl.VkGlTexture glTexture =
-                    net.vulkanmod.gl.VkGlTexture.getTexture(sceneTexture.textureId());
-            if (glTexture == null) {
-                return null;
-            }
-            net.vulkanmod.vulkan.texture.VulkanImage source = glTexture.getVulkanImage();
-            if (source == null) {
-                return null;
-            }
-            VulkanDevice device = (VulkanDevice) Core.requireUiRecordingContext().getDevice();
+            var source = sceneTexture.image();
+            var context = Core.requireUiRecordingContext();
+            VulkanDevice device = (VulkanDevice) context.getDevice();
             VulkanImageDesc desc = new VulkanImageDesc(
                     0,
                     VK10.VK_IMAGE_TYPE_2D,
-                    source.format,
+                    source.format(),
                     VK10.VK_IMAGE_TILING_OPTIMAL,
-                    source.usage,
+                    source.usage(),
                     VK10.VK_SHARING_MODE_EXCLUSIVE,
                     Engine.ImageType.k2D,
                     ColorInfo.CT_RGBA_8888,
-                    source.width, source.height, 1, source.arrayLayers, source.mipLevels, 1,
+                    source.width(), source.height(), 1, source.layers(), source.mipLevels(), 1,
                     ISurface.FLAG_SAMPLED_IMAGE);
             VulkanImageMutableState state = new VulkanImageMutableState(
-                    VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0);
-            VulkanBackendImage backend = new VulkanBackendImage(source.getId(), desc, state, null);
+                    VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK10.VK_QUEUE_FAMILY_IGNORED);
+            VulkanBackendImage backend = new VulkanBackendImage(source.handle(), desc, state, null);
             icyllis.arc3d.vulkan.VulkanImage wrapped =
                     icyllis.arc3d.vulkan.VulkanImage.wrap(device, backend);
             if (wrapped == null) {
                 return null;
             }
+            owned = wrapped;
             ImageProxy proxy = ImageProxy.wrap(wrapped);
-            GraniteImage granite = new GraniteImage(Core.requireUiRecordingContext(),
-                    new ImageProxyView(proxy),
+            owned = proxy;
+            ImageProxyView view = new ImageProxyView(proxy);
+            owned = view;
+            GraniteImage granite = new GraniteImage(context, view,
                     ColorInfo.CT_RGBA_8888, ColorInfo.AT_PREMUL, ColorSpaces.SRGB);
-            return new Target(granite, sceneTexture.width(), sceneTexture.height());
+            owned = granite;
+            Target result = new Target(granite, source.width(), source.height());
+            owned = null;
+            return result;
         } catch (Throwable failure) {
             MusicHud.getLogger(VulkanInteropBackend.class)
                     .error("While exporting a scene texture to arc3d", failure);
             return null;
+        } finally {
+            if (owned != null) owned.unref();
         }
     }
 

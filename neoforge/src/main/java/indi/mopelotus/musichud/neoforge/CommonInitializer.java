@@ -44,6 +44,10 @@ public final class CommonInitializer {
         }
         ServerConfigDefinition.getInstance().load();
         if (inClient) {
+            if (ModList.get().isLoaded("vulkanmod")) {
+                indi.mopelotus.musichud.client.ui.render.SceneBackendRegistry.install(
+                        new indi.mopelotus.musichud.client.ui.render.vulkanmod.VulkanModBackendFactory());
+            }
             ClientConfigDefinition.getInstance().load();
             ClientUiBootstrap.registerReloadListener(modEventBus);
             indi.mopelotus.musichud.client.update.ClientUpdateService.initialize(

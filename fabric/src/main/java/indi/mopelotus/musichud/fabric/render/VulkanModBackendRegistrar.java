@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.fabric.render;
 
 import indi.mopelotus.musichud.MusicHud;
 import indi.mopelotus.musichud.client.ui.render.SceneBackendRegistry;
+import indi.mopelotus.musichud.client.ui.render.vulkanmod.VulkanModBackendFactory;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**

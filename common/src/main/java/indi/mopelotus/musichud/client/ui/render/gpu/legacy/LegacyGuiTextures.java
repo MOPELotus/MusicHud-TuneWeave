@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import indi.mopelotus.musichud.client.ui.render.SceneBackendRegistry;
 import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureRef;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -18,6 +19,10 @@ public final class LegacyGuiTextures {
     }
 
     public static void flush(GuiGraphics graphics) {
+        if (SceneBackendRegistry.isOverridden()) {
+            graphics.flush();
+            return;
+        }
         // GuiGraphics.flush enables depth testing unconditionally on exit.
         boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try {
@@ -47,7 +52,9 @@ public final class LegacyGuiTextures {
         var pose = graphics.pose().last().pose();
         int previous = RenderSystem.getShaderTexture(0);
         var shader = RenderSystem.getShader();
-        try (var ignored = LegacyGlStateScope.capture()) {
+        // VulkanMod implements the game's immediate draw calls, but has no GL state to save.
+        boolean useGl = !SceneBackendRegistry.isOverridden();
+        try (var ignored = useGl ? LegacyGlStateScope.capture() : null) {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
@@ -60,7 +67,8 @@ public final class LegacyGuiTextures {
             BufferUploader.drawWithShader(buffer.buildOrThrow());
         } finally {
             // The scope restores the caller's VAO; BufferUploader's cached immediate buffer is stale.
-            BufferUploader.invalidate();
+            if (useGl) BufferUploader.invalidate();
+            else RenderSystem.disableBlend();
             RenderSystem.setShaderTexture(0, previous);
             RenderSystem.setShader(() -> shader);
         }

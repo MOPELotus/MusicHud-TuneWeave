@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.render;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneGpuContext;
 import indi.mopelotus.musichud.client.ui.render.gpu.SceneRetirement;
 import indi.mopelotus.musichud.client.ui.render.gpu.legacy.LegacySceneGpuContext;
+import indi.mopelotus.musichud.client.ui.render.interop.SceneInterop;
 
 /** Default OpenGL backend used on Fabric/NeoForge when no optional backend is installed. */
 final class GlSceneBackend implements SceneBackend {
@@ -41,6 +42,7 @@ final class GlSceneBackend implements SceneBackend {
 
     @Override
     public void close() {
+        SceneInterop.install(null);
         renderer.close();
         if (gpu != null) {
             gpu.close();

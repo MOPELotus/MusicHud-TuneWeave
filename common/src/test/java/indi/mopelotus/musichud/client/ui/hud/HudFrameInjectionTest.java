@@ -57,6 +57,14 @@ class HudFrameInjectionTest {
         index(desktop, UI + "render/RenderRuntime", "renderFrame");
     }
 
+    @Test
+    void fluidHudSuppliesItsTransformBeforeSubmittingToEitherRenderer() throws IOException {
+        var renderer = readClass(UI + "hud/renderer/BackgroundRenderer");
+        var draw = calls(method(renderer, "buildFluidBackground"));
+        assertTrue(index(draw, UI + "render/SceneElementRenderState$HudTransform", "<init>")
+                < index(draw, UI + "render/SceneRenderContext", "submit"));
+    }
+
     private static MethodNode method(ClassNode owner, String name) {
         return owner.methods.stream().filter(m -> m.name.equals(name)).findFirst().orElseThrow();
     }

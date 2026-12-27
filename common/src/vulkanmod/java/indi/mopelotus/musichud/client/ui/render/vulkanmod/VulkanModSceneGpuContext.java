@@ -1,4 +1,4 @@
-package indi.mopelotus.musichud.fabric.render;
+package indi.mopelotus.musichud.client.ui.render.vulkanmod;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -18,9 +18,6 @@ import indi.mopelotus.musichud.client.ui.render.pipeline.ScenePipeline;
 import indi.mopelotus.musichud.client.ui.render.pipeline.SceneTextureRef;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
-import net.vulkanmod.render.texture.ImageUploadHelper;
-import net.vulkanmod.vulkan.memory.MemoryTypes;
-import net.vulkanmod.vulkan.memory.buffer.VertexBuffer;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.opengl.GL11;
 
@@ -41,7 +38,7 @@ final class VulkanModSceneGpuContext implements SceneGpuContext {
             new EnumMap<>(ScenePipelineKey.class);
     private final List<VulkanModSceneTexture> textures = new ArrayList<>();
     private final List<VulkanModSceneMesh> meshes = new ArrayList<>();
-    private VertexBuffer fullscreenVertices;
+    private VulkanModApi.Vertices fullscreenVertices;
     private boolean closed;
 
     VulkanModSceneGpuContext() {
@@ -105,11 +102,11 @@ final class VulkanModSceneGpuContext implements SceneGpuContext {
         RenderStats.pass();
         // Dynamic textures upload asynchronously; submit the pending transfer buffer before the
         // draw samples it, otherwise the first frames (and layout transitions) see black.
-        ImageUploadHelper.INSTANCE.submitCommands();
+        VulkanModApi.prepareUploads();
         target.bind();
-        try {
+        try (var bindings = new VulkanModApi.Bindings()) {
             prepareState();
-            pipeline.bind(draw.samplers(), draw.uniforms(), null);
+            pipeline.bind(bindings, draw.samplers(), draw.uniforms(), null);
             pipeline.bindPipeline();
             pipeline.drawFullscreen(fullscreenVertices());
         } finally {
@@ -124,11 +121,11 @@ final class VulkanModSceneGpuContext implements SceneGpuContext {
         VulkanModSceneMesh mesh = requireMesh(draw.mesh());
         VulkanModScenePipeline pipeline = requirePipeline(draw.draw().pipeline());
         RenderStats.pass();
-        ImageUploadHelper.INSTANCE.submitCommands();
+        VulkanModApi.prepareUploads();
         target.bind();
-        try {
+        try (var bindings = new VulkanModApi.Bindings()) {
             prepareState();
-            pipeline.bind(draw.draw().samplers(), draw.draw().uniforms(), null);
+            pipeline.bind(bindings, draw.draw().samplers(), draw.draw().uniforms(), null);
             pipeline.bindPipeline();
             pipeline.drawIndexed(mesh);
         } finally {
@@ -203,20 +200,19 @@ final class VulkanModSceneGpuContext implements SceneGpuContext {
         for (VulkanModSceneMesh mesh : new ArrayList<>(meshes)) mesh.close();
         meshes.clear();
         if (fullscreenVertices != null) {
-            fullscreenVertices.scheduleFree();
+            fullscreenVertices.close();
             fullscreenVertices = null;
         }
         for (VulkanModScenePipeline pipeline : pipelines.values()) pipeline.close();
         pipelines.clear();
-        SceneInterop.install(null);
     }
 
-    private VertexBuffer fullscreenVertices() {
+    private VulkanModApi.Vertices fullscreenVertices() {
         if (fullscreenVertices == null) {
             ByteBuffer zeros = ByteBuffer.allocateDirect(3 * 12).order(ByteOrder.nativeOrder());
             // The triangle comes from gl_VertexIndex; the buffer only needs to exist.
-            fullscreenVertices = new VertexBuffer(zeros.capacity(), MemoryTypes.GPU_MEM);
-            fullscreenVertices.copyBuffer(zeros, zeros.capacity(), 0);
+            fullscreenVertices = new VulkanModApi.Vertices(zeros.capacity());
+            fullscreenVertices.update(zeros);
         }
         return fullscreenVertices;
     }

@@ -2,6 +2,7 @@ package indi.mopelotus.musichud.client.ui.render.gpu.legacy;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import indi.mopelotus.musichud.MusicHud;
+import indi.mopelotus.musichud.client.ui.render.SceneBackendRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -32,7 +33,7 @@ public final class GlTextureSampling {
     public static void prepareBlit(ResourceLocation location, int sourceWidth, int sourceHeight,
                                    int textureWidth, int textureHeight,
                                    float destinationWidth, float destinationHeight, float pixelScale) {
-        if (destinationWidth <= 0 || destinationHeight <= 0) {
+        if (SceneBackendRegistry.isOverridden() || destinationWidth <= 0 || destinationHeight <= 0) {
             return;
         }
         AbstractTexture texture = textureOf(location);
@@ -54,7 +55,7 @@ public final class GlTextureSampling {
     }
 
     public static void ensureLinear(@Nullable AbstractTexture texture) {
-        if (texture == null || !LINEAR.add(texture)) {
+        if (SceneBackendRegistry.isOverridden() || texture == null || !LINEAR.add(texture)) {
             return;
         }
         withBound(texture, () -> {
