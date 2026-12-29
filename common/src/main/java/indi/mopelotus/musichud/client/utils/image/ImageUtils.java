@@ -366,7 +366,7 @@ public class ImageUtils {
                 false,
                 ColorSpace.get(ColorSpace.Named.SRGB))
         ) {
-            wrap.setPixels(bitmap, 0, 0, 0, 0, width, height);
+            bitmap.getPixels(wrap, 0, 0, 0, 0, width, height);
         }
         return nativeImage;
     }
