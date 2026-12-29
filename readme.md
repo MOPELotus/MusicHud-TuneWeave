@@ -2,7 +2,7 @@
 
 MusicHud TuneWeave 是由 [TuneWeave](https://github.com/MOPELotus/TuneWeave) 驱动的 Minecraft 音乐播放与同步项目，支持点歌、队列、歌词、HUD 和多人同步。
 
-MusicHud TuneWeave is an independent LGPL fork of [MusicHud](https://github.com/Ephern/MusicHud), also derived from the former MusicHud-Paper implementation. It is not an official MusicHud release and does not guarantee API or protocol compatibility with upstream MusicHud.
+MusicHud TuneWeave is an independent AGPL-3.0-only fork of [MusicHud](https://github.com/Ephern/MusicHud), also derived from the former MusicHud-Paper implementation. It is not an official MusicHud release and does not guarantee API or protocol compatibility with upstream MusicHud.
 
 ## 支持范围
 
@@ -42,4 +42,4 @@ Windows 使用 gradlew.bat。网络/下载集成测试默认不运行，可显�
 
 ## 许可证与致谢
 
-本项目遵循 [LGPL-3.0](license)，保留上游作者及贡献者归属。Java 包名为 indi.mopelotus.musichud。
+本项目遵循 [AGPL-3.0-only](license)（[本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/1.21.11)），保留上游作者及贡献者归属。Java 包名为 indi.mopelotus.musichud。

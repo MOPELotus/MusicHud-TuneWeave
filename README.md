@@ -144,7 +144,7 @@ Actions 中的 `release-bundle` 可用于获取开发构建。报告问题时请
 
 ## 致谢与许可
 
-感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，按 [LGPL-3.0](license) 发布。
+感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，按 [AGPL-3.0-only](license) 发布。[查看本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/1.21.11)。
 
 ## 构建发行版本
 
@@ -166,7 +166,7 @@ CF 版请在模组外自行安装并启动 TuneWeave，再在设置中填写服�
 
 ## 致谢与许可
 
-感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，按 [LGPL-3.0](license) 发布。
+感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，按 [AGPL-3.0-only](license) 发布。[查看本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/1.21.11)。
 
 ### 客户端更新
 
