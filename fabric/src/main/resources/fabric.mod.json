@@ -9,11 +9,11 @@
     "MOPELotus"
   ],
   "contact": {
-    "sources": "https://github.com/MOPELotus/MusicHud-TuneWeave",
+    "sources": "https://github.com/MOPELotus/MusicHud-TuneWeave/tree/1.21.6-1.21.8",
     "homepage": "https://github.com/MOPELotus/MusicHud-TuneWeave",
     "issues": "https://github.com/MOPELotus/MusicHud-TuneWeave/issues"
   },
-  "license": "LGPL-3.0",
+  "license": "AGPL-3.0-only",
   "icon": "assets/musichud_tuneweave/icon.png",
   "environment": "*",
   "entrypoints": {
