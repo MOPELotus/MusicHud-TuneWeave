@@ -1,7 +1,7 @@
 modLoader = "javafml"
 loaderVersion = "[9,)"
 issueTrackerURL = "https://github.com/MOPELotus/MusicHud-TuneWeave/issues"
-license = "LGPL-3.0"
+license = "AGPL-3.0-only"
 
 [[mods]]
 modId = "musichud_tuneweave"
@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "MusicHud TuneWeave"
 authors = "Etern, MOPELotus"
 description = "Client music playback and synchronization powered by TuneWeave | 由 TuneWeave 驱动的客户端音乐播放与同步项目"
-displayURL = "https://github.com/MOPELotus/MusicHud-TuneWeave"
+displayURL = "https://github.com/MOPELotus/MusicHud-TuneWeave/tree/26.2"
 logoFile = "assets/musichud_tuneweave/icon.png"
 
 [[dependencies.musichud_tuneweave]]
