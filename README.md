@@ -60,7 +60,7 @@ Windows 人工验收需实际运行游戏和 Companion，检查透明圆角与�
 
 IPC 仅传输版本化的 RGBA8 画面、帧身份、时间和锁定状态。像素按顶行优先、紧密排列、预乘 Alpha 编码。游戏仍负责布局、字体、歌词、动画、播放与同步。Companion 不使用 SMTC、不匹配歌曲名称、不调用 TuneWeave、不接收平台凭据，也不提供音乐控制。
 
-本项目保留 LGPL 与 MusicHud 上游署名；分发许可见应用 JAR 内 `META-INF/licenses/`，以及发行目录的 `licenses/`。LWJGL 与 GLFW 的许可随应用提供。
+Companion 按 [AGPL-3.0-only](license) 发布，保留 MusicHud 上游署名。[查看本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/companion)。分发许可见应用 JAR 内 `META-INF/licenses/`，以及发行目录的 `licenses/`。LWJGL 与 GLFW 的许可随应用提供。
 
 ## 版本及进程管理
 

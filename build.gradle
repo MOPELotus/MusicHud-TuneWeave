@@ -29,7 +29,7 @@ jar {
 }
 processResources {
     from('license') { into 'META-INF/licenses/musichud-tuneweave'; rename { 'LICENSE' } }
-    from('NOTICE') { into 'META-INF/licenses/musichud-tuneweave' }
+    from(['NOTICE', 'LGPL-3.0.txt']) { into 'META-INF/licenses/musichud-tuneweave' }
     inputs.property('version', project.version)
     doLast {
         destinationDir.toPath().resolve('companion-version.txt').toFile().text = project.version.toString()
@@ -59,7 +59,7 @@ tasks.register('packageCompanion', Exec) {
         }
         copy {
             from 'license'
-            from 'NOTICE'
+            from 'NOTICE', 'LGPL-3.0.txt'
             from 'src/main/resources/META-INF/licenses'
             into layout.buildDirectory.dir('package/Companion/licenses')
         }
@@ -67,7 +67,7 @@ tasks.register('packageCompanion', Exec) {
 }
 distributions.main.contents {
     from('license') { into 'licenses'; rename { 'MusicHud-TuneWeave-LICENSE' } }
-    from('NOTICE') { into 'licenses' }
+    from(['NOTICE', 'LGPL-3.0.txt']) { into 'licenses' }
     from('src/main/resources/META-INF/licenses') { into 'licenses' }
 }
 
