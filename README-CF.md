@@ -4,7 +4,7 @@
 
 MusicHud TuneWeave adds an in-game music browser, playback controls, synchronized lyrics and a configurable HUD. Play independently or join a shared queue with other players using compatible clients and a supported server or proxy plugin.
 
-This is an independently maintained fork of [MusicHud by Ephern / Etern](https://github.com/Ephern/MusicHud). It separates music-provider integration into TuneWeave, uses its own mod identity and data paths, and includes changes to shared playback, queue coordination and server/proxy integration. It retains upstream attribution and is distributed under LGPL-3.0.
+This is an independently maintained fork of [MusicHud by Ephern / Etern](https://github.com/Ephern/MusicHud). It separates music-provider integration into TuneWeave, uses its own mod identity and data paths, and includes changes to shared playback, queue coordination and server/proxy integration. It retains upstream attribution and is distributed under AGPL-3.0-only. [Source for Minecraft 26.3](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/26.3).
 
 ### Installation
 

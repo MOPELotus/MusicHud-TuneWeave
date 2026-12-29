@@ -27,21 +27,22 @@ gradle.projectsEvaluated {
                     tasks.getByName(name in ['paper', 'velocity', 'bungeecord'] ? 'shadowJar' : 'jar')
             def projectLicense = rootProject.file('license')
             def projectNotice = rootProject.file('core/src/main/resources/META-INF/licenses/musichud-tuneweave/NOTICE')
+            def priorLicense = new File(projectNotice.parentFile, 'LGPL-3.0.txt')
             def verifyProjectLicense = tasks.register('verifyProjectLicenseJar') {
                 group = 'verification'
                 description = 'Verifies the project license and upstream attribution in the actual deployment JAR.'
                 dependsOn deployment
                 inputs.file(deployment.archiveFile)
-                inputs.files(projectLicense, projectNotice)
+                inputs.files(projectLicense, projectNotice, priorLicense)
                 doLast {
                     def notice = projectNotice.getText('UTF-8')
                     for (String required : ['https://github.com/Ephern/MusicHud',
                                             'https://github.com/MOPELotus/MusicHud-TuneWeave',
-                                            'Etern', 'MOPELotus', 'GNU Lesser General Public License']) {
+                                            'Etern', 'MOPELotus', 'GNU Affero General Public License']) {
                         if (!notice.contains(required)) throw new GradleException("Missing project attribution: ${required}")
                     }
                     new ZipFile(deployment.archiveFile.get().asFile).withCloseable { zip ->
-                        ['LICENSE': projectLicense, 'NOTICE': projectNotice].each { leaf, source ->
+                        ['LICENSE': projectLicense, 'NOTICE': projectNotice, 'LGPL-3.0.txt': priorLicense].each { leaf, source ->
                             def path = "META-INF/licenses/musichud-tuneweave/${leaf}"
                             def entries = zip.entries().toList().findAll { it.name == path }
                             if (entries.size() != 1 || !Arrays.equals(zip.getInputStream(entries.first()).bytes, source.bytes)) {
