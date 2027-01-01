@@ -1,4 +1,6 @@
 {
+  "musichud_tuneweave.text.trackReleaseDate": "发行于 %s",
+  "musichud_tuneweave.text.albumReleaseDate": "专辑发行于 %s",
   "musichud_tuneweave.radio.title": "服务器歌单",
   "musichud_tuneweave.radio.import": "导入服务器歌单",
   "musichud_tuneweave.radio.offline": "请先连接公共播放服务器",
