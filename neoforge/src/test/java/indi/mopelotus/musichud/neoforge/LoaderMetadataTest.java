@@ -120,6 +120,6 @@ class LoaderMetadataTest {
         assertTrue(reason.contains("ModernUI 缺失或不兼容"));
         assertTrue(reason.contains("cf".equals(System.getProperty("musichud.test.distribution"))
                 ? "https://www.curseforge.com/minecraft/mc-mods/modernui-lumen"
-                : lumen + "/releases/tag/v3.13.0.17"));
+                : lumen + "/releases/tag/v" + System.getProperty("musichud.test.lumenRevision").split("-", 2)[1]));
     }
 }
