@@ -1,53 +1,70 @@
 package indi.mopelotus.musichud.client.ui.render.gpu;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class FrameSegmentsTest {
-    private final FrameSegments<String> frames = new FrameSegments<>();
+    private final List<Integer> discarded = new ArrayList<>();
+    private final List<Integer> released = new ArrayList<>();
+    private final FrameSegments<Object, Integer> frames = new FrameSegments<>(discarded::add, released::add);
 
-    @Test void nextBackgroundCannotOverwriteThePreviousPageBeforeSubmission() {
-        frames.append("A background");
-        frames.append("A page");
-        assertTrue(frames.swap(true).isEmpty());
-        assertTrue(frames.discardUnclaimed().isEmpty());
-        // The UI starts B while the renderer is saving OpenGL state for A.
-        frames.append("B background");
-        assertTrue(frames.swap(false).isEmpty());
-        assertEquals(List.of("A background", "A page"), frames.take());
-        assertTrue(frames.take().isEmpty());
-        frames.append("B page");
-        frames.swap(true);
-        assertEquals(List.of("B background", "B page"), frames.take());
+    @Test
+    void nextFrameCanBeRecordedBeforePreviousFrameRuns() {
+        // Equal values must still represent distinct recording identities.
+        record Frame(int value) {}
+        Frame first = new Frame(1);
+        Frame second = new Frame(1);
+        frames.add(1);
+        frames.seal(first);
+        frames.add(2);
+        frames.seal(second);
+        frames.add(3);
+        assertTrue(frames.run(first, segment -> segment == 1));
+        assertEquals(List.of(1), released);
+        assertTrue(frames.run(second, segment -> segment == 2));
+        assertEquals(List.of(1, 2), released);
+        assertTrue(discarded.isEmpty());
+        frames.seal(null);
+        assertEquals(List.of(3), discarded);
+        assertEquals(List.of(1, 2, 3), released);
     }
 
-    @Test void pollWithoutMainRecordingCannotStealAHalfDrawnFrame() {
-        frames.append("first");
-        frames.swap(false);
-        assertTrue(frames.take().isEmpty());
-        frames.append("second");
-        frames.swap(true);
-        assertEquals(List.of("first", "second"), frames.take());
+    @Test
+    void failedSegmentStopsBeforeDependentWorkAndReleasesOnce() {
+        Object main = new Object();
+        frames.add(1);
+        frames.add(2);
+        frames.add(3);
+        frames.seal(main);
+        List<Integer> attempted = new ArrayList<>();
+        assertFalse(frames.run(main, segment -> {
+            attempted.add(segment);
+            return segment != 2;
+        }));
+        frames.cancel(main);
+        assertEquals(List.of(1, 2), attempted);
+        assertEquals(List.of(2, 3), discarded);
+        assertEquals(List.of(1, 2, 3), released);
     }
 
-    @Test void cancelledDrawDoesNotLeakIntoNextFrameOrDestroyTheLastClaimedFrame() {
-        frames.append("claimed");
-        frames.swap(true);
-        frames.append("cancelled");
-        assertEquals(List.of("cancelled"), frames.discardUnclaimed());
-        assertTrue(frames.discardUnclaimed().isEmpty());
-        assertEquals(List.of("claimed"), frames.take());
-        frames.swap(true);
-        assertTrue(frames.take().isEmpty());
-    }
-
-    @Test void missedSubmissionIsReturnedForReleaseAndNeverReplayed() {
-        frames.append("skipped");
-        frames.swap(true);
-        frames.append("current");
-        assertEquals(List.of("skipped"), frames.swap(true));
-        assertEquals(List.of("current"), frames.take());
+    @Test
+    void cancellationAndExceptionLeaveNoSegmentsBehind() {
+        Object main = new Object();
+        frames.add(1);
+        frames.seal(main);
+        frames.cancel(main);
+        assertTrue(frames.run(main, ignored -> fail("Cancelled frame ran")));
+        frames.add(2);
+        frames.add(3);
+        frames.seal(main);
+        assertThrows(IllegalStateException.class, () -> frames.run(main, ignored -> {
+            throw new IllegalStateException();
+        }));
+        assertEquals(List.of(1, 2, 3), discarded);
+        assertEquals(discarded, released);
     }
 }

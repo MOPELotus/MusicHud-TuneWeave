@@ -1,5 +1,6 @@
 package indi.mopelotus.musichud.client.ui.render.interop.vk;
 
+import com.mojang.blaze3d.GpuDeviceLossException;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -31,6 +32,7 @@ import indi.mopelotus.musichud.client.ui.render.interop.InteropCapabilities;
 import indi.mopelotus.musichud.client.ui.render.interop.InteropSource;
 import indi.mopelotus.musichud.client.ui.render.interop.InteropTarget;
 import indi.mopelotus.musichud.client.ui.render.interop.InteropUsage;
+import indi.mopelotus.musichud.client.ui.render.interop.SceneInterop;
 import indi.mopelotus.musichud.client.ui.render.interop.SceneInteropBackend;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
@@ -38,7 +40,7 @@ import org.lwjgl.vulkan.VK10;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** VulkanMod bridge; textures share a {@code VkImage} kept in {@code VK_IMAGE_LAYOUT_GENERAL}. */
+/** Native Blaze3D Vulkan bridge. The game's sampled image descriptors use GENERAL. */
 @SuppressWarnings("UnstableApiUsage")
 public final class VulkanInteropBackend implements SceneInteropBackend {
     private static final Logger LOGGER = MusicHud.getLogger(VulkanInteropBackend.class);
@@ -101,19 +103,28 @@ public final class VulkanInteropBackend implements SceneInteropBackend {
                 return null;
             }
             GpuTextureView view = device.createTextureView(alias);
-            // arc3d leaves a color attachment; the game samples with a read-only descriptor.
-            int layout = vulkanImage.getVulkanMutableState().getImageLayout();
-            if (layout != VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
-                VulkanImageBarrier.transitionToSampled(device, handle, layout);
-                vulkanImage.getVulkanMutableState().setImageLayout(VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
-            return new Source(view, alias, vulkanImage, width, height);
+            return new Source(view, alias, vulkanImage, device, width, height);
+        } catch (GpuDeviceLossException loss) {
+            image.unref();
+            throw new SceneInterop.SubmissionFailure(loss);
         } catch (Throwable failure) {
             if (importFailureLogged.compareAndSet(false, true)) {
                 LOGGER.warn("Scene interop: cannot sample an arc3d texture", failure);
             }
             image.unref();
             return null;
+        }
+    }
+
+    @Override
+    public void beginRead(InteropSource source) {
+        // A cached view can outlive many Arc3D render passes on the same image.
+        Source input = (Source) source;
+        try {
+            VulkanImageBarrier.prepareForRead(input.image.getVulkanMutableState(),
+                    oldLayout -> VulkanImageBarrier.transitionToGeneral(input.device, input.image.vkImage(), oldLayout));
+        } catch (RuntimeException failure) {
+            throw new SceneInterop.SubmissionFailure(failure);
         }
     }
 
@@ -185,6 +196,7 @@ public final class VulkanInteropBackend implements SceneInteropBackend {
     }
 
     private record Source(GpuTextureView view, GpuTexture texture, VulkanImage image,
+                          com.mojang.blaze3d.vulkan.VulkanDevice device,
                           int width, int height) implements InteropSource, BlazeTextureViewRef {
         @Override
         public void close() {
