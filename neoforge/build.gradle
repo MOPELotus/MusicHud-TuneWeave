@@ -240,6 +240,7 @@ publishing {
 tasks.named('test', Test) {
     useJUnitPlatform()
     dependsOn tasks.named('processResources')
+    systemProperty 'musichud.test.lumenRevision', rootProject.modernui_fork_version
     systemProperty 'musichud.test.neoMetadata', layout.buildDirectory.file('resources/main/META-INF/neoforge.mods.toml').get().asFile.absolutePath
     systemProperty 'musichud.test.neoforgeVersion', rootProject.neoforge_version
     systemProperty 'musichud.test.minecraftVersion', rootProject.minecraft_version
