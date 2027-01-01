@@ -17,6 +17,7 @@ import indi.mopelotus.musichud.platform.Environment;
 import indi.mopelotus.musichud.server.IdleSourceAccessPolicy;
 import indi.mopelotus.musichud.server.ServerPlayerRegistry;
 import indi.mopelotus.musichud.server.playback.PlaybackResolveCoordinator;
+import indi.mopelotus.musichud.server.playback.RadioSchedule;
 import indi.mopelotus.musichud.server.playback.SharedResourceValidator;
 import indi.mopelotus.musichud.throwable.MusicResourceLoadingException;
 import indi.mopelotus.musichud.utils.IClientDistUtil;
@@ -65,6 +66,70 @@ public class MusicPlayerServerService {
     /** Null means no request. A silent skip deliberately carries an empty message. */
     private String pendingSwitchMessage;
 
+    private RadioSchedule radio;
+    private RadioSchedule.Cursor cursor;
+    private RadioSchedule.Slot radioSlot;
+    private int failedRadioTracks;
+    private long retryRadioAt;
+    private int monitorGeneration;
+    private boolean monitoring;
+    private boolean radioReady;
+    private boolean invalidRadio;
+
+    private void monitorRadio(int token) {
+        RadioSchedule previous;
+        synchronized (this) {
+            if (token != monitorGeneration || !monitoring) return;
+            previous = radio;
+        }
+        RadioSchedule loaded = previous;
+        boolean invalid = false;
+        try {
+            loaded = RadioSchedule.reload(MusicHud.getConfigDirectory().resolve("musichud-tuneweave/radio"), previous);
+        } catch (Exception error) {
+            invalid = true;
+        }
+        synchronized (this) {
+            if (token != monitorGeneration || !monitoring || playerRegistry.players().isEmpty()) return;
+            if (invalid && !invalidRadio) logger.warn("Invalid radio configuration or track list, keeping last valid schedule");
+            invalidRadio = invalid;
+            applyRadio(loaded);
+            java.util.concurrent.CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS, workerExecutor)
+                    .execute(() -> monitorRadio(token));
+        }
+    }
+
+    synchronized void applyRadio(RadioSchedule loaded) {
+        long now = System.currentTimeMillis();
+        if (radio != loaded) {
+            radio = loaded;
+            cursor = radio == null ? null : radio.new Cursor();
+            failedRadioTracks = 0;
+            retryRadioAt = 0;
+            if (radioSlot != null) {
+                stopSendingMusic();
+                if (!playerRegistry.players().isEmpty() && (!musicQueue.isEmpty() || !idlePlaySources.isEmpty()))
+                    updateContinuable(true);
+            }
+        }
+        if (cursor == null || playerRegistry.players().isEmpty()) return;
+        cursor.connected(now);
+        radioReady = true;
+        if (!continuable && now >= retryRadioAt && cursor.at(now) != null) updateContinuable(true);
+    }
+
+    private void stopRadioMonitor() {
+        monitoring = false;
+        radioReady = false;
+        monitorGeneration++;
+        if (cursor != null) cursor.disconnected(System.currentTimeMillis());
+    }
+
+    private MusicDetail idlePreview() {
+        if (radioSlot != null && (radio.radioFirst() || preload == IdleSelection.NONE)) return radioSlot.next();
+        return preload.track();
+    }
+
     private Runnable createMusicPusher(int generation) {
         return new Runnable() {
 
@@ -80,21 +145,30 @@ public class MusicPlayerServerService {
             String message = "";
             while (MusicPlayerServerService.this.continuable && generation == pusherGeneration.get()) {
                 MusicDetail switchedToPlay = null;
+                RadioSchedule.Slot slot = null;
                 try {
                     synchronized (MusicPlayerServerService.this) {
                         if (!continuable || generation != pusherGeneration.get()) break;
                         transitioningGeneration = generation;
                         pendingSwitchMessage = null;
+                        radioSlot = null;
                         if (musicQueue.isEmpty()) {
                             ensureIdleSelection();
-                            switchedToPlay = preload.track();
+                            long now = System.currentTimeMillis();
+                            if (cursor != null && radioReady && now >= retryRadioAt && !playerRegistry.players().isEmpty()
+                                    && (preload == IdleSelection.NONE || radio.radioFirst())) {
+                                radioSlot = slot = cursor.at(now);
+                            }
+                            switchedToPlay = slot == null ? preload.track() : slot.track();
                             if (switchedToPlay.equals(MusicDetail.NONE)) {
                                 // Retire atomically with the empty selection. A new source
                                 // added after this point must be able to start its own worker.
                                 finishMusicPusher(generation, thread);
                                 break;
                             }
-                            preload = selectIdleMusic(null, null).orElse(IdleSelection.NONE);
+                            if (slot == null) {
+                                preload = selectIdleMusic(null, null).orElse(IdleSelection.NONE);
+                            }
                         } else {
                             switchedToPlay = musicQueue.remove().musicDetail();
                             ensureIdleSelection();
@@ -113,10 +187,12 @@ public class MusicPlayerServerService {
                                 ownerId);
                         continue;
                     }
+                    long expires = slot == null ? Long.MAX_VALUE : slot.end();
                     PlaybackSession playbackSession = resolvePlaybackSession(
                             UUID.randomUUID(), playbackSequence.incrementAndGet(),
-                            0, requestedMusic, null,
-                            () -> continuable && generation == pusherGeneration.get())
+                            0, requestedMusic, slot == null ? null :
+                                    java.time.Instant.ofEpochMilli(slot.start()).atZone(java.time.ZoneOffset.UTC),
+                            () -> continuable && generation == pusherGeneration.get() && System.currentTimeMillis() < expires)
                             .orElseThrow(() -> new MusicResourceLoadingException(
                                     new IllegalStateException("No client could resolve public playback"),
                                     requestedMusic, false));
@@ -126,12 +202,19 @@ public class MusicPlayerServerService {
                     switchedToPlay = playbackSession.musicDetail();
                     synchronized (MusicPlayerServerService.this) {
                         if (!continuable || generation != pusherGeneration.get()) break;
+                        if (slot != null) {
+                            long now = System.currentTimeMillis();
+                            if (now >= slot.end()) continue;
+                            if (now - slot.start() >= switchedToPlay.getDurationMillis())
+                                throw new IllegalArgumentException("Radio duration mismatch");
+                            failedRadioTracks = 0;
+                        }
                         // The source list can change while a client resolves the new track.
                         ensureIdleSelection();
                         currentVoteInfo.resetTo(switchedToPlay);
                         haveSentMusic = true;
                         currentPlaybackSession = playbackSession;
-                        nextIdleMusicDetail = preload.track();
+                        nextIdleMusicDetail = idlePreview();
                         nextIdleRevision++;
                         transitioningGeneration = -1;
                         playbackResolveCoordinator.cancelStaleRequests();
@@ -142,9 +225,23 @@ public class MusicPlayerServerService {
                     }
                     message = "";
                     logger.info("Switched to music: {} (ID: {})", switchedToPlay.getName(), switchedToPlay.getId());
-                    message = awaitCurrentTrack(generation, switchedToPlay.getDurationMillis() + 1000L);
+                    message = awaitCurrentTrack(generation, slot == null ? switchedToPlay.getDurationMillis() + 1000L
+                            : Math.min(slot.end(), slot.start() + switchedToPlay.getDurationMillis()) - System.currentTimeMillis());
                 } catch (Exception e) {
                     if (!continuable || generation != pusherGeneration.get()) break;
+                    if (slot != null) {
+                        synchronized (MusicPlayerServerService.this) {
+                            if (generation != pusherGeneration.get()) break;
+                            long now = System.currentTimeMillis();
+                            if (now < slot.end()) cursor.advance(slot, now);
+                            if (++failedRadioTracks >= Math.min(5, slot.size())) {
+                                retryRadioAt = now + 60_000;
+                                failedRadioTracks = 0;
+                                logger.warn("No playable radio track, retrying in one minute");
+                            }
+                        }
+                        continue;
+                    }
                     String message1;
                     if (e instanceof MusicResourceLoadingException e1 && e1.isUsingSubstitute()) {
                         message1 = MusicHud.MOD_ID + ".text.substituteMusicPushError";
@@ -189,6 +286,8 @@ public class MusicPlayerServerService {
             long remaining = deadline - System.nanoTime();
             if (pendingSwitchMessage != null || remaining <= 0) {
                 transitioningGeneration = generation;
+                long now = System.currentTimeMillis();
+                if (radioSlot != null && now < radioSlot.end()) cursor.advance(radioSlot, now);
                 String message = pendingSwitchMessage;
                 pendingSwitchMessage = null;
                 return Objects.requireNonNullElse(message, "");
@@ -226,7 +325,7 @@ public class MusicPlayerServerService {
     }
 
     private void publishIdleSelection(PlaybackSession current) {
-        nextIdleMusicDetail = preload.track();
+        nextIdleMusicDetail = idlePreview();
         serverNetworkService.sendToPlayers(playerRegistry.players(), new UpdateNextToPlayMessage(
                 new IdlePreview(current.sessionId(), current.sequence(), ++nextIdleRevision, nextIdleMusicDetail)));
     }
@@ -351,6 +450,7 @@ public class MusicPlayerServerService {
     }
 
     private synchronized void stopSendingMusic() {
+        radioSlot = null;
         pendingSwitchMessage = null;
         pusherGeneration.incrementAndGet();
         this.continuable = false;
@@ -439,6 +539,12 @@ public class MusicPlayerServerService {
     }
 
     public synchronized GetInitialStateResponse buildInitialStateFor(IPlayerClient player) {
+        // Wait for the peer to complete its handshake before asking it to resolve the first track.
+        if (instance == this && !monitoring && playerRegistry.contains(player.getUUID())) {
+            monitoring = true;
+            int token = ++monitorGeneration;
+            workerExecutor.execute(() -> monitorRadio(token));
+        }
         IdleSourcesData idleSourcesData = buildIdleSourcesData(player.getUUID());
         return new GetInitialStateResponse(
                 currentPlaybackSession,
@@ -488,6 +594,8 @@ public class MusicPlayerServerService {
         }
         musicDetail.setPusherInfo(pusherInfo);
         musicQueue.add(new QueueItem(musicDetail, UUID.randomUUID()));
+        if (radioSlot != null && (!radio.finishTrack() || transitioningGeneration == pusherGeneration.get()))
+            stopSendingMusic();
         serverNetworkService.sendToPlayers(playerRegistry.players(),
                 new RefreshMusicQueueMessage(musicQueue));
         updateContinuable(true);
@@ -645,6 +753,9 @@ public class MusicPlayerServerService {
     }
 
     public synchronized void reset() {
+        stopRadioMonitor();
+        radio = null;
+        cursor = null;
         sequentialProgress.reset();
         debounceToken.incrementAndGet();
         musicQueue.clear();
@@ -665,7 +776,9 @@ public class MusicPlayerServerService {
         if (idlePlaySources.keySet().removeIf(owner -> !playerRegistry.contains(owner.getPlayerUUID()))) {
             idleSourcesChanged();
         }
-        updateContinuable(!playerRegistry.players().isEmpty());
+        boolean online = !playerRegistry.players().isEmpty();
+        if (!online) stopRadioMonitor();
+        updateContinuable(online);
     }
 
     @RegisterMark
