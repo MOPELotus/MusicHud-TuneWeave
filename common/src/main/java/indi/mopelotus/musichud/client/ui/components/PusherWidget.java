@@ -83,15 +83,17 @@ public class PusherWidget extends FrameLayout {
             boundPusher = info;
             pusherHeadView.setPlayerSkinSupplier(null);
             if (ticket != binding) return;
-            pusherHeadView.setPlayerSkinSupplier(() -> {
-                if (ticket != binding) return null;
-                try {
-                    var skin = PlayerInfoUtil.getPlayerSkin(PlayerInfoUtil.getPlayerInfoByUUID(info.getPlayerUUID()));
-                    return ticket == binding ? skin : null;
-                } catch (Exception ignored) {
-                    return null;
-                }
-            });
+            if (!indi.mopelotus.musichud.server.playback.RadioLibrary.STATION.equals(info.getPlayerUUID())) {
+                pusherHeadView.setPlayerSkinSupplier(() -> {
+                    if (ticket != binding) return null;
+                    try {
+                        var skin = PlayerInfoUtil.getPlayerSkin(PlayerInfoUtil.getPlayerInfoByUUID(info.getPlayerUUID()));
+                        return ticket == binding ? skin : null;
+                    } catch (Exception ignored) {
+                        return null;
+                    }
+                });
+            }
         } else {
             ticket = binding;
             pusherHeadView.setPlayerSkinSupplier(pusherHeadView.getPlayerSkinSupplier());

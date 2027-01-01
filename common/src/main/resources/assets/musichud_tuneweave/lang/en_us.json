@@ -1,4 +1,8 @@
 {
+  "musichud_tuneweave.button.radioExport": "Export server radio playlist",
+  "musichud_tuneweave.text.radioNotReady": "Wait for the full track list to load",
+  "musichud_tuneweave.text.radioExport": "Exported %s/%s tracks to radio-export/%s",
+  "musichud_tuneweave.text.radioExportFailed": "Radio export failed. Check public tracks and folder access.",
   "musichud_tuneweave.config.preset.background": "Enable background",
   "musichud_tuneweave.config.preset.background.mix": "Fluid opacity",
   "musichud_tuneweave.config.preset.background.darken": "Fluid dimming",
