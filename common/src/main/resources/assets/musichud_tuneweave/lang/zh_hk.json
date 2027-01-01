@@ -1,4 +1,6 @@
 {
+  "musichud_tuneweave.text.trackReleaseDate": "發行於 %s",
+  "musichud_tuneweave.text.albumReleaseDate": "專輯發行於 %s",
   "musichud_tuneweave.radio.title": "伺服器歌單",
   "musichud_tuneweave.radio.import": "匯入伺服器歌單",
   "musichud_tuneweave.radio.offline": "請先連接公共播放伺服器",

@@ -1,4 +1,6 @@
 {
+  "musichud_tuneweave.text.trackReleaseDate": "Released %s",
+  "musichud_tuneweave.text.albumReleaseDate": "Album released %s",
   "musichud_tuneweave.radio.title": "Server playlists",
   "musichud_tuneweave.radio.import": "Add to server playlist",
   "musichud_tuneweave.radio.offline": "Connect to public playback first",
