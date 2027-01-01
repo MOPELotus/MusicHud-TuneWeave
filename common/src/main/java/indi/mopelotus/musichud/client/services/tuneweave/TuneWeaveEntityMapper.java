@@ -300,7 +300,7 @@ final class TuneWeaveEntityMapper {
         }
         long id = stableId(platform, "album:" + reference);
         String cover = coverUrl(object);
-        Album album = buildAlbum(object, id, reference, cover, albumArtists);
+        Album album = buildAlbum(platform, object, id, reference, cover, albumArtists);
         ScopedReferenceKey key = new ScopedReferenceKey(accountScope(platform), reference);
         // A summary keeps the album navigable but must not replace an already loaded detail.
         if (track == null || !scopedAlbums.containsKey(key)) {
@@ -309,17 +309,32 @@ final class TuneWeaveEntityMapper {
         }
         if (track != null && cover.isBlank()) {
             String fallback = coverUrl(track);
-            if (!fallback.isBlank()) return buildAlbum(object, id, reference, fallback, albumArtists);
+            if (!fallback.isBlank()) return buildAlbum(platform, object, id, reference, fallback, albumArtists);
         }
         return album;
     }
 
-    private static Album buildAlbum(JsonObject object, long id, String reference, String cover, LinkedHashSet<Artist> artists) {
+    // TuneWeave 1.2 supplies either a year or an ISO date. Preserve the original precision.
+    private static String releaseDate(JsonObject data) {
+        JsonElement raw = data.get("published_at");
+        if (raw == null || !raw.isJsonPrimitive() || !raw.getAsJsonPrimitive().isString()) return "";
+        String value = raw.getAsString();
+        if (!value.matches("[1-9][0-9]{3}(-[0-9]{2}-[0-9]{2})?")) return "";
+        try {
+            if (value.length() == 10) java.time.LocalDate.parse(value);
+            return value;
+        } catch (java.time.DateTimeException invalid) {
+            return "";
+        }
+    }
+
+    private static Album buildAlbum(TuneWeavePlatform platform, JsonObject object, long id, String reference, String cover, LinkedHashSet<Artist> artists) {
         Album album = new Album(id, string(object, "name", reference), cover,
                 string(object, "kind", ""), string(object, "company", ""),
                 integer(object, "track_count", 0), new ObservableSequencedSet<>(), new LinkedHashSet<>(artists),
                 PusherInfo.EMPTY, reference);
         album.setDescription(string(object, "description", ""));
+        if (platform == TuneWeavePlatform.QQ) album.setReleaseDate(releaseDate(object));
         JsonElement aliases = object.get("aliases");
         if (aliases != null && aliases.isJsonArray()) {
             var names = new ArrayList<String>();
@@ -408,6 +423,14 @@ final class TuneWeaveEntityMapper {
                 string(object, "name", string(object, "title", reference)),
                 integer(object, "duration_ms", 0), album, trackArtists);
         result.setPusherInfo(PusherInfo.EMPTY);
+        if (platform == TuneWeavePlatform.QQ && object.get("extensions") instanceof JsonObject metadata) {
+            JsonElement source = metadata.get("published_at_source");
+            boolean fromAlbum = source != null && source.isJsonPrimitive() && "album".equals(source.getAsString());
+            if (source == null || source.isJsonNull() || fromAlbum) {
+                result.setReleaseDate(releaseDate(metadata));
+                result.setAlbumReleaseDate(fromAlbum);
+            }
+        }
         result.setSearchNames(displayNames(object, "aliases"), displayNames(object, "translations"));
         if (cache) cacheTrack(result);
         return result;
