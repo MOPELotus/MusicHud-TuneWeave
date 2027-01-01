@@ -374,6 +374,13 @@ def changelog(row, module):
                  'only the matching proxy plugin, with no plugin on any backend. '
                  'Java 21 bytecode; the host may require a newer Java runtime. '
                  'The plugin does not download/start TuneWeave or store music-platform credentials. ')
+    if row['version'] == '1.4.0-beta.2':
+        text += ('\n\nServer playlists support idle playback by time and date. Update both clients and the server or proxy. '
+                 'This release fixes BungeeCord requests after transfers and improves UI rendering. '
+                 'QQ release dates require TuneWeave 1.2.0 or later.\n\n'
+                 '从本版本起采用 AGPL-3.0-only。Earlier versions retain their original licenses. '
+                 'Based on MusicHud by Ephern / Etern. '
+                 f"[对应源码 / Corresponding source](https://github.com/{REPOSITORY}/tree/{row['sha']})")
     return text + '\n\n[Setup and dependencies](https://github.com/' + REPOSITORY + '/blob/v' + row['version'] + '/README.md)'
 
 

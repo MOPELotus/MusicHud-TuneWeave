@@ -18,7 +18,7 @@ Paper 会检查实际生效的代理转发配置并拒绝错误部署。Paper �
 
 ## 客户端
 
-Minecraft 1.21.x 使用 Java 21，26.x 使用 Java 25。客户端安装与游戏版本和加载器匹配的 MusicHud TuneWeave 和 [ModernUI Lumen 3.13.0.18](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.18)。Fabric 还需安装 Fabric API。Lumen 无需额外安装 Forge Config API Port。
+Minecraft 1.21.x 使用 Java 21，26.x 使用 Java 25。客户端安装与游戏版本和加载器匹配的 MusicHud TuneWeave 和 [ModernUI Lumen 3.13.0.19](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.19)。Fabric 还需安装 Fabric API。Lumen 无需额外安装 Forge Config API Port。
 
 普通版（`-universal.jar`）支持自定义字体。MiSans 版（`-universal-misans.jar`）提供字体安装和字重设置，安装缺失的字体后请重启游戏。两版只能选择一份，升级或切换时替换旧 JAR。完整版本表和其他兼容的 ModernUI 构建见 [README](../README.md#客户端依赖)。
 

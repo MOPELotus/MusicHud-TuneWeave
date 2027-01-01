@@ -613,6 +613,24 @@ def bundle(downloads, output):
              'The Platform publishing workflow uploads verified runtime files to CurseForge and Hangar.',
              '', '| Branch | Commit |', '| --- | --- |']
     notes += [f'| {b} | `{next(r["sha"] for r in rows if r["branch"] == b)}` |' for b in sorted(BRANCHES)]
+    if manifest.get('tag') in ('v1.4.0-beta.2', 'v1.4.0-beta.2-cf'):
+        notes = [
+            '## MusicHud TuneWeave 1.4.0 Beta 2',
+            '管理员可在游戏中导入歌单和专辑，按时段与节日安排空闲播放。玩家点歌可插入队列。服务器无需运行 TuneWeave。',
+            '修复 BungeeCord 切服后无法点歌的问题，改进切页模糊效果与 Vulkan 同步。QQ 音乐发行日期需要 TuneWeave 1.2.0 或更高版本。',
+            'Server playlists support scheduled idle playback and player requests. Update both clients and the server or proxy.',
+            'This build restores requests after BungeeCord transfers and improves frame handling and Vulkan synchronization.',
+            'QQ release dates require TuneWeave 1.2.0 or later.',
+            '[ModernUI Lumen 3.13.0.19](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.19) · '
+            '[Setup and server playlists](https://github.com/MOPELotus/MusicHud-TuneWeave/blob/v1.4.0-beta.2/docs/deployment.md)',
+            '', 'MusicHud by Ephern / Etern. MusicHud TuneWeave uses AGPL-3.0-only starting with this release. '
+            'Beta 1 and earlier releases retain their original licenses. TuneWeave is a separate project.',
+            '对应源码见下方各分支提交。 Corresponding source for each build is linked below.', '',
+        ] + notes
+        for row in rows:
+            sha = row['sha']
+            notes = [line.replace(f'`{sha}`', f'[`{sha}`](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/{sha})')
+                     for line in notes]
     if rows[0].get('distribution') == 'cf':
         notes += ['', 'CF review edition: connect to an existing TuneWeave service; no TuneWeave downloader or updater.',
                   'Install and start TuneWeave separately, then configure its service URL.',

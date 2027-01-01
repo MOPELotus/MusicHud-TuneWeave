@@ -47,7 +47,7 @@
 
 ## 选择下载文件
 
-本次 Beta 1 推荐使用 [ModernUI Lumen 3.13.0.18](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.18)。请按 Minecraft 版本和加载器选择文件。下表列出各版本组的最低配套版本。26.4 分支会检查 Lumen 版本是否至少为 **3.13.0.13**，要同时覆盖 26.4 和 26.4.1，请使用表中所列版本或更新版本。历史发行包仍按各自的发布说明安装。
+本次 Beta 2 推荐使用 [ModernUI Lumen 3.13.0.19](https://github.com/MOPELotus/ModernUI-MC-Lumen/releases/tag/v3.13.0.19)。请按 Minecraft 版本和加载器选择文件。下表列出各版本组的最低配套版本。26.4 分支会检查 Lumen 版本是否至少为 **3.13.0.13**，要同时覆盖 26.4 和 26.4.1，请使用表中所列版本或更新版本。历史发行包仍按各自的发布说明安装。
 
 | Minecraft | MusicHud 文件后缀 | Java | ModernUI Lumen 最低版本 |
 | --- | --- | --- | --- |
@@ -148,7 +148,7 @@
 
 ## 多人服务器与群组服
 
-玩家仍需安装客户端模组及其依赖。通常按同一发行版本搭配客户端与插件；1.3.1.1 是客户端热修订，沿用 1.3.1 的 Paper、Velocity、BungeeCord 插件，通信协议不变。
+玩家需安装与服务器或代理同一发行版本的客户端模组及其依赖。管理员可在游戏内导入专辑和歌单，按时段、星期或节日安排空闲播放。玩家点歌默认立即插播。详见[服务器歌单与排期](docs/deployment.md#服务器歌单)。
 
 | 环境 | 插件安装位置 | 选择的文件 |
 | --- | --- | --- |
@@ -193,14 +193,14 @@ CF 版请在模组外自行安装并启动 TuneWeave，再在设置中填写服�
 
 ## 致谢与许可
 
-感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，按 [AGPL-3.0-only](license) 发布。[查看本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/26.4)。
+感谢 [Ephern / Etern 的 MusicHud](https://github.com/Ephern/MusicHud)、[ModernUI](https://github.com/BloCamLimb/ModernUI-MC)、mVUS 维护者，以及 [TuneWeave](https://github.com/MOPELotus/TuneWeave)。本项目由 MOPELotus 维护，保留上游署名，从 1.4.0-beta.2 起按 [AGPL-3.0-only](license) 发布。1.4.0-beta.1 及此前发行版保留原 LGPL 许可，独立项目 TuneWeave 的许可不变。[查看本分支源码](https://github.com/MOPELotus/MusicHud-TuneWeave/tree/26.4)。
 
 ### 客户端更新
 
-26.3 客户端启动后检查 GitHub Release 中匹配当前发行版、游戏版本和加载器的更新，正式版与测试版都会提示；设置页也提供手动检查。普通版只自动更新普通版，CF 版只提示匹配的 CF 更新，选择“去看看”仅打开项目主页，不打开 Release 下载页，也不下载或安装文件。普通版选择“立即更新”后下载并校验文件，退出游戏后由独立 Java 进程安装，下次启动生效。请正常退出并稍等安装完成后再启动；旧版 JAR 与安装日志保留在 `mods/.musichud-tuneweave-updates/`。开发目录、符号链接或非 `mods` 目录安装不执行自动替换。
+客户端启动后检查 GitHub Release 中匹配当前发行版、游戏版本和加载器的更新，正式版与测试版都会提示；设置页也提供手动检查。普通版只自动更新普通版，CF 版只提示匹配的 CF 更新，选择“去看看”仅打开项目主页，不打开 Release 下载页，也不下载或安装文件。普通版选择“立即更新”后下载并校验文件，退出游戏后由独立 Java 进程安装，下次启动生效。请正常退出并稍等安装完成后再启动；旧版 JAR 与安装日志保留在 `mods/.musichud-tuneweave-updates/`。开发目录、符号链接或非 `mods` 目录安装不执行自动替换。
 
 更新目录只接受本仓库发布流程产生、含有客户端身份元数据的文件。历史版本没有更新目录时不会被作为自动更新候选。CF 首次提示与更新提示均说明精简范围，并提供[项目主页](https://github.com/MOPELotus/MusicHud-TuneWeave)入口查看源码及其他内容；请只安装一种发行版。
 
 普通版更新备份只保留到新版首次正常启动：进入主菜单或游戏并持续正常运行一秒后，验证当前 JAR 与安装记录一致，清理对应更新会话目录（旧 JAR、安装器和日志）；更新根目录为空时一并移除。失败、待安装、身份不匹配或含未知文件的目录不自动删除。
 
-1.21.9–1.21.11 的 CI 构建会从固定提交构建对应版本的 ModernUI 独立 port，再使用这些宿主编译与测试；不会退回 mVUS。手动构建对应客户端分支时，可用 `-PmodernuiForkDirectory=/path/to/modernui-jars` 指定同时包含匹配 Fabric 和 NeoForge 普通版 JAR 的目录。
+当前 CI 使用各分支指定的 ModernUI Lumen 发布包编译与测试。手动构建对应客户端分支时，可用 `-PmodernuiForkDirectory=/path/to/modernui-jars` 指定同时包含匹配 Fabric 和 NeoForge 普通版 JAR 的目录。

@@ -29,7 +29,7 @@ side = "BOTH"
 [[dependencies.musichud_tuneweave]]
 modId = "modernui"
 type = "optional"
-reason = "Modern UI version is too old / Modern UI 版本过低。Download ModernUI Lumen 3.13.0.13: ${modernUiDownload}"
+reason = "Modern UI version is too old / Modern UI 版本过低。Download ModernUI Lumen: ${modernUiDownload}"
 versionRange = "*"
 ordering = "AFTER"
 side = "CLIENT"
