@@ -114,17 +114,17 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             actions.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         }
         {
-            ImageButton exportButton = new ImageButton(context);
-            buttonBackgroundFactory.applyBackgroundTo(exportButton);
-            Tooltip.attach(exportButton, I18n.get(MusicHud.MOD_ID + ".button.radioExport"));
-            exportButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            Image exportIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/upload.png");
-            if (exportIcon != null) {
-                exportButton.setImageDrawable(new InsetDrawable(
-                        new ScaledImageDrawable(getContext().getResources(), exportIcon, dp(12), dp(16)), dp(3)));
+            ImageButton importButton = new ImageButton(context);
+            buttonBackgroundFactory.applyBackgroundTo(importButton);
+            Tooltip.attach(importButton, I18n.get(MusicHud.MOD_ID + ".radio.import"));
+            importButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            Image importIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/upload.png");
+            if (importIcon != null) {
+                importButton.setImageDrawable(new InsetDrawable(
+                        new ScaledImageDrawable(getContext().getResources(), importIcon, dp(12), dp(16)), dp(3)));
             }
-            exportButton.setOnClickListener(view -> exportRadio());
-            actions.addView(exportButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            importButton.setOnClickListener(view -> importRadio());
+            actions.addView(importButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
         if (musicCollection instanceof Playlist playlist
                 && TuneWeaveClientService.getInstance().supportsFavoriteIntelligence(playlist)) {
@@ -135,23 +135,13 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
         }
     }
 
-    private void exportRadio() {
+    private void importRadio() {
         if (!route.active() || !accountCurrent()) return;
         if (!detailComplete) {
             ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioNotReady"));
             return;
         }
-        var snapshot = musicCollection.getMusicDetails().snapshot();
-        MusicHud.EXECUTOR.execute(() -> {
-            try {
-                var result = indi.mopelotus.musichud.client.services.tuneweave.RadioExport.write(
-                        MusicHud.getConfigDirectory().resolve("musichud-tuneweave/radio-export"), snapshot);
-                ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioExport", result.count(),
-                        snapshot.size(), result.file().getFileName().toString()));
-            } catch (Exception error) {
-                ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioExportFailed"));
-            }
-        });
+        ServerPlaylistDialog.open(this, musicCollection.getName(), musicCollection.getMusicDetails().snapshot());
     }
 
     @Override

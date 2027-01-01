@@ -1083,6 +1083,12 @@ public class SidebarView extends LinearLayout {
 
         int dp24 = dp(24);
         int dp100 = dp(100);
+        Button radio = new Button(context);
+        radio.setText(I18n.get(MusicHud.MOD_ID + ".radio.title"));
+        radio.setOnClickListener(view -> ServerPlaylistDialog.open(view, "", java.util.List.of()));
+        var radioParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        radioParams.setMargins(margin, dp(6), margin, 0);
+        scrollViewContainer.addView(radio, radioParams);
         {
             nextToPlayRow = new LinearLayout(context);
             nextToPlayRow.setOrientation(VERTICAL);
