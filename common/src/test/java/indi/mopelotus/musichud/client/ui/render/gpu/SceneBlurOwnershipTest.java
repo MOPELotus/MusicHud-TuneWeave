@@ -69,6 +69,7 @@ class SceneBlurOwnershipTest {
             slot.request(source, 0, 0, 1, 1, 32, 32, 4);
             // The UI can start the next batch before the renderer consumes this one.
             assertFalse(SceneBlurSlot.hasPending(batch + 1));
+            SceneBlurSlot.runAll(new RecordingSceneGpu(), batch + 1);
             assertTrue(SceneBlurSlot.hasPending(batch));
             assertFalse(source.released);
             SceneBlurSlot.discardBatch(batch);
