@@ -3,6 +3,7 @@ package indi.mopelotus.musichud.client.ui.components;
 import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
+import icyllis.modernui.graphics.drawable.InsetDrawable;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.SpannableString;
 import icyllis.modernui.text.Spanned;
@@ -19,6 +20,7 @@ import indi.mopelotus.musichud.client.services.tuneweave.UnconfirmedFavoriteWrit
 import indi.mopelotus.musichud.client.ui.CallbackGeneration;
 import indi.mopelotus.musichud.client.ui.AsyncCollectionMutation;
 import indi.mopelotus.musichud.client.ui.ToastUtil;
+import indi.mopelotus.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.mopelotus.musichud.client.utils.CountFormatter;
 import indi.mopelotus.musichud.client.utils.image.ImageUtils;
 import indi.mopelotus.musichud.interfaces.IClientMusicService;
@@ -111,6 +113,19 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             var idlePlaySourceWidget = new IdlePlaySourceWidget(context, this.musicCollection, dp(40), v -> buttonBackgroundFactory);
             actions.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         }
+        {
+            ImageButton exportButton = new ImageButton(context);
+            buttonBackgroundFactory.applyBackgroundTo(exportButton);
+            Tooltip.attach(exportButton, I18n.get(MusicHud.MOD_ID + ".button.radioExport"));
+            exportButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            Image exportIcon = ImageUtils.getImageFromResource("/assets/musichud_tuneweave/textures/gui/icons/upload.png");
+            if (exportIcon != null) {
+                exportButton.setImageDrawable(new InsetDrawable(
+                        new ScaledImageDrawable(getContext().getResources(), exportIcon, dp(12), dp(16)), dp(3)));
+            }
+            exportButton.setOnClickListener(view -> exportRadio());
+            actions.addView(exportButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        }
         if (musicCollection instanceof Playlist playlist
                 && TuneWeaveClientService.getInstance().supportsFavoriteIntelligence(playlist)) {
             ToggleFavoriteIntelligenceButton intelligence = new ToggleFavoriteIntelligenceButton(context);
@@ -118,6 +133,25 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
             intelligence.bindPlaylist(playlist);
             actions.addView(intelligence, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
+    }
+
+    private void exportRadio() {
+        if (!route.active() || !accountCurrent()) return;
+        if (!detailComplete) {
+            ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioNotReady"));
+            return;
+        }
+        var snapshot = musicCollection.getMusicDetails().snapshot();
+        MusicHud.EXECUTOR.execute(() -> {
+            try {
+                var result = indi.mopelotus.musichud.client.services.tuneweave.RadioExport.write(
+                        MusicHud.getConfigDirectory().resolve("musichud-tuneweave/radio-export"), snapshot);
+                ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioExport", result.count(),
+                        snapshot.size(), result.file().getFileName().toString()));
+            } catch (Exception error) {
+                ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.radioExportFailed"));
+            }
+        });
     }
 
     @Override

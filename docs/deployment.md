@@ -44,3 +44,33 @@ Minecraft 1.21.x 使用 Java 21，26.x 使用 Java 25。客户端安装与游戏
 ### CurseForge client edition
 
 The CF client only connects to a TuneWeave service installed and started outside the mod. It has no executable configuration, acquisition, automatic startup, child-process management or process-log controls. Enter the running service address in the client settings. CF connection preferences use `musichud_tuneweave-cf-server.toml`; switching editions preserves the standard edition’s local-process configuration. The first-use notice and version notifications link only to the [project homepage](https://github.com/MOPELotus/MusicHud-TuneWeave). The standard edition retains its complete TuneWeave management features.
+
+## 服务器空闲电台
+
+默认关闭。服务器保存节目表和公开曲目清单，不需要安装 TuneWeave API 服务，也不保存音乐平台账号。歌单提供者可以离线。空服期间不下载或解码音频，有听众时才由已连接的客户端通过各自的 TuneWeave 服务解析当前曲目。播放权限仍取决于在线客户端。
+
+1. 在客户端打开歌单或专辑详情，等曲目加载完成，点击星标旁的「导出服务器电台曲单」按钮。导出的 JSON 位于 `config/musichud-tuneweave/radio-export/`。核对提示中的导出数量。Uni Playlist 只导出可独立解析的公开条目，跳过云盘、直播和缺少有效时长的内容。
+2. 把文件复制到负责公共播放的服务器上。模组服使用 `config/musichud-tuneweave/radio/`，插件服使用插件数据目录下的 `musichud-tuneweave/radio/`。群组服只配置代理。把曲单改成便于识别的英文文件名，如 `daily.json`。只使用字母、数字、下划线和短横线作为文件名主体。
+3. 在同一目录创建 `radio.json`。只有一张曲单时，在下面的 `programs` 中只保留第一项。保留多项时请备齐对应的曲单文件。
+
+```json
+{
+  "enabled": true,
+  "zone": "Asia/Shanghai",
+  "empty": "VIRTUAL",
+  "finishTrack": false,
+  "radioFirst": false,
+  "programs": [
+    {"name": "日常电台", "file": "daily.json", "shuffle": true, "seed": 7},
+    {"name": "工作日晚间", "file": "night.json", "weekdays": [1,2,3,4,5], "from": "20:00", "until": "02:00"},
+    {"name": "跨年电台", "file": "newyear.json", "dates": ["12-31/01-01"]},
+    {"name": "春节特辑", "file": "festival.json", "dates": ["2027-02-06/2027-02-12"], "from": "08:00", "until": "22:00"}
+  ]
+}
+```
+
+- 有日期限制的节目优先，其次比较是否指定时段、星期，同级按书写顺序选第一项。星期一到日为 1 到 7。时段含开始、不含结束，跨午夜按开始日判断。日期范围两端均包含，可用每年的 `MM-dd` 或指定年份的 `yyyy-MM-dd`，农历节日请填当年对应公历日期。跨时段时当前曲目播完再选节目。没有匹配项时静默。
+- 默认循环顺序播放。`shuffle` 使用固定 `seed` 洗牌，修改种子可重新排列。可将单个 `"file": "daily.json"` 替换成 `"mix": {"daily.json": 2, "night.json": 1}`，每轮将前一张曲单的每首歌放入两次、后一张放入一次，洗牌后尽量错开相邻重复曲目。权重为 1 到 16。每份曲单最多 4 MiB，全表按权重展开后最多 10000 首。
+- `VIRTUAL` 用服务器时钟和曲目时长推算位置，中途加入可能从半首开始。`PAUSE` 在最后一名听众退出时暂停，`RESTART` 在下次有听众时从头开始。暂停和跳曲偏移只保留在当前服务进程中。
+- 手动点歌默认立即打断电台，玩家之间按队列顺序播放。`finishTrack` 开启后等电台当前曲目播完。玩家空闲源默认优先于电台，`radioFirst` 开启后电台优先。电台时间轴在插播期间继续推进。
+- 有人连接时每 5 秒检查本地文件。曲单更新需重新导出并替换文件，建议先写临时文件再改名。配置错误时保留上次有效节目表。设为 `"enabled": false` 或移走 `radio.json` 可停用。曲目解析失败会跳过，连续失败一轮或五首后暂停尝试一分钟，期间仍可点歌。
