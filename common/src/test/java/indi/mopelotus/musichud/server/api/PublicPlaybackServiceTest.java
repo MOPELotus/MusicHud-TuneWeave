@@ -357,6 +357,100 @@ class PublicPlaybackServiceTest {
         }
     }
 
+    private static indi.mopelotus.musichud.server.playback.RadioSchedule radio(java.nio.file.Path dir) throws Exception {
+        java.nio.file.Files.writeString(dir.resolve("radio.json"), """
+                {"enabled":true,"empty":"RESTART","programs":[{"name":"Station","file":"list.json"}]}
+                """);
+        java.nio.file.Files.writeString(dir.resolve("list.json"), """
+                [{"id":41,"ref":"qq:41","durationMs":60000,"name":"One"},
+                 {"id":42,"ref":"netease:42","durationMs":60000,"name":"Two"}]
+                """);
+        return indi.mopelotus.musichud.server.playback.RadioSchedule.reload(dir, null);
+    }
+
+    @Test void radioYieldsToFifoAndReturnsAfterLastRequest(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var previous = MusicHud.getCurrentEnvironment();
+        MusicHud.setCurrentEnvironment(Environment.of(Environment.Side.SERVER, Environment.Platform.PAPER));
+        try (Harness h = new Harness()) {
+            h.service.applyRadio(radio(dir));
+            h.workers.submit(h.tasks.remove());
+            var session = h.sessions.poll(2, TimeUnit.SECONDS);
+            assertNotNull(session);
+            assertEquals("Station", session.musicDetail().getPusherInfo().getPlayerName());
+            assertEquals(42, h.service.getNextIdleMusicDetail().getId());
+            assertEquals(1, h.resolvers.size());
+            for (long id : List.of(7L, 8L)) {
+                h.service.pushMusicToQueue(MusicDetail.fromTuneWeave(id, "qq:" + id, "track", "Manual",
+                        60000, Album.NONE, List.of()), new PusherInfo(h.owner.uuid(), h.owner.name()));
+            }
+            assertFalse(h.sessions.remove().isActive());
+            h.workers.submit(h.tasks.remove());
+            for (long id : List.of(7L, 8L)) {
+                assertEquals(id, h.sessions.poll(2, TimeUnit.SECONDS).musicDetail().getId());
+                h.service.voteSkipCurrent(id, h.listener.uuid());
+            }
+            assertEquals(41, h.sessions.poll(2, TimeUnit.SECONDS).musicDetail().getId());
+        } finally {
+            MusicHud.setCurrentEnvironment(previous);
+        }
+    }
+
+    @Test void radioResolutionCannotOverwriteNewRequest(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        try (Harness h = new Harness()) {
+            h.duringResolve = () -> {
+                h.duringResolve = () -> {};
+                h.service.pushMusicToQueue(MusicDetail.fromTuneWeave(23, "qq:23", "track", "Manual",
+                        60000, Album.NONE, List.of()), new PusherInfo(h.listener.uuid(), h.listener.name()));
+            };
+            h.service.applyRadio(radio(dir));
+            h.workers.submit(h.tasks.remove()).get(2, TimeUnit.SECONDS);
+            assertTrue(h.sessions.isEmpty());
+            h.workers.submit(h.tasks.remove());
+            assertEquals(23, h.sessions.poll(2, TimeUnit.SECONDS).musicDetail().getId());
+        }
+    }
+
+    @Test void unplayableRadioBacksOffAndManualRequestsStillWork(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        try (Harness h = new Harness()) {
+            var schedule = radio(dir);
+            h.failResolution = true;
+            h.service.applyRadio(schedule);
+            h.workers.submit(h.tasks.remove()).get(2, TimeUnit.SECONDS);
+            assertEquals(4, h.resolvers.size());
+            h.service.applyRadio(schedule);
+            assertTrue(h.tasks.isEmpty());
+            h.failResolution = false;
+            assertEquals(1, h.start().musicDetail().getId());
+        }
+    }
+
+    @Test void radioCannotPreemptPlayerIdleOrDependOnAnOfflineOwner(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        try (Harness h = new Harness()) {
+            var schedule = radio(dir);
+            var idle = h.startIdle(1);
+            h.service.applyRadio(schedule);
+            assertTrue(h.tasks.isEmpty());
+            assertEquals(idle, h.service.getCurrentPlaybackSession());
+            ServerPlayerRegistry.getInstance().leave(h.owner);
+            ServerPlayerRegistry.getInstance().leave(h.listener);
+            h.service.onPlayersChanged();
+            h.service.applyRadio(schedule);
+            assertFalse(h.service.getCurrentPlaybackSession().isActive());
+            assertEquals(1, h.resolvers.size());
+            ServerPlayerRegistry.getInstance().join(h.listener);
+            h.service.applyRadio(schedule);
+            while (!h.tasks.isEmpty()) h.workers.submit(h.tasks.remove());
+            while (true) {
+                var next = h.listenerSessions.poll(2, TimeUnit.SECONDS);
+                assertNotNull(next);
+                if (next.sequence() <= idle.sequence() || !next.isActive()) continue;
+                assertEquals(41, next.musicDetail().getId());
+                assertEquals(h.listener.uuid(), h.resolvers.getLast());
+                break;
+            }
+        }
+    }
+
     private static final class Harness implements AutoCloseable, IServerNetworkService {
         final Player owner = new Player(UUID.randomUUID(), "owner");
         final Player listener = new Player(UUID.randomUUID(), "listener");

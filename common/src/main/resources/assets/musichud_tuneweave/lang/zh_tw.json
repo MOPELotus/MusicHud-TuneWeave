@@ -1,4 +1,8 @@
 {
+  "musichud_tuneweave.button.radioExport": "匯出伺服器電台曲單",
+  "musichud_tuneweave.text.radioNotReady": "請等待曲目清單載入完成",
+  "musichud_tuneweave.text.radioExport": "已匯出 %s/%s 首至 radio-export/%s",
+  "musichud_tuneweave.text.radioExportFailed": "電台匯出失敗，請檢查公開曲目及目錄權限",
   "musichud_tuneweave.config.preset.background": "啟用背景",
   "musichud_tuneweave.config.preset.background.mix": "流體不透明度",
   "musichud_tuneweave.config.preset.background.darken": "流體暗化強度",
