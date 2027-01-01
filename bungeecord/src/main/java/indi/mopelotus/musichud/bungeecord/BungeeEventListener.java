@@ -50,6 +50,7 @@ public final class BungeeEventListener implements Listener {
         if (!networkManager.isOpen()) return;
         ProxiedPlayer player = event.getPlayer();
         networkManager.probeBackend(player);
+        if (event.getFrom() != null) networkManager.restoreClientChannels(player);
         networkManager.afterBackendReady(player, 0, () -> {
             if (!ServerPlayerRegistry.getInstance().contains(player.getUniqueId())) return;
             MusicPlayerServerService.getInstance().sendBackendSnapshot(BungeePlayerProxy.of(player));

@@ -20,6 +20,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class BungeeTransportTest {
     @TempDir Path directory;
 
+    @Test void switchRestoresOnlyClientToProxyChannelsAfterPlayResumes() {
+        var manager = BungeeNetworkManager.getInstance();
+        var sent = new ArrayList<byte[]>();
+        var peer = player(UUID.randomUUID(), sent);
+        var gate = new ManualTransport();
+        manager.initialize(proxy(new AtomicReference<>(peer)), (p, b) -> gate);
+        try {
+            manager.registerC2SPayload(indi.mopelotus.musichud.network.payloads.requestResponseCycle.ConnectRequest.class,
+                    indi.mopelotus.musichud.network.payloads.requestResponseCycle.ConnectRequest.CODEC, NetworkReceiver.noop());
+            manager.registerS2CPayload(ServerPayloadFragment.class, ServerPayloadFragment.CODEC, NetworkReceiver.noop());
+            manager.restoreClientChannels(peer);
+            gate.tick();
+            assertTrue(sent.isEmpty());
+            gate.play = true;
+            gate.tick();
+            assertEquals(1, sent.size());
+            assertEquals(ProtocolChannels.id(indi.mopelotus.musichud.network.payloads.requestResponseCycle.ConnectRequest.class),
+                    new String(sent.getFirst(), java.nio.charset.StandardCharsets.UTF_8));
+        } finally { manager.close(); }
+    }
+
     @Test void configurationQueuesCompleteLegalMessagesThroughMaximumProtocolSize() {
         for (int size : new int[]{2_400_000, PayloadFragments.MAX_BYTES}) {
             var manager = BungeeNetworkManager.getInstance();

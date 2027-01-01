@@ -76,6 +76,13 @@ public final class BungeeNetworkManager implements INetworkRegister, IServerNetw
                 });
     }
 
+    /** Fabric rebuilds its sendable channels on reconfiguration. Advertise only our proxy receivers. */
+    public void restoreClientChannels(ProxiedPlayer player) {
+        if (c2sReceivers.isEmpty()) return;
+        byte[] data = String.join("\0", c2sReceivers.keySet()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        afterBackendReady(player, data.length, () -> player.sendData("minecraft:register", data));
+    }
+
     public void cancelPending(ProxiedPlayer player) { playGate.cancel(player); }
 
     @Override
