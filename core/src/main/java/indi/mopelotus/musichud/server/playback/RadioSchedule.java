@@ -17,7 +17,7 @@ import static indi.mopelotus.musichud.server.playback.RadioLibrary.*;
 
 /** Immutable playlist snapshots, compiled off the playback lock. */
 public final class RadioSchedule {
-    enum Empty { VIRTUAL, PAUSE, RESTART }
+    public enum Empty { VIRTUAL, PAUSE, RESTART }
     private record Config(Boolean enabled, String zone, Empty empty, boolean finishTrack,
                           boolean radioFirst, List<Rule> programs) {}
     private record Rule(String name, String file, String from, String until, List<Integer> weekdays,
@@ -67,7 +67,8 @@ public final class RadioSchedule {
     }
 
     public static RadioSchedule reload(Path directory, RadioSchedule previous) throws IOException {
-        Path file = directory.resolve("radio.json");
+        Path file = directory.resolve(RadioPlaylists.FILE);
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) file = directory.resolve("radio.json");
         if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return null;
         if (previous != null && previous.files.containsKey(file)) {
             boolean changed = false;
@@ -76,10 +77,10 @@ public final class RadioSchedule {
             }
             if (!changed) return previous;
         }
-        return new RadioSchedule(file);
+        return new RadioSchedule(file, file.endsWith(RadioPlaylists.FILE));
     }
 
-    private static <T> T parse(String text, Class<T> type) throws IOException {
+    static <T> T parse(String text, Class<T> type) throws IOException {
         try (var reader = new JsonReader(new StringReader(text))) {
             T result = JSON.getAdapter(type).read(reader);
             if (result == null || reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Invalid radio JSON");
@@ -87,8 +88,32 @@ public final class RadioSchedule {
         }
     }
 
-    private RadioSchedule(Path file) throws IOException {
-        config = parse(read(file, 65536), Config.class);
+    static void validateBook(Path file) throws IOException {
+        new RadioSchedule(file, true);
+    }
+
+    private RadioSchedule(Path file, boolean managed) throws IOException {
+        Map<String, List<Track>> imported = new HashMap<>();
+        if (managed) {
+            var book = parse(read(file, MAX_BYTES), RadioPlaylists.Book.class);
+            List<Rule> rules = new ArrayList<>();
+            for (var playlist : book.playlists()) {
+                var settings = playlist.settings();
+                String key = "list-" + rules.size();
+                String[] hours = settings.hours().split("-");
+                List<Integer> days = settings.weekdays().isEmpty() ? List.of()
+                        : Arrays.stream(settings.weekdays().split(",")).map(Integer::valueOf).toList();
+                List<String> dates = settings.dates().isEmpty() ? List.of() : List.of(settings.dates().split(",", -1));
+                rules.add(new Rule(settings.name(), key, hours.length == 2 ? hours[0] : null,
+                        hours.length == 2 ? hours[1] : null, days, dates, settings.shuffle(), settings.name().hashCode(), null));
+                imported.put(key, settings.enabled() ? playlist.tracks() : List.of());
+            }
+            var options = book.options();
+            config = new Config(!rules.isEmpty(), options.zone(), options.empty(),
+                    options.finishTrack(), options.radioFirst(), rules);
+        } else {
+            config = parse(read(file, 65536), Config.class);
+        }
         zone = ZoneId.of(Objects.requireNonNullElse(config.zone, "Asia/Shanghai"));
         if (config.enabled == null) throw new IllegalArgumentException("Missing radio switch");
         if (!config.enabled) return;
@@ -109,7 +134,10 @@ public final class RadioSchedule {
             Map<String, Integer> sources = rule.mix == null ? Map.of(rule.file, 1) : rule.mix;
             if (sources.isEmpty() || sources.size() > 32) throw new IllegalArgumentException("Invalid radio mix");
             var tracks = new ArrayList<Track>();
-            for (var entry : sources.entrySet()) {
+            if (managed) {
+                tracks.addAll(imported.get(rule.file));
+                if (tracks.isEmpty()) continue;
+            } else for (var entry : sources.entrySet()) {
                 String name = entry.getKey();
                 int weight = entry.getValue();
                 if (!name.matches("[a-zA-Z0-9_-]{1,100}\\.json") || name.equalsIgnoreCase("radio.json")
