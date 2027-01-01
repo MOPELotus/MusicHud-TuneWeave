@@ -39,6 +39,27 @@ public class VanillaPlayerProxy implements IPlayerClient {
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) return serverPlayer.connection;
         return clientType == ClientType.LOCAL ? IClientDistUtil.getInstance().localPlayerConnection(player) : player;
     }
+    @Override public boolean canManageRadio() {
+        if (clientType == ClientType.LOCAL) {
+            var client = IClientDistUtil.getInstance();
+            return client.inIntegratedServer() && client.isLocalPlayer(player);
+        }
+        if (!(player instanceof net.minecraft.server.level.ServerPlayer peer)) return false;
+        var server = peer.level().getServer();
+        if (server == null) return false;
+        var profile = new net.minecraft.server.players.NameAndId(peer.getGameProfile());
+        try {
+            return server.submit(() -> server.isSingleplayerOwner(profile)
+                    || server.getPlayerList().getOps().get(profile) != null)
+                    .get(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+            return false;
+        }
+    }
+
     @Override public boolean isConnected() {
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) return serverPlayer.connection.isAcceptingMessages();
         return !player.isRemoved() && (clientType != ClientType.LOCAL || IClientDistUtil.getInstance().isLocalPlayer(player));
