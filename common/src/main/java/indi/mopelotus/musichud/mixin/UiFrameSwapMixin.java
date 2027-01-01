@@ -1,29 +1,36 @@
 package indi.mopelotus.musichud.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import icyllis.arc3d.granite.Recording;
+import icyllis.arc3d.granite.RecordingContext;
 import indi.mopelotus.musichud.client.ui.render.gpu.MidFrameCommit;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/** Seal before ModernUI publishes the task and wakes the render thread. */
 @Mixin(targets = "icyllis.modernui.mc.UIManager$ViewRootImpl", remap = false)
 public abstract class UiFrameSwapMixin {
-    @Shadow Recording mLastFrameTask;
-
-    // This read holds mRenderLock. By the time UIManager.render calls addTask the UI thread
-    // has been notified and can already have recorded the next frame's background clear.
-    @Inject(method = "swapFrameTask", at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
-            target = "Licyllis/modernui/mc/UIManager$ViewRootImpl;mLastFrameTask:Licyllis/arc3d/granite/Recording;"))
-    private void musichud_tuneweave$swapSegments(CallbackInfoReturnable<?> ci) {
-        MidFrameCommit.onFrameSwap(mLastFrameTask != null);
+    @WrapOperation(method = "endDrawLocked", at = @At(value = "INVOKE",
+            target = "Licyllis/arc3d/granite/RecordingContext;snap()Licyllis/arc3d/granite/Recording;"))
+    private Recording musichud_tuneweave$sealFrame(RecordingContext context, Operation<Recording> original) {
+        Recording main = null;
+        try {
+            main = original.call(context);
+            return main;
+        } finally {
+            MidFrameCommit.seal(main);
+        }
     }
 
-    @Inject(method = "endDrawLocked", at = @At("RETURN"))
-    private void musichud_tuneweave$finishDraw(CallbackInfo ci) {
-        MidFrameCommit.onDrawFinished();
+    // A frame dropped or interrupted before swapFrameTask never reaches UIManager.render.
+    @WrapOperation(method = {"endDrawLocked", "cancelPendingFrame"}, at = @At(value = "INVOKE",
+            target = "Licyllis/arc3d/granite/Recording;close()V"))
+    private void musichud_tuneweave$cancelFrame(Recording main, Operation<Void> original) {
+        try {
+            MidFrameCommit.cancel(main);
+        } finally {
+            original.call(main);
+        }
     }
 }
