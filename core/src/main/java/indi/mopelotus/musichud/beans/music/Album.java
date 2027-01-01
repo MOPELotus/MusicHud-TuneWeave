@@ -47,6 +47,10 @@ public class Album implements MusicCollection {
     String sourceRef = "";
 
     // Local display metadata; intentionally absent from Minecraft packet codecs.
+    private transient String releaseDate = "";
+    public String getReleaseDate() { return Objects.requireNonNullElse(releaseDate, ""); }
+    public void setReleaseDate(String value) { releaseDate = value; }
+
     private transient String description = "";
     public String getDescription() { return Objects.requireNonNullElse(description, ""); }
     public void setDescription(String value) { description = Objects.requireNonNullElse(value, ""); }
@@ -136,6 +140,7 @@ public class Album implements MusicCollection {
         album.type = this.type;
         album.alias = getAlias();
         album.description = getDescription();
+        album.releaseDate = getReleaseDate();
         album.sourceRef = this.sourceRef;
         return album;
     }

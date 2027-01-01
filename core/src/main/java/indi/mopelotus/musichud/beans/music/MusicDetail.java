@@ -52,6 +52,12 @@ public class MusicDetail implements IdentifiedBeans {
     @Getter
     Fee fee = Fee.UNSET;
     MusicSourceSelector sourceSelector = MusicSourceSelector.DEFAULT;
+    private transient String releaseDate = "";
+    public String getReleaseDate() { return Objects.requireNonNullElse(releaseDate, ""); }
+    public void setReleaseDate(String value) { releaseDate = value; }
+    @Getter @Setter
+    private transient boolean albumReleaseDate;
+
     private PlaybackSource playbackSource = PlaybackSource.NONE;
 
     public PlaybackSource getPlaybackSource() { return Objects.requireNonNullElse(playbackSource, PlaybackSource.NONE); }
@@ -60,6 +66,8 @@ public class MusicDetail implements IdentifiedBeans {
         MusicDetail copy = new MusicDetail(id, getName(), durationMillis, getFee(), getAlbum(), getAlias(), getTranslations(),
                 getArtists(), getPusherInfo(), getLyricInfo(), getSourceSelector(), source);
         copy.extraInfo = extraInfo;
+        copy.releaseDate = getReleaseDate();
+        copy.albumReleaseDate = albumReleaseDate;
         return copy;
     }
 
