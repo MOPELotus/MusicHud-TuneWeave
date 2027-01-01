@@ -19,6 +19,9 @@ public final class VelocityPlayerProxy implements IPlayerClient {
     }
 
     @Override
+    public boolean canManageRadio() { return player.hasPermission("musichud.admin"); }
+
+    @Override
     public UUID getUUID() {
         return player.getUniqueId();
     }

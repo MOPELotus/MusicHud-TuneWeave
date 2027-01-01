@@ -29,6 +29,22 @@ public class PaperPlayerProxy implements IPlayerClient {
     }
 
     @Override
+    public boolean canManageRadio() {
+        var plugin = org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(PaperPlayerProxy.class);
+        if (org.bukkit.Bukkit.isPrimaryThread()) return player.hasPermission("musichud.admin");
+        try {
+            return org.bukkit.Bukkit.getScheduler().callSyncMethod(plugin,
+                    () -> player.isOnline() && player.hasPermission("musichud.admin"))
+                    .get(3, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+            return false;
+        }
+    }
+
+    @Override
     public UUID getUUID() {
         return player.getUniqueId();
     }

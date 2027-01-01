@@ -9,6 +9,7 @@ public interface IPlayerClient {
     UUID getUUID();
     String getName();
     ClientType getClientType();
+    default boolean canManageRadio() { return false; }
     default boolean isConnected() { return true; }
     default Object connectionIdentity() { return this; }
     /** Stable transport key for ordering handshake controls across player respawn. */
