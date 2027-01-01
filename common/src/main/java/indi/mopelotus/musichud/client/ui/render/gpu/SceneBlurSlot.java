@@ -238,8 +238,8 @@ public final class SceneBlurSlot {
         requests.clear();
     }
 
-    /** Render thread: executes the blurs requested up to and including {@code maxBatch}. */
-    public static void runAll(SceneGpuContext gpu, int maxBatch) {
+    /** Render thread: executes the blurs requested for exactly {@code batch}. */
+    public static void runAll(SceneGpuContext gpu, int batch) {
         List<SceneBlurSlot> slots;
         synchronized (ACTIVE_LOCK) {
             if (ACTIVE.isEmpty()) {
@@ -248,11 +248,11 @@ public final class SceneBlurSlot {
             slots = new ArrayList<>(ACTIVE);
         }
         for (SceneBlurSlot slot : slots) {
-            slot.run(gpu, maxBatch);
+            slot.run(gpu, batch);
         }
     }
 
-    private void run(SceneGpuContext gpu, int maxBatch) {
+    private void run(SceneGpuContext gpu, int batch) {
         if (disabled) {
             discardPending();
             return;
@@ -263,16 +263,10 @@ public final class SceneBlurSlot {
             requestGeneration = generation;
             for (Iterator<Request> iterator = requests.iterator(); iterator.hasNext(); ) {
                 Request candidate = iterator.next();
-                if (candidate.batch > maxBatch) {
-                    continue;
-                }
-                // Keep only the newest runnable request: it carries the current sigma, and the
-                // source texture already holds this frame's content.
-                if (request != null) {
-                    request.image.unref();
-                }
+                if (candidate.batch != batch) continue;
                 request = candidate;
                 iterator.remove();
+                break;
             }
             if (request == null) {
                 return;
@@ -335,6 +329,8 @@ public final class SceneBlurSlot {
                     published.publish(result);
                 }
             }
+        } catch (SceneInterop.SubmissionFailure failure) {
+            throw failure;
         } catch (Throwable failure) {
             // A broken slot must not take the whole UI down; the consumer falls back to a sharp draw.
             LOGGER.error("Disabling backdrop blur after an error", failure);
