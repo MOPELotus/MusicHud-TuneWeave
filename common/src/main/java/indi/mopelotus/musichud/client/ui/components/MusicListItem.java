@@ -424,6 +424,11 @@ public class MusicListItem extends LinearLayout {
                         start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+        if (!musicDetail.getReleaseDate().isBlank()) {
+            if (!metaBuilder.isEmpty()) metaBuilder.append(" · ");
+            metaBuilder.append(I18n.get(MusicHud.MOD_ID + (musicDetail.isAlbumReleaseDate()
+                    ? ".text.albumReleaseDate" : ".text.trackReleaseDate"), musicDetail.getReleaseDate()));
+        }
         row2.setText(metaBuilder);
 
         durationText.setText(PlaybackTime.durationMillis(musicDetail.getDurationMillis()));
