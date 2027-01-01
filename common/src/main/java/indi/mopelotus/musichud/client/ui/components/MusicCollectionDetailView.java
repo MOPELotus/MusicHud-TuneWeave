@@ -291,6 +291,10 @@ public class MusicCollectionDetailView extends LibraryDetailPane {
                     .orElse("");
             String extraInfo = (company.isBlank() ? "" : (company + "\n")) + artists
                     + (alias.isBlank() ? "" : "\n" + alias);
+            if (!album.getReleaseDate().isBlank()) {
+                String date = I18n.get(MusicHud.MOD_ID + ".text.albumReleaseDate", album.getReleaseDate());
+                extraInfo = extraInfo.isBlank() ? date : date + "\n" + extraInfo;
+            }
             if (!album.getDescription().isBlank()) {
                 extraInfo = extraInfo.isBlank() ? album.getDescription() : extraInfo + "\n" + album.getDescription();
             }
