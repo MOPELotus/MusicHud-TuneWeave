@@ -7,7 +7,7 @@ import indi.mopelotus.musichud.MusicHud;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Hand-off point for partial UI recordings. The UI thread snaps what it has recorded once all blur
@@ -23,7 +23,8 @@ public final class MidFrameCommit {
     }
 
     private static final Logger LOGGER = MusicHud.getLogger(MidFrameCommit.class);
-    private static final FrameSegments<Commit> SEGMENTS = new FrameSegments<>();
+    private static final FrameSegments<Recording, Commit> FRAMES = new FrameSegments<>(
+            commit -> SceneBlurSlot.discardBatch(commit.batch()), commit -> commit.recording().close());
     private static int batch;
 
     private MidFrameCommit() {
@@ -34,7 +35,7 @@ public final class MidFrameCommit {
         return batch;
     }
 
-    /** UI thread: snaps the recording only when this batch has a queued blur. */
+    /** UI thread: snaps the recording made so far when at least one blur is queued. */
     public static void commitIfPending() {
         commitIfPending(null);
     }
@@ -50,37 +51,31 @@ public final class MidFrameCommit {
         if (!SceneBlurSlot.hasPending(batch)) {
             return;
         }
-        Recording recording = context != null
-                ? context.snap()
-                : Core.requireUiRecordingContext().snap();
+        int current = batch++;
+        Recording recording;
+        try {
+            recording = context != null ? context.snap() : Core.requireUiRecordingContext().snap();
+        } catch (RuntimeException | Error failure) {
+            SceneBlurSlot.discardBatch(current);
+            throw failure;
+        }
         if (recording == null) {
-            SceneBlurSlot.discardBatch(batch);
-            LOGGER.warn("Failed to record a partial UI frame at batch {}", batch);
+            SceneBlurSlot.discardBatch(current);
+            LOGGER.warn("Failed to record a partial UI frame at batch {}", current);
         } else {
-            SEGMENTS.append(new Commit(recording, batch));
-        }
-        batch++;
-    }
-
-    /** Called inside the host's frame swap, before the next UI draw can start. */
-    public static void onFrameSwap(boolean hasRecording) {
-        release(SEGMENTS.swap(hasRecording));
-    }
-
-    /** A cancelled draw returns to the UI thread without the render thread taking its segments. */
-    public static void onDrawFinished() {
-        release(SEGMENTS.discardUnclaimed());
-    }
-
-    private static void release(List<Commit> discarded) {
-        for (Commit commit : discarded) {
-            commit.recording().close();
-            SceneBlurSlot.discardBatch(commit.batch());
+            FRAMES.add(new Commit(recording, current));
         }
     }
 
-    /** Render thread: only the segments belonging to the main recording about to be submitted. */
-    public static List<Commit> takeAll() {
-        return SEGMENTS.take();
+    public static void seal(@Nullable Recording main) {
+        FRAMES.seal(main);
+    }
+
+    public static void cancel(Recording main) {
+        FRAMES.cancel(main);
+    }
+
+    public static boolean run(Recording main, Predicate<Commit> consume) {
+        return FRAMES.run(main, consume);
     }
 }
