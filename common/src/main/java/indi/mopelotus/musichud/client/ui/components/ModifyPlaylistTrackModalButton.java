@@ -60,7 +60,8 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
         updateLoginState(LoginService.getInstance().isLogined());
         setOnClickListener(v -> {
             if (musicDetail != null && !musicDetail.equals(MusicDetail.NONE)) {
-                showModal();
+                if (LoginService.getInstance().isLogined()) showModal();
+                else ServerPlaylistDialog.open(this, musicDetail.getName(), List.of(musicDetail));
             }
         });
     }
@@ -81,6 +82,9 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
         if (loggedIn) {
             setEnabled(true);
             Tooltip.attach(this, normalTooltip);
+        } else if (MusicHud.getConnectStatus() == MusicHud.ConnectStatus.CONNECTED) {
+            setEnabled(true);
+            Tooltip.attach(this, I18n.get(MusicHud.MOD_ID + ".radio.import"));
         } else {
             setEnabled(false);
             Tooltip.attach(this, I18n.get(MusicHud.MOD_ID + ".text.loginRequired"));
@@ -197,8 +201,21 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
                 (actionButton, modal) -> modal.dismiss()
         );
 
+        MusicDetail selected = musicDetail;
+        Modal.ActionButton serverButton = new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".radio.title"),
+                (button, dialog) -> {
+                    dialog.setOnDismissListener(() -> {
+                        session.close();
+                        if (isAttachedToWindow() && selected == musicDetail)
+                            ServerPlaylistDialog.open(this, selected.getName(), List.of(selected));
+                    });
+                    dialog.dismiss();
+                });
+        Modal.ActionButton[] actions = MusicHud.getConnectStatus() == MusicHud.ConnectStatus.CONNECTED
+                ? new Modal.ActionButton[]{serverButton, confirmButton, cancelButton}
+                : new Modal.ActionButton[]{confirmButton, cancelButton};
         Modal modal = Modal.titled(ctx, I18n.get(MusicHud.MOD_ID + ".modal.modifyPlaylistTrack.title"),
-                contentLayout, confirmButton, cancelButton);
+                contentLayout, actions);
         modal.setOnDismissListener(session::close);
         modal.show();
         if (!modal.isShowing()) return;
